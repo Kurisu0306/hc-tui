@@ -100,6 +100,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
         agent_folds: crate::chrome::agent_folds::AgentFolds {
             local: &app.shell_state.collapsed_agent_spaces,
             remote: &app.shell_state.remote_collapsed_agent_spaces,
+            filter: app.shell_state.agent_panel_filter.as_ref(),
         },
         workspace_scroll: &mut app.shell_state.workspace_scroll,
         agent_scroll: &mut app.shell_state.agent_scroll,
@@ -123,6 +124,11 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
         &app.shell,
         state,
     );
+    app.agent_age_refresh_at = app
+        .hit_map
+        .extra
+        .agent_ages_shown
+        .then(|| Instant::now() + crate::chrome::agent_age::AGENT_AGE_REFRESH_INTERVAL);
 
     let pane_infos = pane_infos(app, layout.pane_surface);
     // Resolved before the cache borrow: the border/title lookups read

@@ -285,6 +285,12 @@ fn managed_and_dev_build_upgrades_are_refused_with_their_own_commands() {
         ),
         (crate::install_source::InstallSource::Cargo, "cargo"),
         (crate::install_source::InstallSource::DevBuild, "dev build"),
+        (
+            crate::install_source::InstallSource::Fork {
+                tag: "fork-0.1.27-1".into(),
+            },
+            "fork build",
+        ),
     ];
     for (source, expected) in managed {
         let ran = std::cell::Cell::new(false);

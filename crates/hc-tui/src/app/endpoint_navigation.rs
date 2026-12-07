@@ -78,7 +78,9 @@ impl App {
         let agents = crate::chrome::endpoints::online_agent_targets(
             &self.projection.endpoints,
             &self.projection.active_endpoint_id,
-            self.shell.agent_panel_sort,
+            self.projection.snapshot.agent_view_label.as_deref(),
+            &self.shell,
+            self.agent_folds(),
         );
         if agents.is_empty() {
             return;
@@ -115,7 +117,6 @@ impl App {
         let Some(target) = agents.get(next).cloned() else {
             return;
         };
-        self.unfold_agent_space_of(&target.endpoint_id, &target.pane_id);
         self.activate_agent(&target.pane_id);
         self.reveal_endpoint_agent(&target);
     }
@@ -148,17 +149,7 @@ impl App {
                 .iter()
                 .any(|(_, _, pane_id)| pane_id == &target.pane_id);
         if !visible {
-            let row = crate::chrome::endpoint_agents::agent_entry_index(
-                &self.projection.endpoints,
-                &self.projection.active_endpoint_id,
-                self.projection.snapshot.agent_view_label.as_deref(),
-                &self.shell,
-                self.agent_folds(),
-                &target.endpoint_id,
-                &target.pane_id,
-            )
-            .unwrap_or(target.row_index);
-            self.shell_state.agent_scroll = row.min(self.hit_map.agent_max_scroll);
+            self.shell_state.agent_scroll = target.row_index.min(self.hit_map.agent_max_scroll);
         }
     }
 }

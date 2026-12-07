@@ -176,13 +176,10 @@ pub(crate) fn displayed_workspace_status(
         .unwrap_or(workspace.agent_status)
 }
 
-pub(crate) fn workspace_rows(
-    workspace: &ClientShellWorkspace,
-    status: AgentStatus,
-    indented: bool,
-    config: &SpacesSidebarConfig,
-) -> Vec<Vec<ResolvedToken>> {
-    let label = if indented && !workspace.custom_label {
+/// The name the spaces list shows for `workspace`: a linked worktree
+/// listed under its checkout reads as its branch unless it was renamed.
+pub(crate) fn workspace_display_label(workspace: &ClientShellWorkspace, indented: bool) -> &str {
+    if indented && !workspace.custom_label {
         workspace
             .branch
             .as_deref()
@@ -190,7 +187,27 @@ pub(crate) fn workspace_rows(
             .unwrap_or(&workspace.label)
     } else {
         &workspace.label
-    };
+    }
+}
+
+pub(crate) fn workspace_rows(
+    workspace: &ClientShellWorkspace,
+    status: AgentStatus,
+    indented: bool,
+    config: &SpacesSidebarConfig,
+) -> Vec<Vec<ResolvedToken>> {
+    let label = workspace_display_label(workspace, indented);
+    workspace_rows_named(workspace, label, status, indented, config)
+}
+
+/// `workspace_rows` under a given `label`.
+pub(crate) fn workspace_rows_named(
+    workspace: &ClientShellWorkspace,
+    label: &str,
+    status: AgentStatus,
+    indented: bool,
+    config: &SpacesSidebarConfig,
+) -> Vec<Vec<ResolvedToken>> {
     let token_values = workspace.tokens.iter().cloned().collect::<HashMap<_, _>>();
     tokens::space_rows(
         config,

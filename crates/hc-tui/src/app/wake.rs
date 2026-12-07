@@ -109,6 +109,7 @@ impl App {
             .chain(self.notice.as_ref().map(|n| n.deadline))
             .chain(self.notification_deadline())
             .chain(self.next_tab_status)
+            .chain(self.agent_age_refresh_at)
             .chain(self.selection_autoscroll_deadline)
             .chain(self.selection_highlight_clear_deadline)
             .chain(self.copy_feedback_deadline)
@@ -180,6 +181,12 @@ impl App {
             dirty |= self.tick_selection(now) | self.tick_copy_feedback(now);
             if self.next_tab_status.is_some_and(|due| now >= due) {
                 dirty |= self.update_tab_status(now);
+            }
+            // Ages count whole minutes; the frame this asks for re-arms
+            // the deadline while any is still drawn.
+            if self.agent_age_refresh_at.is_some_and(|due| now >= due) {
+                self.agent_age_refresh_at = None;
+                dirty = true;
             }
         }
         // The armed re-probe cadence fires through the same deadline;

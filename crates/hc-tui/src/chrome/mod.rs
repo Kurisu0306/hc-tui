@@ -2,7 +2,10 @@
 //! the snapshot model is neutral so `watch::View` data projects onto herdr's
 //! presentation without inventing hc-tui-specific output.
 
+pub(crate) mod agent_age;
+pub(crate) mod agent_filter;
 pub(crate) mod agent_folds;
+pub(crate) mod agent_groups;
 pub(crate) mod agent_nesting;
 pub(crate) mod agent_rows;
 #[cfg(test)]
@@ -48,6 +51,7 @@ pub(crate) mod selection_highlight;
 pub(crate) mod settings;
 pub(crate) mod settings_render;
 pub mod sidebar_render;
+pub(crate) mod sidebar_tree;
 pub mod snapshot;
 pub mod spans;
 pub mod status;
@@ -87,6 +91,9 @@ pub struct ClientShellConfig {
     pub agents: AgentsSidebarConfig,
     pub agent_panel_sort: AgentPanelSortConfig,
     pub agent_panel_space_headers: bool,
+    /// `ui.sidebar.layout = "tree"` — the expanded sidebar lists each space once with its
+    /// agents beneath it.
+    pub sidebar_tree: bool,
     /// `ui.nest_worker_terminals` — no tab for a worker; a nested row opens it
     /// in a popup.
     pub nest_worker_terminals: bool,
@@ -181,6 +188,7 @@ impl ClientShellConfig {
             agents: ui.sidebar.agents.clone(),
             agent_panel_sort: ui.agent_panel_sort,
             agent_panel_space_headers: ui.agent_panel_space_headers,
+            sidebar_tree: ui.sidebar.layout == crate::config::SidebarLayoutConfig::Tree,
             nest_worker_terminals: ui.nest_worker_terminals,
             status_indicators: ui.status_indicators,
             popup_backdrop: ui.popup_backdrop,

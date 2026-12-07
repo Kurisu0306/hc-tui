@@ -53,6 +53,8 @@ pub(super) fn agent_row(
         // Presentation supplies a rank from origin clocks;
         // timestamps and turns are not chronology facts.
         state_change_seq: 0,
+        // Only a reported status has a change worth dating.
+        state_changed_at_ms: record.and(term.status_ms),
         state_labels: Vec::new(),
         tokens: Vec::new(),
         focused,

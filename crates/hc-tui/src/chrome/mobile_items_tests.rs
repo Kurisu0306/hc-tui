@@ -20,7 +20,8 @@ fn a_hidden_workers_mobile_row_leads_with_its_own_name() {
         endpoint_id: ClientEndpointId::Local, label: "local".into(), status: ClientEndpointStatus::Online,
         snapshot: Some(Box::new(snapshot.clone())), snapshot_generation: Some(1), agent_recency: Default::default(), };
     let endpoints = vec![endpoint];
-    let items = super::mobile_items(&snapshot, &endpoints, &ClientEndpointId::Local, &config(Spaces, true), None, 80);
+    let items = super::mobile_items(&snapshot, &endpoints, &ClientEndpointId::Local, &config(Spaces, true), None, 80,
+        crate::chrome::agent_folds::AgentFolds::none());
     let worker = items.iter().find(|item| { matches!(&item.target,
                 Some(crate::chrome::render::ClientMobileTarget::Agent { pane_id, .. })
                     if pane_id == "t2"

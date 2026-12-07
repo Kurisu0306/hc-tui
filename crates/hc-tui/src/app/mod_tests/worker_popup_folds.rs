@@ -1,5 +1,5 @@
 //! Space folds and worker popups: header presses act through popups, and
-//! opening a worker unfolds only a headers-on grouped panel.
+//! opening a worker never changes a fold.
 use super::agent_fixtures::{header, local_folds, workspace_of};
 use super::worker_popup::{multi, opened, press, single};
 use super::*;
@@ -41,13 +41,13 @@ async fn a_worker_popup_lets_a_header_press_through_then_toggles() {
 
 #[rustfmt::skip]
 #[tokio::test]
-async fn next_agent_unfolds_a_folded_workers_space_but_other_openings_preserve_it() {
+async fn next_agent_steps_past_a_folded_workers_space_and_other_openings_preserve_the_fold() {
     let mut app = single_focused();
     let space = workspace_of(&app, "S");
-    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
+    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
     app.on_action(A::NextAgent, 120);
-    assert!(local_folds(&app).is_empty());
-    assert_eq!(opened(&app), Some("t5"));
+    assert_eq!(local_folds(&app), std::slice::from_ref(&space));
+    assert_eq!(opened(&app), None, "a folded worker is not a target");
 
     use crate::chrome::render::ClientMobileTarget;
     use crate::config::AgentPanelSortConfig::{Priority, Spaces};

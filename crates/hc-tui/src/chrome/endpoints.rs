@@ -66,12 +66,15 @@ pub(crate) struct AggregateAgentRow<'a> {
     pub urgency: u8,
 }
 
-/// Endpoint-ordered agent rows. `agent_view` filtering is not part of hc-tui's
-/// M2 projection, so this is the reference's non-view path.
+/// Endpoint-ordered agent rows, narrowed to the chip `filter`'s space while
+/// that space exists. `agent_view` filtering is not part of hc-tui's M2
+/// projection, so this is the reference's non-view path. Each machine's
+/// same-named spaces are kept together in the grouped order.
 pub(crate) fn aggregate_agent_rows<'a>(
     endpoints: &'a [ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
     sort: crate::config::AgentPanelSortConfig,
+    filter: Option<&super::agent_filter::AgentPanelFilter>,
 ) -> Vec<AggregateAgentRow<'a>> {
     let mut rows = cached_endpoint_snapshots(endpoints)
         .flat_map(|endpoint| {
@@ -103,6 +106,94 @@ pub(crate) fn aggregate_agent_rows<'a>(
         });
     }
     let _ = active_endpoint_id;
+    if let Some(filter) = super::agent_filter::live_filter(filter, endpoints) {
+        let spaces = endpoints
+            .iter()
+            .find(|endpoint| endpoint.endpoint_id == filter.endpoint_id)
+            .and_then(|endpoint| endpoint.snapshot.as_deref())
+            .map(super::agent_filter::space_labels)
+            .unwrap_or_default();
+        rows.retain(|row| {
+            row.endpoint.endpoint_id == &filter.endpoint_id
+                && super::agent_filter::space_name(&spaces, &row.agent.workspace_id) == filter.space
+        });
+    }
+    rows
+}
+
+/// The agent rows a list without space headers of its own shows, such as
+/// the mobile switcher: `aggregate_agent_rows` without the agents the
+/// sidebar folds away, and in the tree sidebar's order when that is on.
+pub(crate) fn listed_agent_rows<'a>(
+    endpoints: &'a [ClientShellEndpoint],
+    active_endpoint_id: &ClientEndpointId,
+    agent_view_label: Option<&str>,
+    config: &super::ClientShellConfig,
+    folds: super::agent_folds::AgentFolds<'_>,
+) -> Vec<AggregateAgentRow<'a>> {
+    // A single machine's order is its own: folds, filter and tree included.
+    if let (Some(endpoint), 1) = (cached_endpoint_snapshots(endpoints).next(), endpoints.len()) {
+        let urgency = urgency_by_pane(&endpoint.snapshot.agents);
+        let order = config.agent_list_order(folds, endpoint.endpoint_id, endpoint.snapshot);
+        return super::agents::ordered_agent_pane_ids_in(endpoint.snapshot, order)
+            .into_iter()
+            .filter_map(|pane_id| {
+                let agent = endpoint
+                    .snapshot
+                    .agents
+                    .iter()
+                    .find(|agent| agent.pane_id == pane_id)?;
+                Some(AggregateAgentRow {
+                    recency: endpoint.agent_recency.get(&pane_id).copied().unwrap_or(0),
+                    urgency: urgency.of(&pane_id),
+                    endpoint,
+                    agent,
+                })
+            })
+            .collect();
+    }
+    let mut rows = aggregate_agent_rows(
+        endpoints,
+        active_endpoint_id,
+        config.agent_panel_sort,
+        folds.filter,
+    );
+    let filtered = super::agent_filter::live_filter(folds.filter, endpoints).is_some();
+    if filtered || !super::agent_folds::agent_panel_grouped(config, agent_view_label) {
+        return rows;
+    }
+    // Each machine's space names, read once.
+    let mut labels = Vec::<(&ClientEndpointId, super::agent_filter::SpaceLabels<'_>)>::new();
+    let names = rows
+        .iter()
+        .map(|row| {
+            let known = labels
+                .iter()
+                .position(|(endpoint_id, _)| *endpoint_id == row.endpoint.endpoint_id)
+                .unwrap_or_else(|| {
+                    labels.push((
+                        row.endpoint.endpoint_id,
+                        super::agent_filter::space_labels(row.endpoint.snapshot),
+                    ));
+                    labels.len() - 1
+                });
+            super::agent_filter::space_name(&labels[known].1, &row.agent.workspace_id).to_owned()
+        })
+        .collect::<Vec<_>>();
+    let groups = rows
+        .iter()
+        .zip(&names)
+        .map(|(row, name)| (row.endpoint.endpoint_id, name.as_str()));
+    // Fewer than two groups draw no header, so nothing there is folded.
+    if super::agent_groups::group_starts(groups).is_empty() {
+        return rows;
+    }
+    let mut names = names.into_iter();
+    rows.retain(|row| {
+        names
+            .next()
+            .is_none_or(|name| !folds.is_folded(row.endpoint.endpoint_id, &name))
+    });
     rows
 }
 
@@ -113,29 +204,29 @@ pub(crate) fn aggregate_agent_rows<'a>(
 pub(crate) struct AggregateAgentTarget {
     pub endpoint_id: ClientEndpointId,
     pub pane_id: String,
-    /// Index in `aggregate_agent_rows` — stale endpoints' rows still
-    /// render, so this is the position the sidebar scrolls to.
+    /// Index among the panel's rendered entries, space headers and stale
+    /// endpoints' rows included: the position the sidebar scrolls to.
     pub row_index: usize,
 }
 
-/// The agent rows previous/next/focus agent navigation may land on:
-/// `aggregate_agent_rows` reduced to endpoints whose transport is
-/// Online. Derived from `aggregate_navigation.rs::online_agent_targets`.
+/// The agent rows previous/next/focus agent navigation may land on: the
+/// agents the multi-machine panel lists, in its order, on endpoints whose
+/// transport is Online. An agent folded away or filtered out is not a
+/// target. Derived from `aggregate_navigation.rs::online_agent_targets`.
 pub(crate) fn online_agent_targets(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
-    sort: crate::config::AgentPanelSortConfig,
+    agent_view_label: Option<&str>,
+    config: &super::ClientShellConfig,
+    folds: super::agent_folds::AgentFolds<'_>,
 ) -> Vec<AggregateAgentTarget> {
-    aggregate_agent_rows(endpoints, active_endpoint_id, sort)
-        .into_iter()
-        .enumerate()
-        .filter(|(_, row)| row.endpoint.status == ClientEndpointStatus::Online)
-        .map(|(row_index, row)| AggregateAgentTarget {
-            endpoint_id: row.endpoint.endpoint_id.clone(),
-            pane_id: row.agent.pane_id.clone(),
-            row_index,
-        })
-        .collect()
+    super::endpoint_agents::listed_agent_targets(
+        endpoints,
+        active_endpoint_id,
+        agent_view_label,
+        config,
+        folds,
+    )
 }
 
 pub(crate) fn collapsed_groups_for_endpoint<'a>(

@@ -3,17 +3,22 @@
 
 use super::agents::AgentRow;
 use crate::chrome::ClientShellConfig;
-use crate::chrome::snapshot::ClientShellSnapshot;
+use crate::chrome::agent_folds::AgentFolds;
+use crate::chrome::snapshot::{ClientEndpointId, ClientShellSnapshot};
 use crate::config::{AgentPanelSortConfig, AgentSidebarToken};
 use ratatui::{buffer::Buffer, layout::Rect};
 
 pub(crate) use crate::test_workers::{NEST, plan_terminals, worker};
 
-/// The shell config with worker nesting on, sorted as asked.
+/// The shell config with worker nesting on, sorted as asked. The agent rows
+/// are the space-first layout and dot indicators the nesting tests read.
 #[rustfmt::skip]
 pub(crate) fn config(sort: AgentPanelSortConfig, headers: bool) -> ClientShellConfig {
     let mut shell = ClientShellConfig::from_config(&crate::config::Config::default(), None, None,
         std::path::PathBuf::new());
+    shell.agents.rows = vec![vec![AgentSidebarToken::StateIcon, AgentSidebarToken::Machine,
+        AgentSidebarToken::Workspace, AgentSidebarToken::Tab], vec![AgentSidebarToken::Agent]];
+    shell.status_indicators = crate::config::StatusIndicatorStyle::Dots;
     shell.agent_panel_sort = sort;
     shell.agent_panel_space_headers = headers;
     shell.nest_worker_terminals = true;
@@ -32,8 +37,8 @@ pub(crate) fn config_with_row(sort: AgentPanelSortConfig, headers: bool, tokens:
 /// The agent rows of the local panel, without its space headers.
 #[rustfmt::skip]
 pub(crate) fn agent_rows(snapshot: &ClientShellSnapshot, shell: &ClientShellConfig) -> Vec<AgentRow> {
-    super::agents::panel_rows(snapshot, shell, &Default::default()).into_iter().filter_map(|row| match row {
-            super::agents::PanelRow::Agent(row) => Some(row), super::agents::PanelRow::Space { .. } => None, })
+    super::agents::panel_rows(snapshot, shell, &ClientEndpointId::Local, AgentFolds::none()).into_iter().filter_map(|row| match row {
+            super::agents::PanelRow::Agent(row) => Some(row), super::agents::PanelRow::Space(_) => None, })
         .collect()
 }
 
@@ -42,14 +47,12 @@ pub(crate) fn row<'a>(rows: &'a [AgentRow], pane_id: &str) -> &'a AgentRow {
     rows.iter().find(|row| row.pane_id == pane_id).unwrap_or_else(|| panic!("no row for {pane_id}"))
 }
 
-/// The local panel's entries as compact text: `[space]` for a header, `~`
-/// for a gap before it, and `pane depth` for an agent.
+/// The local panel's entries as compact text: `[space]` for a header and
+/// `pane depth` for an agent.
 #[rustfmt::skip]
 pub(crate) fn entries(snapshot: &ClientShellSnapshot, shell: &ClientShellConfig) -> Vec<String> {
-    super::agents::panel_rows(snapshot, shell, &Default::default()).into_iter().map(|row| match row {
-            super::agents::PanelRow::Space { label, gap, .. } => {
-                format!("{}[{label}]", if gap { "~" } else { "" })
-            }
+    super::agents::panel_rows(snapshot, shell, &ClientEndpointId::Local, AgentFolds::none()).into_iter().map(|row| match row {
+            super::agents::PanelRow::Space(header) => format!("[{}]", header.label),
             super::agents::PanelRow::Agent(row) => format!("{} d{}", row.pane_id, row.depth()), }).collect()
 }
 

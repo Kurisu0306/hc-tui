@@ -151,6 +151,38 @@ impl App {
             self.new_workspace();
             return;
         }
+        // The control at the right edge of a space header folds or unfolds
+        // its agents. The rest of the header only names its space. In the
+        // tree sidebar the control sits on a space row, so it is matched
+        // before that row.
+        if let Some((_, space)) = hits
+            .extra
+            .agent_space_headers
+            .iter()
+            .find(|(rect, _)| contains(*rect, point))
+        {
+            let endpoint_id = self.projection.active_endpoint_id.clone();
+            self.toggle_collapsed_agent_space(&endpoint_id, space.clone());
+            return;
+        }
+        if let Some((_, endpoint_id, space)) = hits
+            .extra
+            .endpoint_agent_space_headers
+            .iter()
+            .find(|(rect, _, _)| contains(*rect, point))
+        {
+            self.toggle_collapsed_agent_space(endpoint_id, space.clone());
+            return;
+        }
+        if let Some((_, target)) = hits
+            .extra
+            .agent_filter_chips
+            .iter()
+            .find(|(rect, _)| contains(*rect, point))
+        {
+            self.choose_agent_filter(target.clone());
+            return;
+        }
         let group_toggle = hits.workspaces.iter().find_map(|hit| {
             let (rect, key) = hit.group_toggle.as_ref()?;
             contains(*rect, point).then(|| (hit.endpoint_id.clone(), key.clone()))
@@ -176,29 +208,6 @@ impl App {
                 start_column: point.0,
                 start_row: point.1,
             });
-            return;
-        }
-        // A space header folds or unfolds its agents; the blank gap line
-        // above it is not in these rects.
-        if let Some((_, workspace_id)) = hits
-            .extra
-            .agent_space_headers
-            .iter()
-            .find(|(rect, _)| contains(*rect, point))
-        {
-            self.toggle_collapsed_agent_space(
-                &crate::chrome::snapshot::ClientEndpointId::Local,
-                workspace_id.clone(),
-            );
-            return;
-        }
-        if let Some((_, endpoint_id, workspace_id)) = hits
-            .extra
-            .endpoint_agent_space_headers
-            .iter()
-            .find(|(rect, _, _)| contains(*rect, point))
-        {
-            self.toggle_collapsed_agent_space(endpoint_id, workspace_id.clone());
             return;
         }
         if let Some((_, endpoint_id, pane_id)) = hits

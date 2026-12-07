@@ -64,10 +64,10 @@ async fn a_toggled_fold_persists_per_machine_and_a_fresh_app_starts_folded() {
 }
 
 #[tokio::test]
-async fn agent_panel_sort_defaults_to_priority() {
+async fn agent_panel_sort_defaults_to_spaces() {
     assert_eq!(
         app().shell.agent_panel_sort,
-        crate::config::AgentPanelSortConfig::Priority
+        crate::config::AgentPanelSortConfig::Spaces
     );
 }
 
@@ -79,12 +79,12 @@ async fn clicked_sort_persists_and_a_fresh_app_remembers_it() {
     app.flip_agent_sort();
     assert_eq!(
         app.shell.agent_panel_sort,
-        crate::config::AgentPanelSortConfig::Spaces
+        crate::config::AgentPanelSortConfig::Priority
     );
     let saved = crate::preferences::load(&path).expect("click writes the file");
     assert_eq!(
         saved.agent_panel_sort,
-        Some(crate::config::AgentPanelSortConfig::Spaces)
+        Some(crate::config::AgentPanelSortConfig::Priority)
     );
 
     // A new App on the same endpoint starts with the clicked order and
@@ -92,7 +92,7 @@ async fn clicked_sort_persists_and_a_fresh_app_remembers_it() {
     let restarted = app_with_shell(shell_with_preferences(&path));
     assert_eq!(
         restarted.shell.agent_panel_sort,
-        crate::config::AgentPanelSortConfig::Spaces
+        crate::config::AgentPanelSortConfig::Priority
     );
     assert!(restarted.agent_panel_sort_manual);
 
@@ -100,7 +100,7 @@ async fn clicked_sort_persists_and_a_fresh_app_remembers_it() {
     let other = app_with_shell(shell_with_preferences(&root.join("other.json")));
     assert_eq!(
         other.shell.agent_panel_sort,
-        crate::config::AgentPanelSortConfig::Priority
+        crate::config::AgentPanelSortConfig::Spaces
     );
     assert!(!other.agent_panel_sort_manual);
 }
@@ -109,11 +109,11 @@ async fn clicked_sort_persists_and_a_fresh_app_remembers_it() {
 async fn a_saved_choice_wins_over_the_config_at_start() {
     let root = scratch();
     let path = root.join("prefs.json");
-    std::fs::write(&path, r#"{"agent_panel_sort":"spaces"}"#).unwrap();
+    std::fs::write(&path, r#"{"agent_panel_sort":"priority"}"#).unwrap();
     let app = app_with_shell(shell_with_preferences(&path));
     assert_eq!(
         app.shell.agent_panel_sort,
-        crate::config::AgentPanelSortConfig::Spaces
+        crate::config::AgentPanelSortConfig::Priority
     );
     assert!(app.agent_panel_sort_manual);
 }
@@ -126,12 +126,12 @@ async fn malformed_or_missing_preferences_fall_back_to_config() {
     let app = app_with_shell(shell_with_preferences(&path));
     assert_eq!(
         app.shell.agent_panel_sort,
-        crate::config::AgentPanelSortConfig::Priority
+        crate::config::AgentPanelSortConfig::Spaces
     );
     let missing = app_with_shell(shell_with_preferences(&root.join("missing.json")));
     assert_eq!(
         missing.shell.agent_panel_sort,
-        crate::config::AgentPanelSortConfig::Priority
+        crate::config::AgentPanelSortConfig::Spaces
     );
 }
 
@@ -207,7 +207,7 @@ async fn reload_keeps_the_remembered_sort_over_a_new_config_value() {
 }
 
 #[tokio::test]
-async fn unfolding_by_agent_navigation_is_saved() {
+async fn a_fold_is_saved_by_space_name_until_the_switcher_shows_all_spaces() {
     use super::agent_fixtures::{single, workspace_of};
     use crate::input::KeybindAction as A;
     let root = scratch();
@@ -215,19 +215,20 @@ async fn unfolding_by_agent_navigation_is_saved() {
     let mut app = single();
     app.shell.preferences_path = Some(path.clone());
     let space = workspace_of(&app, "S");
+    assert_eq!(space, "S", "a fold is keyed by the space's name");
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
-    assert_eq!(
+    let saved = || {
         crate::preferences::load(&path)
-            .expect("the fold is saved")
-            .collapsed_agent_spaces,
-        [space]
-    );
-    app.on_action(A::NextAgent, 120);
-    assert!(
-        crate::preferences::load(&path)
-            .expect("the unfold is saved")
+            .expect("the folds are saved")
             .collapsed_agent_spaces
-            .is_empty(),
-        "the file no longer lists the space the navigation unfolded"
+    };
+    assert_eq!(saved(), [space]);
+    // Agent navigation steps past a folded space and leaves the fold alone.
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(saved().len(), 1);
+    app.on_mobile_target(&crate::chrome::render::ClientMobileTarget::ShowAllAgentSpaces);
+    assert!(
+        saved().is_empty(),
+        "the file no longer lists the space the switcher unfolded"
     );
 }

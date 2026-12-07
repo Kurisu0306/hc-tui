@@ -102,6 +102,8 @@ pub struct SidebarTokenStyle {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentSidebarToken {
     StateIcon,
+    /// Glyph identifying the agent, drawn in the color of its state.
+    AgentIcon,
     StateText,
     Machine,
     Workspace,
@@ -195,7 +197,10 @@ impl RawSidebarToken {
                     return Err("sidebar tokens may contain at most 16 rules".into());
                 }
                 if !token.rules.is_empty()
-                    && matches!(token.token.as_str(), "state_icon" | "git_status")
+                    && matches!(
+                        token.token.as_str(),
+                        "state_icon" | "agent_icon" | "git_status"
+                    )
                 {
                     return Err("sidebar rules require a text-valued token".into());
                 }
@@ -254,6 +259,7 @@ impl<'de> Deserialize<'de> for AgentSidebarToken {
             value,
             &[
                 ("state_icon", Self::StateIcon),
+                ("agent_icon", Self::AgentIcon),
                 ("state_text", Self::StateText),
                 ("machine", Self::Machine),
                 ("workspace", Self::Workspace),
@@ -348,14 +354,25 @@ impl AgentsSidebarConfig {
 impl Default for AgentsSidebarConfig {
     fn default() -> Self {
         Self {
+            // The session title leads each entry; the space is named by its group header.
+            // The state is spelled out only when the agent is done or needs attention. The
+            // tab is left out: unnamed tabs are numbered, and the number says little.
             rows: vec![
                 vec![
                     AgentSidebarToken::StateIcon,
-                    AgentSidebarToken::Machine,
-                    AgentSidebarToken::Workspace,
-                    AgentSidebarToken::Tab,
+                    AgentSidebarToken::TerminalTitleStripped,
                 ],
-                vec![AgentSidebarToken::Agent],
+                vec![
+                    AgentSidebarToken::Agent,
+                    AgentSidebarToken::Styled {
+                        token: Box::new(AgentSidebarToken::StateText),
+                        style: SidebarTokenStyle::default(),
+                        rules: ["idle", "working", "unknown"]
+                            .into_iter()
+                            .map(SidebarTokenRule::hide_equal)
+                            .collect(),
+                    },
+                ],
             ],
             rows_by_agent: BTreeMap::new(),
             row_gap: DEFAULT_SIDEBAR_ROW_GAP,
@@ -383,9 +400,21 @@ impl Default for SpacesSidebarConfig {
     }
 }
 
+/// How the expanded sidebar arranges spaces and their agents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarLayoutConfig {
+    /// A Spaces panel above a separate Agents panel.
+    #[default]
+    Split,
+    /// One list in which every space is followed by its agents.
+    Tree,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(default)]
 pub struct SidebarConfig {
+    pub layout: SidebarLayoutConfig,
     pub agents: AgentsSidebarConfig,
     pub spaces: SpacesSidebarConfig,
 }

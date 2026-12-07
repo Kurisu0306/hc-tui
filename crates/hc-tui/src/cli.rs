@@ -70,7 +70,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
 
 /// Version line for `--version`.
 pub fn version_text() -> String {
-    format!("hc-tui {}", env!("CARGO_PKG_VERSION"))
+    format!("hc-tui {}", crate::build_info::display_version())
 }
 
 /// The documented installer one-liner — the same URL `docs/install.md`
@@ -320,9 +320,11 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
     // The sanctioned one-off release check: one curl HEAD, bounded and
     // silent — `update.version_check = false` or HC_TUI_NO_UPDATE_CHECK
     // disarm it before anything spawns.
+    // A fork build never asks: upstream's releases are not its own, and
+    // installing one would drop the fork's changes.
     app.set_update_check(crate::update_check::kick(
         env,
-        loaded.config.update.version_check,
+        loaded.config.update.version_check && crate::build_info::fork_version().is_none(),
     ));
     let diag = crate::diag::Diag::start(
         env,

@@ -80,20 +80,20 @@ async fn settings_indicator_edit_writes_toml_and_the_reload_applies_it() {
     key(&mut app, Key::Tab);
     assert_eq!(
         app.settings.as_ref().map(|s| (s.section, s.selected)),
-        Some((SettingsSection::Indicators, 0))
+        Some((SettingsSection::Indicators, 1))
     );
-    key(&mut app, Key::Char('j'));
+    key(&mut app, Key::Char('k'));
     key(&mut app, Key::Enter);
     let written = std::fs::read_to_string(&app.shell.local_config_path).unwrap();
     assert!(
-        written.contains("status_indicators = \"symbols\""),
+        written.contains("status_indicators = \"dots\""),
         "{written}"
     );
     assert!(written.contains("# a user comment"), "{written}");
     assert!(written.contains("sidebar_width = 30"), "{written}");
     assert_eq!(
         app.shell.status_indicators,
-        crate::config::StatusIndicatorStyle::Symbols,
+        crate::config::StatusIndicatorStyle::Dots,
         "the save reloads the live config"
     );
     assert!(

@@ -108,10 +108,7 @@ impl App {
                 }
             }
             A::PreviousAgent | A::NextAgent | A::FocusAgent(_) => {
-                let ids = crate::chrome::agents::ordered_agent_pane_ids(
-                    snapshot,
-                    self.shell.agent_panel_sort,
-                );
+                let ids = self.local_agent_targets();
                 if ids.is_empty() {
                     return;
                 }
@@ -130,10 +127,6 @@ impl App {
                     _ => at.map_or(0, |at| (at + 1) % ids.len()),
                 };
                 if let Some(id) = ids.get(index).cloned() {
-                    self.unfold_agent_space_of(
-                        &crate::chrome::snapshot::ClientEndpointId::Local,
-                        &id,
-                    );
                     if matches!(action, A::PreviousAgent | A::NextAgent)
                         && !self
                             .hit_map

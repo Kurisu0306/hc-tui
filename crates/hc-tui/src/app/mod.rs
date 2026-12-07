@@ -169,6 +169,8 @@ pub struct App {
     install_source: crate::install_source::InstallSource,
     background_failure: Option<String>,
     next_tab_status: Option<Instant>,
+    /// When drawn agent ages go stale and the sidebar needs another frame.
+    agent_age_refresh_at: Option<Instant>,
     last_window_title: Option<String>,
     take_control_hit: ratatui::layout::Rect,
     watcher: Watcher,

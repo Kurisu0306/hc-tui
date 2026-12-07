@@ -109,13 +109,15 @@ fn stdout(output: &Output) -> String {
 }
 
 #[test]
-fn version_prints_name_and_package_version() {
+fn version_prints_the_package_version_and_the_fork_release() {
     let scratch = ScratchEnv::new();
     let output = run_hc_tui(&scratch, &["--version"]);
     assert!(output.status.success());
+    let fork = include_str!("../FORK_VERSION").trim();
+    assert!(fork.starts_with("fork-"), "{fork}");
     assert_eq!(
         stdout(&output).trim(),
-        format!("hc-tui {}", env!("CARGO_PKG_VERSION")),
+        format!("hc-tui {} ({fork})", env!("CARGO_PKG_VERSION")),
     );
 }
 

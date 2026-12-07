@@ -14,6 +14,7 @@ pub(crate) struct ResolvedToken {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ResolvedTokenKind {
     StateIcon,
+    AgentIcon(&'static str),
     StateText(String),
     Machine(String),
     Workspace(String),
@@ -38,7 +39,7 @@ impl ResolvedTokenKind {
             | Self::TerminalTitle(value)
             | Self::Branch(value)
             | Self::Custom(value) => Some(value),
-            Self::StateIcon | Self::GitStatus { .. } => None,
+            Self::StateIcon | Self::AgentIcon(_) | Self::GitStatus { .. } => None,
         }
     }
 }
@@ -76,6 +77,9 @@ pub(crate) fn agent_rows(
                     let (token, style) = configured.parts();
                     let kind = match token {
                         AgentSidebarToken::StateIcon => Some(ResolvedTokenKind::StateIcon),
+                        AgentSidebarToken::AgentIcon => Some(ResolvedTokenKind::AgentIcon(
+                            agent_icon(context.canonical_agent),
+                        )),
                         AgentSidebarToken::StateText => {
                             Some(ResolvedTokenKind::StateText(state_text.to_string()))
                         }
@@ -174,12 +178,31 @@ pub(crate) fn space_rows(
         .collect()
 }
 
+/// One-cell glyph standing for an agent, so a list of mixed agents can be scanned by shape.
+/// Agents without a mark of their own share a neutral one.
+fn agent_icon(agent: Option<crate::chrome::detect::Agent>) -> &'static str {
+    use crate::chrome::detect::Agent;
+    match agent {
+        Some(Agent::Claude) => "✳",
+        Some(Agent::Codex) => "❂",
+        Some(Agent::Gemini) => "✦",
+        Some(Agent::Pi) => "π",
+        _ => "◆",
+    }
+}
+
 pub(crate) fn separator(previous: &ResolvedToken, current: &ResolvedToken) -> &'static str {
-    if matches!(previous.kind, ResolvedTokenKind::StateIcon)
-        || matches!(current.kind, ResolvedTokenKind::GitStatus { .. })
+    if matches!(
+        previous.kind,
+        ResolvedTokenKind::StateIcon | ResolvedTokenKind::AgentIcon(_)
+    ) || matches!(current.kind, ResolvedTokenKind::GitStatus { .. })
     {
         " "
     } else {
         " · "
     }
 }
+
+#[cfg(test)]
+#[path = "tokens_tests.rs"]
+mod tests;

@@ -94,6 +94,11 @@ pub(super) fn render_overlays_and_cursor(
             &app.projection.active_endpoint_id,
             &app.shell,
             app.navigate_target.as_ref(),
+            crate::chrome::agent_folds::AgentFolds {
+                local: &app.shell_state.collapsed_agent_spaces,
+                remote: &app.shell_state.remote_collapsed_agent_spaces,
+                filter: app.shell_state.agent_panel_filter.as_ref(),
+            },
             &mut app.shell_state.mobile_switcher_scroll,
             &mut app.shell_state.reveal_mobile_workspace,
             &mut app.hit_map,

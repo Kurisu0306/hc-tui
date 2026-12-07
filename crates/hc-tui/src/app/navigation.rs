@@ -316,7 +316,7 @@ impl App {
                 endpoint_id,
                 pane_id,
             } => {
-                self.unfold_agent_space_of(endpoint_id, pane_id);
+                let _ = endpoint_id;
                 Some(pane_id.clone())
             }
             T::NewTab => {
@@ -330,6 +330,11 @@ impl App {
             T::NewWorkspace => {
                 self.mobile_switcher_suspended = true;
                 self.new_workspace();
+                None
+            }
+            // The switcher stays open on the lists it just widened.
+            T::ShowAllAgentSpaces => {
+                self.show_all_agent_spaces();
                 None
             }
             T::Menu(_) => None,

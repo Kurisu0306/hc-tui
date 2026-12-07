@@ -150,18 +150,43 @@ labels.
 Herdr's display priority is `Blocked > Done > Working > Idle > Unknown`;
 hc-tui inserts the Waiting overlay between Working and Idle (it never
 outranks real work). Workspace and tab aggregates use that priority. The
-default agent sort is
-`priority` (an hc-tui difference from herdr, whose configured default is
-space order); an explicit `agent_panel_sort = "spaces"` keeps space order.
-`agent_panel_space_headers = true` heads each space's run of agents in that
-order with the space's name, as the herdr app's grouped list does. With
-several machines, each machine's spaces are headed separately and the header
-does not name the machine. A header carries a fold chevron (`▾` open, `▸`
-folded): a click on its label line folds the space down to its header, and
-another unfolds it. Folds work only in this grouped list, are remembered per
-machine like the workspace group collapses, and never change the agent
-numbering; moving to an agent of a folded space with the agent keys, the
-mobile switcher or the endpoint walk unfolds that space first.
+default agent sort is `spaces`, as herdr's is; `agent_panel_sort = "priority"`
+lists the most urgent agent first.
+
+Sorted by space, the agents list is grouped by the name each space shows in
+the spaces list. Spaces that share a name are one group, wherever they sit in
+that list. When the agents span two or more groups, a header with the space's
+name opens each group; agents of a single space get no header, which would
+only repeat what every row says. `agent_panel_space_headers = false` turns
+the headers off. With several machines, each machine's spaces are grouped
+separately and the header reads `machine · space`.
+
+The control at the right edge of a header folds the space: `▾` while it is
+open, and the number of folded agents with `▸` once it is folded, as in
+`3 ▸`. Only the control folds; the rest of the header just names its space.
+Folds are remembered per machine, by space name, and work only in this
+grouped list. A folded agent is not listed, so the agent keys step past it
+and the agent numbers count only the agents that are listed. The mobile
+switcher leaves folded agents out too and offers `× show all spaces`, which
+unfolds everything and clears the chip filter.
+
+With mouse capture on and agents in two or more spaces, a strip of chips
+sits under the `agents` title: `all`, then one chip per space name that has
+agents. Clicking a chip narrows the list, the agent keys and the switcher to
+that space; clicking it again, or `all`, returns to every space. A chip takes
+its space's colour while an agent there is blocked or done. The filter lasts
+for the run and is never saved. A filter whose space has closed does nothing.
+
+Each agent row shows, at its right edge, how long ago the agent's status last
+changed: `now`, `5m`, `3h` or `2d`. The time is the core's `status_ms`. A row
+too narrow to keep eight columns of text beside it shows no age.
+
+`[ui.sidebar] layout = "tree"` replaces the two panels of a single machine's
+expanded sidebar with one list: every space name once, with its agents
+beneath it, most urgent first. A space row's control folds its agents, the
+same fold the grouped list uses, and the chips sit under the `spaces` title.
+With several machines the sidebar keeps its two panels.
+
 The priority sort uses the activity chronology and deterministic receipt
 rule below. Chrome choices the user makes by hand — the sort toggle,
 sidebar width, section split, collapse state, workspace group

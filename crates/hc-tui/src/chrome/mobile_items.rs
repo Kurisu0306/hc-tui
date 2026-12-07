@@ -23,6 +23,7 @@ pub(crate) fn mobile_items(
     config: &super::ClientShellConfig,
     selected_workspace_id: Option<&WorkspaceNavigationTarget>,
     content_width: u16,
+    folds: super::agent_folds::AgentFolds<'_>,
 ) -> Vec<MobileItem> {
     let palette = &config.palette;
     let mut items = Vec::new();
@@ -55,18 +56,32 @@ pub(crate) fn mobile_items(
             });
         }
     }
-    let agents = super::endpoints::aggregate_agent_rows(
+    let agents = super::endpoints::listed_agent_rows(
         endpoints,
         active_endpoint_id,
-        config.agent_panel_sort,
+        snapshot.agent_view_label.as_deref(),
+        config,
+        folds,
     );
-    let agent_view_label = snapshot.agent_view_label.as_deref();
-    if !agents.is_empty() || agent_view_label.is_some() {
+    // The switcher has no chip strip, so it names the space a filter chosen
+    // in the sidebar keeps and offers the way back to every space.
+    let filter_space = super::agent_filter::live_filter(folds.filter, endpoints)
+        .map(|filter| filter.space.as_str());
+    let folded = !folds.local.is_empty() || folds.remote.values().any(|spaces| !spaces.is_empty());
+    let agent_view_label = snapshot.agent_view_label.as_deref().or(filter_space);
+    if !agents.is_empty() || agent_view_label.is_some() || folded {
         let title = agent_view_label
             .map(|label| format!("agents · {label}"))
             .unwrap_or_else(|| "agents".to_owned());
         items.push(MobileItem::section(title, palette));
-        if agents.is_empty() {
+        if filter_space.is_some() || folded {
+            items.push(MobileItem::action(
+                "  × show all spaces",
+                ClientMobileTarget::ShowAllAgentSpaces,
+                palette,
+            ));
+        }
+        if agents.is_empty() && agent_view_label.is_some() {
             items.push(MobileItem {
                 lines: vec![Line::from(Span::styled(
                     "  no matching agents",

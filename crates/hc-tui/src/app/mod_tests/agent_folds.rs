@@ -1,6 +1,7 @@
-//! Folding space groups in the grouped agents panel: a header click
-//! toggles, neither focus nor a blank gap line is touched, folds are
-//! remembered per machine, and agent navigation unfolds.
+//! Folding space groups in the grouped agents panel: the control on a
+//! header toggles its space and the rest of the header does nothing, folds
+//! are remembered per machine by space name, and agent navigation steps
+//! past folded agents. Also the chip filter and the tree sidebar's folds.
 use super::agent_fixtures::{
     grouped_app, header, local_folds, multi, press, rows, single, spaced, workspace_of,
 };
@@ -14,7 +15,7 @@ use ratatui::layout::Rect;
 // ---- the click --------------------------------------------------------------
 
 #[tokio::test]
-async fn a_header_click_folds_its_space_and_a_second_unfolds_it() {
+async fn a_fold_control_click_folds_its_space_and_a_second_unfolds_it() {
     let mut app = single();
     let space = workspace_of(&app, "S");
     assert_eq!(rows(&app), ["t3", "t5", "t9"]);
@@ -32,30 +33,42 @@ async fn a_header_click_folds_its_space_and_a_second_unfolds_it() {
 }
 
 #[tokio::test]
-async fn the_blank_line_above_a_header_toggles_nothing() {
+async fn the_rest_of_a_header_and_the_blank_line_above_it_toggle_nothing() {
     let mut app = single();
     let other = workspace_of(&app, "U");
-    let label = header(&app, &other);
-    assert!(label.y > 0);
-    press(&mut app, Rect::new(label.x, label.y - 1, 1, 1));
-    assert!(
-        local_folds(&app).is_empty(),
-        "the gap line is not the header"
-    );
-    press(&mut app, label);
+    let control = header(&app, &other);
+    assert!(control.y > 0 && control.x > 2);
+    // The header's name, left of the control.
+    press(&mut app, Rect::new(1, control.y, 1, 1));
+    press(&mut app, Rect::new(control.x - 1, control.y, 1, 1));
+    // The gap line above the header.
+    press(&mut app, Rect::new(control.x, control.y - 1, 1, 1));
+    assert!(local_folds(&app).is_empty(), "only the control folds");
+    assert_eq!(app.focused.as_deref(), Some("t3"), "and nothing else acts");
+    press(&mut app, control);
     assert_eq!(local_folds(&app), [other]);
 }
 
 #[tokio::test]
-async fn a_folded_header_draws_a_right_chevron_and_an_open_one_a_down_chevron() {
+async fn a_folded_header_counts_its_agents_and_an_open_one_draws_a_down_chevron() {
     let mut app = single();
     let space = workspace_of(&app, "S");
     let rect = header(&app, &space);
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
     let screen = screen_lines(&draw_to(&mut app, 120, 40));
-    let line = &screen[rect.y as usize];
-    assert!(line.contains("▸ S"), "{line:?}");
-    assert!(screen.iter().any(|l| l.contains("▾ U")));
+    let sidebar = |y: usize| {
+        screen[y]
+            .chars()
+            .take(app.sidebar_width as usize - 1)
+            .collect::<String>()
+    };
+    let line = sidebar(rect.y as usize);
+    assert!(line.starts_with(" S"), "{line:?}");
+    assert!(line.ends_with("2 ▸"), "{line:?}");
+    assert!(
+        (0..screen.len()).any(|y| sidebar(y).starts_with(" U") && sidebar(y).ends_with('▾')),
+        "{screen:?}"
+    );
 }
 
 // ---- multi-machine, through the app -------------------------------------------
@@ -92,32 +105,49 @@ async fn folding_a_remote_space_leaves_the_same_named_local_space_open() {
     assert_eq!(app.hit_map.extra.endpoint_agent_space_headers.len(), 2);
 }
 
-// ---- navigation unfolds ---------------------------------------------------------
+// ---- navigation steps past folded agents ---------------------------------------
 
 #[tokio::test]
-async fn focus_agent_into_a_folded_space_unfolds_it_and_focuses() {
+async fn agent_navigation_steps_past_a_folded_space_and_leaves_it_folded() {
     let mut app = single();
     let space = workspace_of(&app, "S");
-    app.focused = Some("t9".into());
-    app.refresh_projection();
-    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
-    app.on_action(A::FocusAgent(0), 120);
-    assert!(local_folds(&app).is_empty());
-    assert_eq!(app.focused.as_deref(), Some("t3"));
-}
-
-#[tokio::test]
-async fn next_agent_within_a_folded_space_unfolds_it_and_focuses() {
-    let mut app = single();
-    let space = workspace_of(&app, "S");
-    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
+    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
+    // Focus is on the folded t3: the listed agents start over.
     app.on_action(A::NextAgent, 120);
-    assert!(local_folds(&app).is_empty());
-    assert_eq!(app.focused.as_deref(), Some("t5"));
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(
+        app.focused.as_deref(),
+        Some("t9"),
+        "t9 is the only one listed"
+    );
+    app.on_action(A::PreviousAgent, 120);
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    assert_eq!(local_folds(&app), [space]);
 }
 
 #[tokio::test]
-async fn the_scroll_counts_the_rows_as_rendered_after_the_unfold() {
+async fn agent_indexes_count_the_listed_agents() {
+    let mut app = single();
+    let space = workspace_of(&app, "S");
+    app.on_action(A::FocusAgent(2), 120);
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
+    app.focused = Some("t3".into());
+    app.refresh_projection();
+    app.on_action(A::FocusAgent(2), 120);
+    assert_eq!(
+        app.focused.as_deref(),
+        Some("t3"),
+        "nothing is listed third"
+    );
+    app.on_action(A::FocusAgent(0), 120);
+    assert_eq!(app.focused.as_deref(), Some("t9"), "t9 is listed first");
+    assert_eq!(local_folds(&app), [space]);
+}
+
+#[tokio::test]
+async fn the_scroll_counts_the_entries_as_rendered_with_folds() {
     let mut app = grouped_app(
         vec![
             spaced("t3", "S", 0),
@@ -131,82 +161,82 @@ async fn the_scroll_counts_the_rows_as_rendered_after_the_unfold() {
     app.refresh_projection();
     draw_to(&mut app, 120, 40);
     for label in ["S", "U"] {
-        let space = workspace_of(&app, label);
-        app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
+        app.toggle_collapsed_agent_space(&ClientEndpointId::Local, label.into());
     }
     app.hit_map.agents.clear();
     app.hit_map.agent_max_scroll = 50;
     app.on_action(A::NextAgent, 120);
+    assert_eq!(app.focused.as_deref(), Some("t11"));
     // Headers S and U (both folded), header V, then t11: the folded t3, t5
-    // and t9 take no rows.
+    // and t9 take no entries.
     assert_eq!(app.shell_state.agent_scroll, 3);
+    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, "U".into());
     app.hit_map.agents.clear();
     app.on_action(A::PreviousAgent, 120);
-    // U unfolds for the move onto t9, S stays folded: headers S, U, then t9.
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    // S stays folded: headers S, U, then t9.
     assert_eq!(app.shell_state.agent_scroll, 2);
-    assert_eq!(local_folds(&app), [workspace_of(&app, "S")]);
+    assert_eq!(local_folds(&app), ["S"]);
 }
 
 #[tokio::test]
-async fn the_mobile_switchers_agent_item_unfolds_its_space() {
+async fn the_mobile_switcher_leaves_out_folded_agents_and_offers_all_spaces() {
     let mut app = single();
     let space = workspace_of(&app, "S");
+    let listed = |app: &App| {
+        crate::chrome::mobile_items::mobile_items(
+            &app.projection.snapshot,
+            &app.projection.endpoints,
+            &app.projection.active_endpoint_id,
+            &app.shell,
+            None,
+            80,
+            app.agent_folds(),
+        )
+        .into_iter()
+        .filter_map(|item| item.target)
+        .filter_map(|target| match target {
+            ClientMobileTarget::Agent { pane_id, .. } => Some(pane_id),
+            ClientMobileTarget::ShowAllAgentSpaces => Some("show all".into()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&app), ["t3", "t5", "t9"]);
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
+    assert_eq!(listed(&app), ["show all", "t9"]);
     app.mode = Mode::Navigate;
-    app.on_mobile_target(&ClientMobileTarget::Agent {
-        endpoint_id: ClientEndpointId::Local,
-        pane_id: "t3".into(),
-    });
+    app.on_mobile_target(&ClientMobileTarget::ShowAllAgentSpaces);
     assert!(local_folds(&app).is_empty());
-    assert_eq!(app.focused.as_deref(), Some("t3"));
+    assert_eq!(app.mode, Mode::Navigate, "the switcher stays open");
+    assert_eq!(listed(&app), ["t3", "t5", "t9"]);
 }
 
 #[tokio::test]
-async fn the_endpoint_walk_unfolds_a_remote_space_and_leaves_local_folds() {
+async fn the_endpoint_walk_steps_past_a_folded_remote_space() {
     let mut app = multi();
     let remote = ClientEndpointId::Remote("host-a".into());
-    let local_space = workspace_of(&app, "one");
-    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, local_space.clone());
     let (_, _, remote_space) = app.hit_map.extra.endpoint_agent_space_headers[1].clone();
+    assert_eq!(remote_space, "S");
     app.toggle_collapsed_agent_space(&remote, remote_space);
-    assert_eq!(
-        app.shell_state.remote_collapsed_agent_spaces[&remote].len(),
-        1
-    );
     app.on_action(A::NextAgent, 120);
-    assert!(
-        app.shell_state
-            .remote_collapsed_agent_spaces
-            .get(&remote)
-            .is_none_or(|folds| folds.is_empty()),
-        "the target's space unfolded"
-    );
-    assert_eq!(local_folds(&app), [local_space], "other folds stay");
-}
-
-#[tokio::test]
-async fn agent_indexes_ignore_folds() {
-    let mut app = single();
-    let space = workspace_of(&app, "S");
-    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
-    app.on_action(A::FocusAgent(2), 120);
-    assert_eq!(app.focused.as_deref(), Some("t9"), "index 2 is still t9");
-    assert_eq!(
-        local_folds(&app),
-        [space],
-        "an agent below the fold unfolds nothing"
-    );
-    app.on_action(A::FocusAgent(1), 120);
     assert_eq!(
         app.focused.as_deref(),
-        Some("t5"),
-        "index 1 is the folded t5"
+        Some("t1"),
+        "t1 is the only one listed"
     );
-    assert!(local_folds(&app).is_empty());
+    assert_eq!(
+        app.shell_state.remote_collapsed_agent_spaces[&remote].len(),
+        1,
+        "the fold stays"
+    );
+    app.toggle_collapsed_agent_space(&remote, "S".into());
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(app.focused.as_deref(), Some("host-a/t3"));
 }
 
 #[tokio::test]
-async fn navigation_leaves_a_saved_fold_alone_unless_the_panel_shows_headers() {
+async fn a_saved_fold_hides_nothing_unless_the_panel_shows_headers() {
     use crate::config::AgentPanelSortConfig::{Priority, Spaces};
     for (sort, headers) in [(Spaces, false), (Priority, true), (Priority, false)] {
         let mut app = single();
@@ -214,14 +244,213 @@ async fn navigation_leaves_a_saved_fold_alone_unless_the_panel_shows_headers() {
         app.shell.agent_panel_space_headers = headers;
         let space = workspace_of(&app, "S");
         app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
+        let mut reached = Vec::new();
         for index in 0..3 {
             app.on_action(A::FocusAgent(index), 120);
+            reached.extend(app.focused.clone());
         }
-        app.on_action(A::NextAgent, 120);
+        reached.sort();
+        assert_eq!(reached, ["t3", "t5", "t9"], "{sort:?} headers={headers}");
         assert_eq!(
             local_folds(&app),
             std::slice::from_ref(&space),
             "{sort:?} headers={headers}: the fold stays"
         );
     }
+}
+
+// ---- the chip filter ------------------------------------------------------------
+
+/// The chip of `space` (`None` is `all`) on the last frame.
+fn chip(app: &App, space: Option<&str>) -> Rect {
+    app.hit_map
+        .extra
+        .agent_filter_chips
+        .iter()
+        .find(|(_, target)| target.as_ref().map(|filter| filter.space.as_str()) == space)
+        .unwrap_or_else(|| panic!("no chip for {space:?}"))
+        .0
+}
+
+#[tokio::test]
+async fn a_chip_narrows_the_list_and_navigation_until_it_is_clicked_off() {
+    let mut app = single();
+    app.shell_state.agent_scroll = 1;
+    let rect = chip(&app, Some("U"));
+    press(&mut app, rect);
+    assert_eq!(
+        app.shell_state.agent_scroll, 0,
+        "a new list starts at its top"
+    );
+    draw_to(&mut app, 120, 40);
+    assert_eq!(rows(&app), ["t9"]);
+    assert!(app.hit_map.extra.agent_space_headers.is_empty());
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(
+        app.focused.as_deref(),
+        Some("t9"),
+        "only U's agent is a target"
+    );
+
+    // The chosen chip again, or `all`, returns to every space.
+    let rect = chip(&app, Some("U"));
+    press(&mut app, rect);
+    assert!(app.shell_state.agent_panel_filter.is_none());
+    let rect = chip(&app, Some("S"));
+    press(&mut app, rect);
+    draw_to(&mut app, 120, 40);
+    assert_eq!(rows(&app), ["t3", "t5"]);
+    let rect = chip(&app, None);
+    press(&mut app, rect);
+    draw_to(&mut app, 120, 40);
+    assert_eq!(rows(&app), ["t3", "t5", "t9"]);
+}
+
+#[tokio::test]
+async fn a_filter_is_never_saved() {
+    let mut app = single();
+    let path = std::env::temp_dir().join(format!("hc-tui-filter-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    app.shell.preferences_path = Some(path.clone());
+    let rect = chip(&app, Some("U"));
+    press(&mut app, rect);
+    assert!(app.shell_state.agent_panel_filter.is_some());
+    assert!(!path.exists(), "choosing a chip writes nothing");
+}
+
+// ---- the tree sidebar ------------------------------------------------------------
+
+fn tree() -> App {
+    let mut app = single();
+    app.shell.sidebar_tree = true;
+    draw_to(&mut app, 120, 40);
+    app
+}
+
+#[tokio::test]
+async fn the_tree_sidebar_lists_each_space_once_with_its_agents_beneath() {
+    let mut app = tree();
+    let screen = screen_lines(&draw_to(&mut app, 120, 40));
+    let width = app.sidebar_width as usize - 1;
+    let sidebar = screen
+        .iter()
+        .map(|line| line.chars().take(width).collect::<String>())
+        .collect::<Vec<_>>();
+    assert!(sidebar[0].starts_with(" spaces"), "{:?}", sidebar[0]);
+    assert!(
+        !sidebar.iter().any(|line| line.contains("agents")),
+        "one list, no agents panel: {sidebar:?}"
+    );
+    assert_eq!(
+        sidebar.iter().filter(|line| line.contains(" S ")).count(),
+        2,
+        "S's chip and its one row: {sidebar:?}"
+    );
+    assert_eq!(rows(&app), ["t3", "t5", "t9"]);
+    let spaces = app
+        .hit_map
+        .workspaces
+        .iter()
+        .map(|hit| hit.rect.y)
+        .collect::<Vec<_>>();
+    let agents = app
+        .hit_map
+        .agents
+        .iter()
+        .map(|(rect, _)| rect.y)
+        .collect::<Vec<_>>();
+    assert!(
+        spaces[0] < agents[0] && agents[1] < spaces[1] && spaces[1] < agents[2],
+        "{spaces:?} {agents:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_tree_space_row_folds_from_its_control_and_focuses_from_the_rest() {
+    let mut app = tree();
+    let control = header(&app, "U");
+    press(&mut app, control);
+    assert_eq!(local_folds(&app), ["U"]);
+    assert_eq!(
+        app.focused.as_deref(),
+        Some("t3"),
+        "the control never focuses"
+    );
+    draw_to(&mut app, 120, 40);
+    assert_eq!(rows(&app), ["t3", "t5"]);
+    // The rest of the row is the space: a click goes there.
+    let row = app.hit_map.workspaces[1].rect;
+    app.on_mouse(input::MouseInput {
+        kind: input::MouseEventKind::Down(input::MouseButton::Left),
+        col: row.x + 1,
+        row: row.y,
+        mods: hc_vt::Mods::NONE,
+        sgr_position: None,
+    });
+    app.on_mouse(input::MouseInput {
+        kind: input::MouseEventKind::Up(input::MouseButton::Left),
+        col: row.x + 1,
+        row: row.y,
+        mods: hc_vt::Mods::NONE,
+        sgr_position: None,
+    });
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    assert_eq!(local_folds(&app), ["U"], "focusing a space leaves its fold");
+}
+
+#[tokio::test]
+async fn tree_navigation_follows_the_tree_and_skips_folded_spaces() {
+    let mut app = tree();
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(app.focused.as_deref(), Some("t5"));
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    app.toggle_collapsed_agent_space(&ClientEndpointId::Local, "S".into());
+    app.on_action(A::NextAgent, 120);
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+}
+
+// ---- the age label's clock ---------------------------------------------------------
+
+#[tokio::test]
+async fn drawn_ages_ask_for_a_frame_each_half_minute_and_nothing_once_none_is_drawn() {
+    let mut terms = vec![spaced("t3", "S", 0), spaced("t9", "U", 1)];
+    assert!(
+        !single().hit_map.extra.agent_ages_shown,
+        "no status time, no age"
+    );
+    for term in &mut terms {
+        term.status_ms = Some(crate::chrome::agent_age::unix_ms_now());
+    }
+    let mut app = grouped_app(terms, vec![]);
+    draw_to(&mut app, 120, 40);
+    assert!(app.hit_map.extra.agent_ages_shown);
+    let due = app.agent_age_refresh_at.expect("ages are on screen");
+    let wait = due - Instant::now();
+    assert!(
+        wait <= crate::chrome::agent_age::AGENT_AGE_REFRESH_INTERVAL
+            && wait > crate::chrome::agent_age::AGENT_AGE_REFRESH_INTERVAL / 2,
+        "{wait:?}"
+    );
+    assert!(app.wake_deadline().is_some_and(|wake| wake <= due));
+
+    // The deadline passing owes one frame, which arms the next.
+    app.agent_age_refresh_at = Some(Instant::now());
+    let marks = app.sched.marks();
+    app.housekeeping(wake::WakeKind::Deadline, None, false);
+    assert!(app.agent_age_refresh_at.is_none());
+    assert!(
+        app.sched.marks() > marks,
+        "the due refresh asks for a frame"
+    );
+    draw_to(&mut app, 120, 40);
+    assert!(app.agent_age_refresh_at.is_some());
+
+    // A sidebar with no ages keeps no clock running.
+    app.shell_state.sidebar_collapsed = true;
+    draw_to(&mut app, 120, 40);
+    assert!(!app.hit_map.extra.agent_ages_shown);
+    assert!(app.agent_age_refresh_at.is_none());
 }

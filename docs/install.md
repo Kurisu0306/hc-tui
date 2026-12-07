@@ -1,5 +1,9 @@
 # Install, upgrade, uninstall
 
+> This page describes upstream hc-tui's releases. The build in this tree is a fork with no
+> releases of its own: build it from source as [the terminal UI](fork.md) describes. Its update
+> check and `--upgrade` are off.
+
 hc-tui is a single binary. It talks to the `hc` core: see
 [herdr-core](https://github.com/herdrdev/herdr-core).
 

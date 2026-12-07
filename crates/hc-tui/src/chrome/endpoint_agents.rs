@@ -20,7 +20,7 @@ pub(crate) fn render_collapsed(
     config: &super::ClientShellConfig,
     hits: &mut ShellHitMap,
 ) {
-    let rows = agent_rows(endpoints, active_endpoint_id, config, false);
+    let rows = agent_rows(endpoints, active_endpoint_id, config, false, None);
     for (index, row) in rows.into_iter().take(area.height as usize).enumerate() {
         let rect = Rect::new(area.x, area.y + index as u16, area.width, 1);
         if row.agent.focused {
@@ -70,6 +70,16 @@ pub(crate) fn render_expanded(
     if !super::agents::render_agent_panel_header(buffer, area, agent_view_label, config, hits) {
         return;
     }
+    let filter = super::agent_filter::live_filter(folds.filter, endpoints);
+    let list_offset = super::agent_filter::render_chips(
+        buffer,
+        area,
+        super::agent_filter::AGENT_PANEL_TITLE_ROWS,
+        || super::agent_filter::endpoint_chips(endpoints, filter),
+        filter,
+        config,
+        hits,
+    );
     let entries = panel_entries(
         endpoints,
         active_endpoint_id,
@@ -88,37 +98,33 @@ pub(crate) fn render_expanded(
     super::agents::render_agent_list(
         buffer,
         area,
+        list_offset,
         &entries,
-        agent_view_label.map(|_| " no matching agents"),
+        (agent_view_label.is_some() || filter.is_some()).then_some(" no matching agents"),
         config,
         agent_scroll,
         hits,
         target,
         PanelEntry::lines,
+        PanelEntry::is_header,
         |buffer, rect, entry, hits| match entry {
             PanelEntry::Space {
-                label,
                 endpoint_id,
-                workspace_id,
-                gap,
-                collapsed,
+                header,
             } => {
-                if let Some(line) = super::agents::render_space_header(
-                    buffer,
-                    rect,
-                    (label, *collapsed),
-                    *gap,
-                    config,
-                ) {
+                if let Some(toggle) =
+                    super::agents::render_space_header(buffer, rect, header, config)
+                {
                     hits.extra.endpoint_agent_space_headers.push((
-                        line,
+                        toggle,
                         endpoint_id.clone(),
-                        workspace_id.clone(),
+                        header.space.clone(),
                     ));
                 }
             }
             PanelEntry::Agent(row) => {
-                super::agents::render_agent_row(buffer, rect, &row.agent, config);
+                hits.extra.agent_ages_shown |=
+                    super::agents::render_agent_row(buffer, rect, &row.agent, config);
                 if row.stale {
                     buffer.set_style(
                         rect,
@@ -137,9 +143,40 @@ pub(crate) fn render_expanded(
     );
 }
 
+/// The agents the panel lists, in its order, on Online machines: what agent
+/// navigation steps through. Each carries its index among the panel's
+/// rendered entries, space headers included, for the list to scroll to.
+pub(crate) fn listed_agent_targets(
+    endpoints: &[ClientShellEndpoint],
+    active_endpoint_id: &ClientEndpointId,
+    agent_view_label: Option<&str>,
+    config: &super::ClientShellConfig,
+    folds: AgentFolds<'_>,
+) -> Vec<super::endpoints::AggregateAgentTarget> {
+    panel_entries(
+        endpoints,
+        active_endpoint_id,
+        agent_view_label,
+        config,
+        folds,
+    )
+    .into_iter()
+    .enumerate()
+    .filter_map(|(row_index, entry)| match entry {
+        PanelEntry::Agent(row) if !row.stale => Some(super::endpoints::AggregateAgentTarget {
+            endpoint_id: row.endpoint_id,
+            pane_id: row.agent.pane_id,
+            row_index,
+        }),
+        _ => None,
+    })
+    .collect()
+}
+
 /// The position `agent_scroll` takes to show one machine's agent: its
 /// index among the panel's rendered entries, space headers included.
 /// `None` when the panel does not render that agent.
+#[cfg(test)]
 pub(crate) fn agent_entry_index(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
@@ -164,16 +201,11 @@ pub(crate) fn agent_entry_index(
 }
 
 /// One entry of the multi-machine agents panel: an agent, or (grouped by
-/// space) the name of the space whose agents follow.
+/// space) the header of the space whose agents follow.
 enum PanelEntry {
-    /// A space header; `gap` puts a blank line above every group but the first.
     Space {
-        label: String,
         endpoint_id: ClientEndpointId,
-        workspace_id: String,
-        gap: bool,
-        /// The space's agents are folded away.
-        collapsed: bool,
+        header: super::agents::SpaceHeader,
     },
     Agent(EndpointAgentRow),
 }
@@ -181,18 +213,22 @@ enum PanelEntry {
 impl PanelEntry {
     fn lines(&self) -> usize {
         match self {
-            PanelEntry::Space { gap, .. } => 1 + usize::from(*gap),
+            PanelEntry::Space { .. } => 1,
             PanelEntry::Agent(row) => row.agent.rows.len(),
         }
     }
+
+    fn is_header(&self) -> bool {
+        matches!(self, PanelEntry::Space { .. })
+    }
 }
 
-/// The panel's entries across machines. With `agent_panel_space_headers`
-/// on, sorted by space and not filtered to a view, a header with the
-/// space's name opens each run of one machine's space, as the Herdr app
-/// heads its grouped list: the machine is not named, and a space of the
-/// same name on another machine opens a group of its own. A space in
-/// `folds` keeps only its header.
+/// The panel's entries across machines. Sorted by space, with
+/// `agent_panel_space_headers` on, no agent view and no chip filter, a
+/// header opens each run of one machine's agents whose spaces share a name.
+/// Spaces on different machines can share a name, so the header names the
+/// machine too, and each machine folds its own. Agents of fewer than two
+/// such groups get no header. A folded space keeps only its header.
 fn panel_entries(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
@@ -200,25 +236,41 @@ fn panel_entries(
     config: &super::ClientShellConfig,
     folds: AgentFolds<'_>,
 ) -> Vec<PanelEntry> {
-    let grouped = super::agent_folds::agent_panel_grouped(config, agent_view_label);
-    let mut entries = Vec::new();
-    let mut current: Option<(ClientEndpointId, String)> = None;
+    let filtered = super::agent_filter::live_filter(folds.filter, endpoints).is_some();
     let nest = super::agent_folds::agent_panel_nests_workers(config, agent_view_label);
-    for row in agent_rows(endpoints, active_endpoint_id, config, nest) {
-        let mut collapsed = false;
-        if grouped && let Some(label) = row.space_label.clone() {
-            let group = (row.endpoint_id.clone(), row.workspace_id.clone());
-            collapsed = folds.is_folded(&row.endpoint_id, &row.workspace_id);
-            if current.as_ref() != Some(&group) {
-                entries.push(PanelEntry::Space {
-                    label,
-                    endpoint_id: row.endpoint_id.clone(),
-                    workspace_id: row.workspace_id.clone(),
-                    gap: current.is_some(),
+    let mut rows = agent_rows(endpoints, active_endpoint_id, config, nest, folds.filter);
+    let starts = if !filtered && super::agent_folds::agent_panel_grouped(config, agent_view_label) {
+        super::agent_groups::group_starts(
+            rows.iter()
+                .map(|row| (&row.endpoint_id, row.space_name.as_str())),
+        )
+    } else {
+        Vec::new()
+    };
+    if filtered || !starts.is_empty() {
+        rows.iter_mut()
+            .for_each(|row| row.agent.drop_space_only_rows());
+    }
+    if starts.is_empty() {
+        return rows.into_iter().map(PanelEntry::Agent).collect();
+    }
+    let mut entries = Vec::with_capacity(rows.len() + 2);
+    let mut collapsed = false;
+    for (index, row) in rows.into_iter().enumerate() {
+        if starts[index] {
+            collapsed = folds.is_folded(&row.endpoint_id, &row.space_name);
+            entries.push(PanelEntry::Space {
+                endpoint_id: row.endpoint_id.clone(),
+                header: super::agents::SpaceHeader {
+                    label: format!("{} · {}", row.machine_label, row.space_name),
+                    space: row.space_name.clone(),
                     collapsed,
-                });
-                current = Some(group);
-            }
+                    agents: 1 + starts[index + 1..]
+                        .iter()
+                        .take_while(|start| !**start)
+                        .count(),
+                },
+            });
         }
         if !collapsed {
             entries.push(PanelEntry::Agent(row));
@@ -231,10 +283,8 @@ struct EndpointAgentRow {
     endpoint_id: ClientEndpointId,
     machine_label: String,
     stale: bool,
-    workspace_id: String,
-    /// The label of the agent's space on its machine, when the machine's
-    /// snapshot lists that space.
-    space_label: Option<String>,
+    /// The name the agent's space is listed under on its machine.
+    space_name: String,
     agent: super::agents::AgentRow,
 }
 
@@ -245,8 +295,17 @@ fn agent_rows(
     active_endpoint_id: &ClientEndpointId,
     config: &super::ClientShellConfig,
     nest: bool,
+    filter: Option<&super::agent_filter::AgentPanelFilter>,
 ) -> Vec<EndpointAgentRow> {
-    let aggregated = aggregate_agent_rows(endpoints, active_endpoint_id, config.agent_panel_sort);
+    let aggregated = aggregate_agent_rows(
+        endpoints,
+        active_endpoint_id,
+        config.agent_panel_sort,
+        filter,
+    );
+    let now_ms = super::agent_age::unix_ms_now();
+    // Each machine's space names, read once.
+    let mut labels = Vec::<(&ClientEndpointId, super::agent_filter::SpaceLabels<'_>)>::new();
     let levels = if nest {
         let keyed = aggregated
             .iter()
@@ -266,26 +325,33 @@ fn agent_rows(
         .into_iter()
         .zip(levels)
         .filter_map(|(row, levels)| {
-            let mut agent = super::agents::agent_row(
+            let mut agent = super::agent_rows::agent_row_at(
                 row.endpoint.snapshot,
                 &row.agent.pane_id,
                 config,
                 Some(row.endpoint.label),
+                now_ms,
             )?;
+            let known = labels
+                .iter()
+                .position(|(endpoint_id, _)| *endpoint_id == row.endpoint.endpoint_id)
+                .unwrap_or_else(|| {
+                    labels.push((
+                        row.endpoint.endpoint_id,
+                        super::agent_filter::space_labels(row.endpoint.snapshot),
+                    ));
+                    labels.len() - 1
+                });
+            let space_name =
+                super::agent_filter::space_name(&labels[known].1, &row.agent.workspace_id)
+                    .to_owned();
             agent.levels = levels;
             agent.focused &= row.endpoint.endpoint_id == active_endpoint_id;
             Some(EndpointAgentRow {
                 endpoint_id: row.endpoint.endpoint_id.clone(),
                 machine_label: row.endpoint.label.to_owned(),
                 stale: row.endpoint.stale(),
-                workspace_id: row.agent.workspace_id.clone(),
-                space_label: row
-                    .endpoint
-                    .snapshot
-                    .workspaces
-                    .iter()
-                    .find(|workspace| workspace.workspace_id == row.agent.workspace_id)
-                    .map(|workspace| workspace.label.clone()),
+                space_name,
                 agent,
             })
         })

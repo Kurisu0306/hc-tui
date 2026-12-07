@@ -24,19 +24,20 @@ fn parent_and_worker(opts: ReadOptions) -> ClientShellSnapshot {
 fn the_grouped_panel_nests_a_worker_under_its_parent() {
     use AgentPanelSortConfig::{Priority, Spaces};
     let snapshot = parent_and_worker(NEST);
-    for (sort, headers, expected) in [(Spaces, true, vec!["[S]", "t3 d0", "t5 d1"]),
+    // One space draws no header.
+    for (sort, headers, expected) in [(Spaces, true, vec!["t3 d0", "t5 d1"]),
         (Spaces, false, vec!["t3 d0", "t5 d1"]), (Priority, true, vec!["t3 d0", "t5 d0"]),] {
         assert_eq!(entries(&snapshot, &config(sort, headers)), expected, "{sort:?} headers={headers}");
     }
     // The same projection renders flat when the panel flag is off.
     let mut off = config(Spaces, true);
     off.nest_worker_terminals = false;
-    assert_eq!(entries(&snapshot, &off), ["[S]", "t3 d0", "t5 d0"]);
+    assert_eq!(entries(&snapshot, &off), ["t3 d0", "t5 d0"]);
 
     // With the structure flag off all the way, the worker keeps its own
     // fallback group.
     let flat = parent_and_worker(ReadOptions::default());
-    assert_eq!(entries(&flat, &config(Spaces, true)), ["[S]", "t3 d0", "~[proj]", "t5 d0"]);
+    assert_eq!(entries(&flat, &config(Spaces, true)), ["[S]", "t3 d0", "[proj]", "t5 d0"]);
 }
 
 #[rustfmt::skip]
@@ -56,7 +57,7 @@ fn only_a_worker_whose_placed_parent_has_no_tab_of_its_own_nests() {
     worker.parent = Some("t3".into());
     worker.created_ms = 2;
     let snapshot = project_with_options(&view(vec![shell, sibling, worker], vec![]), Some("t4"), NEST).snapshot;
-    assert_eq!(entries(&snapshot, &config(AgentPanelSortConfig::Spaces, true)), ["[S]", "t4 d0", "t5 d0"]);
+    assert_eq!(entries(&snapshot, &config(AgentPanelSortConfig::Spaces, true)), ["t4 d0", "t5 d0"]);
 
     // A child with its own placement is never hidden or nested.
     let labelled = |address: &str, tab: &str, created_ms: u64| {
@@ -70,5 +71,5 @@ fn only_a_worker_whose_placed_parent_has_no_tab_of_its_own_nests() {
     child.parent = Some("t3".into());
     let snapshot = project_with_options(&view(vec![labelled("t3", "one", 0), child], vec![]), Some("t3"), NEST)
     .snapshot;
-    assert_eq!(entries(&snapshot, &config(AgentPanelSortConfig::Spaces, true)), ["[S]", "t3 d0", "t4 d0"]);
+    assert_eq!(entries(&snapshot, &config(AgentPanelSortConfig::Spaces, true)), ["t3 d0", "t4 d0"]);
 }

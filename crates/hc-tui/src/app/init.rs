@@ -106,6 +106,7 @@ impl App {
             install_source: crate::install_source::InstallSource::Direct,
             background_failure: None,
             next_tab_status: None,
+            agent_age_refresh_at: None,
             last_window_title: None,
             take_control_hit: ratatui::layout::Rect::default(),
             watcher,

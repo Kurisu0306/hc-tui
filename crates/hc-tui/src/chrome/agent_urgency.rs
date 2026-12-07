@@ -70,6 +70,7 @@ mod tests {
             terminal_title_stripped: None,
             agent_status: status,
             state_change_seq: 0,
+            state_changed_at_ms: None,
             state_labels: Vec::new(),
             tokens: Vec::new(),
             focused: false,

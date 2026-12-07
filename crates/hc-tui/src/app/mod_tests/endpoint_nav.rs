@@ -326,8 +326,8 @@ async fn agent_row_reveal_uses_the_rendered_index_and_keeps_visible_rows() {
     app.on_action(A::NextAgent, 80);
     assert_eq!(app.focused.as_deref(), Some("host-b/t3"));
     assert_eq!(
-        app.shell_state.agent_scroll, 2,
-        "host-b/t3 is the third rendered row (host-a's stale row above)"
+        app.shell_state.agent_scroll, 5,
+        "host-b/t3 is the sixth rendered entry (host-a's stale row and a header per space above)"
     );
 
     // A row already on-screen keeps the scroll offset untouched.

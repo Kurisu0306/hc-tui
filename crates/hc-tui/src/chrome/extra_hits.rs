@@ -18,9 +18,14 @@ pub(crate) struct PopupButtons {
 pub(crate) struct ExtraHits {
     /// Set only while a worker popup is drawn.
     pub popup_buttons: Option<PopupButtons>,
-    /// Each agent space header's label line (never the blank gap above it)
-    /// in the single-machine panel, with its workspace id.
+    /// The fold control at the right edge of each space header in the
+    /// single-machine agents list or tree sidebar, with the space name it
+    /// folds. The rest of the header only names its space.
     pub agent_space_headers: Vec<(Rect, String)>,
     /// The same in the multi-machine panel, with the machine.
     pub endpoint_agent_space_headers: Vec<(Rect, ClientEndpointId, String)>,
+    /// Space chips under the agents title; `None` is the leading `all` chip.
+    pub agent_filter_chips: Vec<(Rect, Option<super::agent_filter::AgentPanelFilter>)>,
+    /// Whether any drawn agent row shows how long ago its state changed.
+    pub agent_ages_shown: bool,
 }

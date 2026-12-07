@@ -11,11 +11,14 @@ pub(crate) struct ShellState {
     pub collapsed_groups: std::collections::HashSet<String>,
     pub remote_collapsed_groups:
         std::collections::HashMap<ClientEndpointId, std::collections::HashSet<String>>,
-    /// Folded space groups of the agents panel, by workspace id — local
+    /// Folded space groups of the agents list, by space name — local
     /// endpoint and per remote machine, like the sidebar's group folds.
     pub collapsed_agent_spaces: std::collections::HashSet<String>,
     pub remote_collapsed_agent_spaces:
         std::collections::HashMap<ClientEndpointId, std::collections::HashSet<String>>,
+    /// Space the agents list is narrowed to. Chosen by clicking a chip,
+    /// never saved.
+    pub agent_panel_filter: Option<crate::chrome::agent_filter::AgentPanelFilter>,
     pub workspace_scroll: usize,
     pub agent_scroll: usize,
     pub tab_scroll: usize,

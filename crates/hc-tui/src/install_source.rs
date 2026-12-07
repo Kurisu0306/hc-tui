@@ -20,6 +20,9 @@ pub enum InstallSource {
     Cargo,
     /// Built in a checkout under `target/`.
     DevBuild,
+    /// A fork's own build (`FORK_VERSION`): upstream releases do not carry
+    /// its changes, so the upstream installer must never replace it.
+    Fork { tag: String },
     /// Anything else: upgraded in place by the official installer.
     Direct,
 }
@@ -70,6 +73,11 @@ impl SourceEnv {
 /// The channel of the running binary, read from its canonical path and
 /// the environment `lookup` provides.
 pub fn current(lookup: impl Fn(&str) -> Option<OsString>) -> InstallSource {
+    if let Some(tag) = crate::build_info::fork_version() {
+        return InstallSource::Fork {
+            tag: tag.to_owned(),
+        };
+    }
     let Ok(exe) = std::env::current_exe() else {
         return InstallSource::Direct;
     };
@@ -163,6 +171,9 @@ impl InstallSource {
             Self::Nix => "hc-tui is managed by Nix; update it through the Nix configuration that installed it".into(),
             Self::Cargo => "hc-tui was installed with cargo; reinstall it with cargo the way you installed it".into(),
             Self::DevBuild => "hc-tui is a dev build and is never upgraded; rebuild it from your checkout".into(),
+            Self::Fork { tag } => format!(
+                "hc-tui {tag} is a fork build; upstream releases do not carry its changes: rebuild it from its repository"
+            ),
             Self::Direct => return None,
         })
     }
@@ -175,6 +186,7 @@ impl InstallSource {
             Self::Nix => "managed by Nix: update it in your Nix config".into(),
             Self::Cargo => "installed with cargo: reinstall it with cargo".into(),
             Self::DevBuild => "dev build: rebuild it from your checkout".into(),
+            Self::Fork { .. } => "fork build: rebuild it from its repository".into(),
             Self::Direct => return None,
         })
     }

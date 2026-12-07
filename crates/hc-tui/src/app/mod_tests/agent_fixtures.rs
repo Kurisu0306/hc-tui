@@ -74,7 +74,8 @@ pub(super) fn press(app: &mut App, rect: Rect) {
     });
 }
 
-/// The id of the space labelled `label` in the active snapshot.
+/// The fold key of the space labelled `label` in the active snapshot: its
+/// name, as the spaces list shows it.
 pub(super) fn workspace_of(app: &App, label: &str) -> String {
     app.projection
         .snapshot
@@ -82,18 +83,18 @@ pub(super) fn workspace_of(app: &App, label: &str) -> String {
         .iter()
         .find(|workspace| workspace.label == label)
         .unwrap_or_else(|| panic!("no space {label}"))
-        .workspace_id
+        .label
         .clone()
 }
 
-/// The label line of the single-machine panel's header for `workspace_id`.
-pub(super) fn header(app: &App, workspace_id: &str) -> Rect {
+/// The fold control of the single-machine panel's header for `space`.
+pub(super) fn header(app: &App, space: &str) -> Rect {
     app.hit_map
         .extra
         .agent_space_headers
         .iter()
-        .find(|(_, id)| id == workspace_id)
-        .unwrap_or_else(|| panic!("no header for {workspace_id}"))
+        .find(|(_, name)| name == space)
+        .unwrap_or_else(|| panic!("no header for {space}"))
         .0
 }
 

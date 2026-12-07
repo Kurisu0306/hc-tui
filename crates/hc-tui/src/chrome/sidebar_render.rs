@@ -32,6 +32,9 @@ pub(crate) fn render_sidebar(
     state: &mut ShellRenderState<'_>,
     hits: &mut ShellHitMap,
 ) {
+    if config.sidebar_tree {
+        return super::sidebar_tree::render(buffer, area, snapshot, config, state, hits);
+    }
     let palette = &config.palette;
     super::render::render_sidebar_background(buffer, area, palette);
     hits.sidebar_divider = if area.is_empty() {
@@ -217,6 +220,45 @@ pub(crate) fn render_sidebar(
         );
     }
 
+    render_sidebar_footer(buffer, workspace_area, config, state.update_badge, hits);
+
+    super::agents::render_agent_panel(
+        buffer,
+        detail_area,
+        state.active_endpoint_id,
+        snapshot,
+        config,
+        state.agent_folds,
+        state.agent_scroll,
+        state.reveal_focused_agent,
+        hits,
+    );
+
+    hits.sidebar_toggle = Rect::new(
+        area.right().saturating_sub(2),
+        area.bottom().saturating_sub(1),
+        u16::from(area.width > 1),
+        u16::from(area.height > 0),
+    );
+    put_text(
+        buffer,
+        hits.sidebar_toggle.x,
+        hits.sidebar_toggle.y,
+        hits.sidebar_toggle.width,
+        "«",
+        Style::default().fg(palette.overlay0),
+    );
+}
+
+/// The `new` and `menu` actions on the last line of `area`.
+pub(crate) fn render_sidebar_footer(
+    buffer: &mut Buffer,
+    workspace_area: Rect,
+    config: &super::ClientShellConfig,
+    update_badge: super::render::UpdateBadge<'_>,
+    hits: &mut ShellHitMap,
+) {
+    let palette = &config.palette;
     let footer_y = workspace_area.bottom().saturating_sub(1);
     if config.mouse_capture {
         hits.new_workspace = Rect::new(
@@ -233,7 +275,7 @@ pub(crate) fn render_sidebar(
             " new",
             Style::default().fg(palette.overlay0),
         );
-        let dot = state.update_badge.accent_style(palette);
+        let dot = update_badge.accent_style(palette);
         let launcher_width = if dot.is_some() { 8 } else { 6 };
         let launcher_width = launcher_width.min(workspace_area.width);
         hits.global_launcher = Rect::new(
@@ -260,32 +302,6 @@ pub(crate) fn render_sidebar(
             );
         }
     }
-
-    super::agents::render_agent_panel(
-        buffer,
-        detail_area,
-        snapshot,
-        config,
-        state.agent_folds.local,
-        state.agent_scroll,
-        state.reveal_focused_agent,
-        hits,
-    );
-
-    hits.sidebar_toggle = Rect::new(
-        area.right().saturating_sub(2),
-        area.bottom().saturating_sub(1),
-        u16::from(area.width > 1),
-        u16::from(area.height > 0),
-    );
-    put_text(
-        buffer,
-        hits.sidebar_toggle.x,
-        hits.sidebar_toggle.y,
-        hits.sidebar_toggle.width,
-        "«",
-        Style::default().fg(palette.overlay0),
-    );
 }
 
 #[path = "sidebar_rows.rs"]

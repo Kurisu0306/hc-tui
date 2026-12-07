@@ -12,17 +12,17 @@ pub enum UpdateChannelConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentPanelSortConfig {
+    #[default]
     #[serde(alias = "workspaces")]
     Spaces,
-    #[default]
     Priority,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum StatusIndicatorStyle {
-    #[default]
     Dots,
+    #[default]
     Symbols,
 }
 

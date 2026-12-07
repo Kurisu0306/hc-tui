@@ -20,6 +20,9 @@ pub(super) const TAB_SCROLL_BUTTON_WIDTH: u16 = 3;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ClientMobileTarget {
     Machine(ClientEndpointId),
+    /// Returns the agents lists to every space, unfolded; the switcher has
+    /// no chips or headers to click.
+    ShowAllAgentSpaces,
     NewWorkspace,
     Workspace {
         endpoint_id: ClientEndpointId,

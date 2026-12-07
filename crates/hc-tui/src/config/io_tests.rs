@@ -26,17 +26,17 @@ fn known_deferred_sections_do_not_hide_unknown_root_keys() {
 }
 
 #[test]
-fn agent_panel_sort_defaults_to_priority_with_explicit_values_intact() {
+fn agent_panel_sort_defaults_to_spaces_with_explicit_values_intact() {
     use crate::config::{AgentPanelSortConfig, UiConfig};
     assert_eq!(
         UiConfig::default().agent_panel_sort,
-        AgentPanelSortConfig::Priority
+        AgentPanelSortConfig::Spaces
     );
-    // A config without the key gets the same new default.
+    // A config without the key gets the same default.
     let loaded = load_text("[ui]\nsidebar_width = 30\n");
     assert_eq!(
         loaded.config.ui.agent_panel_sort,
-        AgentPanelSortConfig::Priority
+        AgentPanelSortConfig::Spaces
     );
     for (value, expected) in [
         ("spaces", AgentPanelSortConfig::Spaces),
@@ -50,9 +50,9 @@ fn agent_panel_sort_defaults_to_priority_with_explicit_values_intact() {
 
 #[test]
 fn agent_panel_space_headers_loads_without_unknown_key_diagnostics() {
-    assert!(!crate::config::UiConfig::default().agent_panel_space_headers);
-    let loaded = load_text("[ui]\nagent_panel_space_headers = true\n");
-    assert!(loaded.config.ui.agent_panel_space_headers);
+    assert!(crate::config::UiConfig::default().agent_panel_space_headers);
+    let loaded = load_text("[ui]\nagent_panel_space_headers = false\n");
+    assert!(!loaded.config.ui.agent_panel_space_headers);
     assert!(
         loaded.diagnostics.is_empty(),
         "unexpected diagnostics: {:?}",

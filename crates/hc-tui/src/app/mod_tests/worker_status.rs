@@ -84,6 +84,6 @@ async fn a_parent_with_a_blocked_grandchild_sorts_with_the_blocked_rows_and_navi
         order
     );
     let targets = crate::chrome::endpoints::online_agent_targets(&app.projection.endpoints,
-        &app.projection.active_endpoint_id, AgentPanelSortConfig::Priority);
+        &app.projection.active_endpoint_id, None, &app.shell, app.agent_folds());
     assert_eq!(targets.iter().map(|target| target.pane_id.as_str()).collect::<Vec<_>>(), order);
 }
