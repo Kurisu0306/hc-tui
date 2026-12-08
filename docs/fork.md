@@ -91,6 +91,23 @@ rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
   `hc-tui`. Arrange spaces in either client.
 - **The keys are Herdr's.** The prefix, modes and bindings are the v1 ones. See [keys](keys.md).
 
+## Install a release
+
+Each `fork-*` release on [the fork's Releases page](https://github.com/Kurisu0306/herdr-core/releases)
+has three archives: `hc-tui-macos-aarch64.tar.gz`, `hc-tui-linux-x86_64.tar.gz` and
+`hc-tui-linux-aarch64.tar.gz` (the Linux builds are static), with `sha256sums.txt`.
+
+```sh
+curl -fsSL https://github.com/Kurisu0306/herdr-core/releases/latest/download/hc-tui-macos-aarch64.tar.gz \
+    | tar -xz -C ~/.local/bin hc-tui
+```
+
+`hc-tui` needs `hc` on `PATH`. The core is unchanged here, so the official one works. To update,
+run the same command again.
+
+To publish a release, raise `crates/hc-tui/FORK_VERSION` and push a tag of the same name.
+`.github/workflows/tui-release.yml` builds the archives and creates the release.
+
 ## Build and run
 
 You need Rust, Zig 0.16 and the Ghostty submodule, as for the core.
