@@ -349,3 +349,45 @@ fn a_direct_upgrade_installs_into_the_running_directory() {
         assert!(ran.get());
     }
 }
+
+/// `import-herdr` is a subcommand with its own flags; it never falls
+/// through to starting the client.
+#[test]
+fn import_herdr_is_a_parse_action_with_its_own_flags() {
+    let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    match parse(args(&["import-herdr"])).unwrap() {
+        Action::ImportHerdr(options) => {
+            assert_eq!(options, crate::import_cli::ImportOptions::default())
+        }
+        _ => panic!("expected the import action"),
+    }
+    match parse(args(&[
+        "import-herdr",
+        "--dry-run",
+        "--no-live",
+        "--from",
+        "/tmp/session.json",
+        "--session",
+        "work",
+    ]))
+    .unwrap()
+    {
+        Action::ImportHerdr(options) => {
+            assert!(options.dry_run && options.no_live);
+            assert_eq!(
+                options.from.as_deref(),
+                Some(std::path::Path::new("/tmp/session.json"))
+            );
+            assert_eq!(
+                options.session.as_deref(),
+                Some(std::ffi::OsStr::new("work"))
+            );
+        }
+        _ => panic!("expected the import action"),
+    }
+    assert!(parse(args(&["import-herdr", "--from"])).is_err());
+    assert!(parse(args(&["import-herdr", "--remote", "x"])).is_err());
+    // The word is a subcommand only in first place.
+    assert!(parse(args(&["--session", "a", "import-herdr"])).is_err());
+    assert!(help_text().contains("import-herdr"));
+}

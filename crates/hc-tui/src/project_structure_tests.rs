@@ -422,6 +422,25 @@ fn a_new_workspace_that_kept_its_suggested_name_follows_its_live_folder() {
 }
 
 #[test]
+fn a_new_workspace_in_a_repository_is_named_for_the_repository() {
+    let mut v = created_space(Some("/src/acme/web"), "web", false);
+    let mut shell = v.inventory.get("t1").unwrap().clone();
+    shell.repository = crate::git_probe::parse(
+        "gitdir=/src/acme/.git\ncommon=/src/acme/.git\ntop=/src/acme\nbare=false\nbranch=main\nab=\n",
+        "core-a",
+        "/src/acme/web",
+    );
+    v.inventory_mut().replace(2, vec![shell.clone()]);
+    assert_eq!(workspace_label(&v), ("acme".to_owned(), false));
+
+    // Facts for another folder than the one the terminal is in now say
+    // nothing about it: the folder's own name shows until they catch up.
+    shell.foreground = foreground("zsh", "/tmp/scratch");
+    v.inventory_mut().replace(3, vec![shell]);
+    assert_eq!(workspace_label(&v), ("scratch".to_owned(), false));
+}
+
+#[test]
 fn a_chosen_workspace_name_stays_when_its_terminal_moves() {
     let v = created_space(Some("/home/user/jayrome-website"), "mine", true);
     assert_eq!(workspace_label(&v), ("mine".to_owned(), true));

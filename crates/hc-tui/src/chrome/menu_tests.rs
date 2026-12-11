@@ -87,6 +87,7 @@ fn pane_items_match_reference() {
         source_pane_id: None,
         has_manual_label: false,
         right_click_passthrough: false,
+        hibernated: None,
     });
     assert_eq!(
         labels(&pane),
@@ -105,6 +106,7 @@ fn pane_items_match_reference() {
         source_pane_id: Some("q".into()),
         has_manual_label: true,
         right_click_passthrough: true,
+        hibernated: None,
     });
     assert_eq!(
         labels(&full),

@@ -22,6 +22,7 @@ mod endpoint_navigation;
 mod float;
 mod float_draw;
 mod float_reconcile;
+mod git_probe;
 mod global_menu;
 mod help;
 mod host;
@@ -67,7 +68,7 @@ pub(crate) mod update_flow;
 mod update_modal;
 mod view_sync;
 mod waiting;
-mod waiting_wire;
+pub(crate) mod waiting_wire;
 mod wake;
 mod window_title;
 mod word_selection;
@@ -416,6 +417,9 @@ pub struct App {
     seen_task: Option<tokio::task::JoinHandle<()>>,
     /// Live Waiting verdicts by terminal address — presentation-only
     /// evidence, pinned to the fingerprint it was probed for.
+    /// Repository facts this client probes for records whose core
+    /// supplies none, and the worker that asks for them.
+    git: git_probe::GitProbe,
     waiting: crate::waiting::Verdicts,
     /// Probe cycles queued for the worker; the worker exists only
     /// after `set_operations` (`waiting_req_rx` holds its request end

@@ -1,0 +1,171 @@
+use super::*;
+use serde_json::json;
+
+fn session() -> Session {
+    serde_json::from_value(json!({
+        "version": 3,
+        "workspaces": [
+            {
+                "id": "w2",
+                "custom_name": null,
+                "identity_cwd": "/src/acme/web",
+                "public_pane_numbers": {"5": 25, "6": 31, "7": 46},
+                "tabs": [
+                    {
+                        "custom_name": "modeling",
+                        "layout": {"Split": {
+                            "direction": "Horizontal", "ratio": 0.4,
+                            "first": {"Pane": 5},
+                            "second": {"Split": {
+                                "direction": "Vertical", "ratio": 7.0,
+                                "first": {"Pane": 6}, "second": {"Pane": 7}}}}},
+                        "panes": {
+                            "5": {"cwd": "/src/acme/web"},
+                            "6": {"cwd": "/src/acme",
+                                  "agent_session": {"source": "herdr:codex", "agent": "codex", "kind": "id", "value": "0199aaaa-0000-7000-8000-000000000001"},
+                                  "agent_state_change": {"state": "Idle", "at_ms": 1700000000123u64}},
+                            "7": {"cwd": "/src/acme", "label": "logs"}
+                        },
+                        "zoomed": false, "focused": 6, "root_pane": 5
+                    },
+                    {
+                        "custom_name": null,
+                        "layout": {"Pane": 9},
+                        "panes": {"9": {"cwd": "/src/acme",
+                                        "agent_resume": {"source": "x", "agent": "pi", "argv": ["pi", "--session", "/s/1.jsonl"]}}},
+                        "zoomed": false, "focused": 9, "root_pane": 9
+                    }
+                ],
+                "active_tab": 1
+            },
+            {"id": "w3", "custom_name": "scratch", "identity_cwd": "/tmp/x", "tabs": [], "active_tab": 0},
+            {
+                "id": "w4", "custom_name": "notes", "identity_cwd": "/home/u/notes",
+                "tabs": [{"custom_name": null, "layout": {"Pane": 1}, "panes": {}, "zoomed": false}],
+                "active_tab": 0
+            }
+        ],
+        "active": 2,
+        "selected": 2
+    }))
+    .unwrap()
+}
+
+#[test]
+fn public_ids_count_in_v1s_bijective_base_32() {
+    assert_eq!(public_number(1), "1");
+    assert_eq!(public_number(25), "S");
+    assert_eq!(public_number(31), "Z");
+    assert_eq!(public_number(32), "0");
+    assert_eq!(public_number(33), "11");
+    assert_eq!(public_number(46), "1E");
+}
+
+#[test]
+fn a_session_becomes_the_same_spaces_tabs_and_splits() {
+    let plan = plan(&session());
+    assert_eq!(plan.spaces.len(), 2, "a workspace with no tab is left out");
+    assert_eq!(
+        plan.active,
+        Some(1),
+        "the active index follows the kept spaces"
+    );
+
+    let acme = &plan.spaces[0];
+    assert_eq!((acme.name.as_str(), acme.custom_label), ("web", false));
+    assert_eq!(acme.active_tab, 1);
+    let tab = &acme.tabs[0];
+    assert_eq!(tab.name.as_deref(), Some("modeling"));
+    assert_eq!(tab.focused, Some(1));
+    assert_eq!(
+        tab.root,
+        PlanTree::Split {
+            vertical: false,
+            ratio: 0.4,
+            first: Box::new(PlanTree::Pane(0)),
+            second: Box::new(PlanTree::Split {
+                vertical: true,
+                // An out-of-range ratio falls back to an even split.
+                ratio: 0.5,
+                first: Box::new(PlanTree::Pane(1)),
+                second: Box::new(PlanTree::Pane(2)),
+            }),
+        }
+    );
+    assert_eq!(tab.panes[0].public_id.as_deref(), Some("w2:pS"));
+    assert_eq!(tab.panes[1].public_id.as_deref(), Some("w2:pZ"));
+    assert_eq!(tab.panes[2].label.as_deref(), Some("logs"));
+    assert_eq!(tab.panes[0].agent, None);
+
+    let codex = tab.panes[1].agent.as_ref().unwrap();
+    assert_eq!(
+        codex.argv.as_ref().unwrap().join(" "),
+        "codex resume 0199aaaa-0000-7000-8000-000000000001"
+    );
+    assert_eq!(codex.since_ms, 1700000000123);
+    let note = codex.hibernation().unwrap();
+    assert_eq!(
+        (note.agent.as_str(), note.since_ms),
+        ("codex", 1700000000123)
+    );
+
+    // A resume command the agent reported itself is taken as it is.
+    let reported = acme.tabs[1].panes[0].agent.as_ref().unwrap();
+    assert_eq!(
+        reported.argv.as_ref().unwrap().join(" "),
+        "pi --session /s/1.jsonl"
+    );
+
+    // A pane the snapshot has no record of opens in the workspace's directory.
+    let notes = &plan.spaces[1];
+    assert_eq!((notes.name.as_str(), notes.custom_label), ("notes", true));
+    assert_eq!(notes.tabs[0].panes[0].cwd, "/home/u/notes");
+}
+
+#[test]
+fn spaces_without_a_chosen_name_take_their_repositorys() {
+    let mut plan = plan(&session());
+    plan.name_spaces(|cwd| (cwd == "/src/acme/web").then(|| "acme".to_owned()));
+    assert_eq!(plan.spaces[0].name, "acme");
+    plan.name_spaces(|_| Some("never".into()));
+    assert_eq!(plan.spaces[1].name, "notes", "a chosen name is kept");
+}
+
+#[test]
+fn the_running_server_supplies_titles_and_agents_the_snapshot_lacks() {
+    let mut plan = plan(&session());
+    plan.apply_pane_list(&json!({"id": "cli", "result": {"type": "pane_list", "panes": [
+        {"pane_id": "w2:pZ", "agent": "codex", "terminal_title": "⠴ fix the parser", "terminal_title_stripped": "fix the parser"},
+        {"pane_id": "w2:pS", "agent": "claude", "terminal_title_stripped": "review"},
+        {"pane_id": "w2:p1E", "terminal_title_stripped": "user@host:/src"},
+        {"pane_id": "w9:p1", "agent": "codex"}
+    ]}}));
+    let tab = &plan.spaces[0].tabs[0];
+    assert_eq!(
+        tab.panes[1].agent.as_ref().unwrap().title.as_deref(),
+        Some("fix the parser")
+    );
+    // An agent v1 has no session for is known, but cannot be woken yet.
+    let found = tab.panes[0].agent.as_ref().unwrap();
+    assert_eq!((found.agent.as_str(), &found.argv), ("claude", &None));
+    assert_eq!(found.hibernation(), None);
+    assert_eq!(tab.panes[2].agent, None, "a shell stays a shell");
+    assert_eq!(plan.counts(), (2, 3, 5, 2, 1));
+
+    plan.discover_sessions(|pane, agent| {
+        (pane == "w2:pS" && agent == "claude")
+            .then(|| "11111111-2222-4333-8444-555555555555".to_owned())
+    });
+    let woken = plan.spaces[0].tabs[0].panes[0].agent.as_ref().unwrap();
+    assert_eq!(
+        woken.argv.as_ref().unwrap().join(" "),
+        "claude --resume 11111111-2222-4333-8444-555555555555"
+    );
+    assert_eq!(plan.counts(), (2, 3, 5, 3, 0));
+    let text = plan.describe();
+    assert!(text.contains("codex — hibernated, wakes with `codex resume 0199aaaa-0000-7000-8000-000000000001` (fix the parser)"), "{text}");
+    assert!(
+        text.ends_with("2 spaces, 3 tabs, 5 panes; 3 agents hibernated\n"),
+        "{text}"
+    );
+}

@@ -176,7 +176,7 @@ pub(crate) fn parse_rgb_color(value: &str) -> Option<Rgb> {
 /// reader can arm exactly that reply window.
 pub fn send_theme_query() -> std::io::Result<bool> {
     let cell_query = host_cell_size_query_required();
-    let mut out = std::io::stdout();
+    let mut out = crate::host_out::stdout();
     out.write_all(query_sequence(cell_query).as_bytes())?;
     out.flush().map(|()| cell_query)
 }

@@ -20,6 +20,11 @@ impl App {
                 self.sidebar_collapsed_manual = true;
                 self.persist_chrome_preferences();
             }
+            A::ToggleHibernate => {
+                if let Some(pane_id) = self.focused.clone() {
+                    self.toggle_hibernate_for(&pane_id);
+                }
+            }
             A::OpenNotificationTarget => self.focus_visible_notification(),
             A::CopyMode => {
                 self.enter_copy_mode();

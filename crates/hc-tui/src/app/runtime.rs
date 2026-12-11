@@ -14,6 +14,18 @@ impl App {
         if !self.sched.due_now(now) {
             return Ok(());
         }
+        // The host terminal still owes earlier output (it stopped reading
+        // its pty): composing another frame would only queue stale cells.
+        // Keep handling input and draw the latest state once it drains.
+        if crate::host_out::defer_until_drained() {
+            self.sched.park();
+            return Ok(());
+        }
+        // A queued write was lost: the host no longer matches the last
+        // frame, so the next one repaints from scratch.
+        if crate::host_out::take_write_failed() {
+            term.clear()?;
+        }
         // One shared geometry: the attach allocation IS the paintable
         // inner rect — no clipped last column, row or cursor.
         let size = term.size()?;
@@ -193,6 +205,7 @@ impl App {
         let mut replies_open = true;
         let mut seen_open = true;
         let mut waiting_open = true;
+        let mut git_open = true;
         let mut pane_open = true;
         let mut image_read_done_open = true;
         let mut update_open = true;
@@ -280,6 +293,16 @@ impl App {
                     }
                     None => waiting_open = false,
                 },
+                outcome = self.git.rx.recv(), if git_open => match outcome {
+                    Some(first) => {
+                        self.on_git_result(first);
+                        while let Ok(outcome) = self.git.rx.try_recv() {
+                            self.on_git_result(outcome);
+                        }
+                        kind = WakeKind::Waiting;
+                    }
+                    None => git_open = false,
+                },
                 ev = self.pane_rx.recv(), if pane_open => match ev {
                     Some(first) => {
                         dirty |= self.drain_pane_events(first, wake, events, &mut pane_open);
@@ -297,6 +320,10 @@ impl App {
                         kind = WakeKind::Input;
                     }
                     None => image_read_done_open = false,
+                },
+                _ = crate::host_out::drained() => {
+                    dirty = self.sched.unpark(Instant::now());
+                    kind = WakeKind::Deadline;
                 },
                 _ = async {
                     match wake {

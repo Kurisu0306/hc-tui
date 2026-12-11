@@ -113,6 +113,8 @@ pub(super) async fn run(
         Action::Keep { .. } => &["terminal.get", "terminal.keep"],
         Action::Park { .. } => &["terminal.get", "terminal.label", "terminal.keep"],
         Action::Kill { .. } => &["terminal.get", "terminal.kill"],
+        Action::Hibernate { .. } => &["terminal.get", "terminal.label", "machine.exec"],
+        Action::Wake { .. } => &["terminal.get", "terminal.label", "terminal.send"],
         Action::Exec { .. } => &["machine.exec"],
         Action::RunPopup { .. } => &["terminal.run"],
         // `terminal.put` exists on every core hc-tui runs on; the pieces

@@ -135,6 +135,7 @@ pub struct KeysConfigOverlay {
     pub resize_pane_up: Option<BindingConfig>,
     pub resize_pane_right: Option<BindingConfig>,
     pub toggle_sidebar: Option<BindingConfig>,
+    pub toggle_hibernate: Option<BindingConfig>,
     pub indexed: Option<IndexedKeysConfig>,
     pub command: Option<Vec<CommandKeybindConfig>>,
 }
@@ -205,6 +206,8 @@ pub struct KeysConfig {
     pub resize_pane_up: BindingConfig,
     pub resize_pane_right: BindingConfig,
     pub toggle_sidebar: BindingConfig,
+    /// Hibernate the focused pane's agent, or wake it. Unbound by default.
+    pub toggle_hibernate: BindingConfig,
     pub indexed: IndexedKeysConfig,
     /// Prefix-mode custom command bindings.
     pub command: Vec<CommandKeybindConfig>,
@@ -275,6 +278,7 @@ impl Default for KeysConfig {
             resize_pane_up: BindingConfig::empty(),
             resize_pane_right: BindingConfig::empty(),
             toggle_sidebar: BindingConfig::one("prefix+b"),
+            toggle_hibernate: BindingConfig::empty(),
             indexed: IndexedKeysConfig::default(),
             command: Vec::new(),
         }
@@ -385,6 +389,7 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(resize_pane_up);
         apply_field!(resize_pane_right);
         apply_field!(toggle_sidebar);
+        apply_field!(toggle_hibernate);
         apply_field!(indexed);
         apply_field!(command);
 

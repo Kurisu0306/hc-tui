@@ -37,7 +37,7 @@ fn waiting_agent(address: &str, word: &str, app: &str, pid: i32) -> hc_proto::te
 /// conn `set_operations` opens for its workers. The watcher rides its
 /// own opener — its `machine.list`/`doc.get` polling is not the probe
 /// worker, and must not count against the worker's laziness.
-fn waiting_app() -> (App, mpsc::Receiver<FakeCore>) {
+pub(super) fn waiting_app() -> (App, mpsc::Receiver<FakeCore>) {
     let (rpc_accepted, rpc_rx) = mpsc::channel(8);
     let rpc: OpenRpc = hc_proto::client::shared_rpc_with(move || {
         let tx = rpc_accepted.clone();
@@ -77,7 +77,7 @@ fn waiting_app() -> (App, mpsc::Receiver<FakeCore>) {
 /// advertisement, `answers` supplies results beyond the fixed
 /// `doc.get`/`machine.list`/`terminal.list`, and every request's
 /// `method`+`params` lands on `requests` for assertions.
-fn serve_all(
+pub(super) fn serve_all(
     mut rpc_rx: mpsc::Receiver<FakeCore>,
     requests: mpsc::Sender<Value>,
     methods: &'static [&'static str],
@@ -114,7 +114,7 @@ fn serve_all(
 
 /// Publishes `terms` as the current view and reconciles —
 /// `sync_waiting` runs inside.
-fn publish(app: &mut App, terms: Vec<hc_proto::terminal::Terminal>) {
+pub(super) fn publish(app: &mut App, terms: Vec<hc_proto::terminal::Terminal>) {
     app.view = crate::sidebar::fixture::view(terms, vec![]);
     app.reconcile_published_view();
 }
@@ -139,7 +139,7 @@ fn agent_status_of(app: &App, pane_id: &str) -> crate::chrome::status::AgentStat
 
 /// A `machine.exec` result carrying `stdout` text, base64 the way the
 /// wire sends it.
-fn exec_result(stdout: &str) -> Value {
+pub(super) fn exec_result(stdout: &str) -> Value {
     json!({
         "code": 0, "signal": null,
         "stdout": crate::selection::base64_encode(stdout.as_bytes()),
@@ -152,7 +152,7 @@ fn ps(agent_pid: u32, agent_etime: &str, extra: &str) -> String {
     format!("{agent_pid:>6}       1    {agent_etime} devin\n{extra}")
 }
 
-const METHODS: &[&str] = &[
+pub(super) const METHODS: &[&str] = &[
     "machine.exec",
     "file.read",
     "doc.get",

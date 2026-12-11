@@ -170,6 +170,7 @@ impl App {
                     .map(str::to_owned),
                 has_manual_label: pane.label.is_some(),
                 right_click_passthrough: self.right_click_panes.contains(pane_id),
+                hibernated: self.hibernation_state(pane_id),
             },
             x: point.0,
             y: point.1,
@@ -282,6 +283,9 @@ impl App {
                     .map(|p| p.tab_id.clone());
                 match action {
                     ContextMenuAction::RenamePane => self.rename_pane_for(pane_id),
+                    ContextMenuAction::Hibernate | ContextMenuAction::Wake => {
+                        self.toggle_hibernate_for(pane_id)
+                    }
                     ContextMenuAction::ClearPaneName => {
                         if let Some(term) = self.view.inventory.get(pane_id) {
                             self.submit_action(Action::RenamePane {
@@ -350,7 +354,7 @@ impl App {
                 }
                 _ => {}
             },
-            ContextMenuTarget::Agent { pane_id } => self.agent_menu_action(pane_id, action),
+            ContextMenuTarget::Agent { pane_id, .. } => self.agent_menu_action(pane_id, action),
         }
     }
 }

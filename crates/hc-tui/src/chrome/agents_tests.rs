@@ -408,3 +408,56 @@ fn rows_that_only_name_the_space_go_under_a_header_or_filter() {
     let lone = project(&view(terms, vec![]), Some("t1")).snapshot;
     assert_eq!(lines_of(&lone, AgentFolds::none()), [2]);
 }
+
+/// A hibernated pane: a live shell carrying the note, reporting nothing.
+fn asleep(
+    address: &str,
+    space: &str,
+    created_ms: u64,
+    title: &str,
+) -> hc_proto::terminal::Terminal {
+    let mut term = spaced(address, "idle", space, created_ms);
+    term.status = None;
+    term.labels.insert(
+        crate::hibernate::LABEL.into(),
+        crate::hibernate::Hibernation {
+            agent: "codex".into(),
+            argv: vec!["codex".into(), "resume".into(), "abc".into()],
+            title: Some(title.into()),
+            since_ms: 1_700_000_000_000,
+        }
+        .encode(),
+    );
+    term
+}
+
+#[test]
+fn a_hibernated_pane_keeps_a_row_with_its_session_title_after_its_spaces_running_agents() {
+    let terms = vec![
+        asleep("t1", "S", 0, "fix the parser"),
+        spaced("t2", "idle", "S", 1),
+        asleep("t3", "U", 0, "write the docs"),
+        spaced("t4", "working", "U", 1),
+    ];
+    let snapshot = project(&view(terms, vec![]), Some("t2")).snapshot;
+    let row = snapshot.agents.iter().find(|a| a.pane_id == "t1").unwrap();
+    use crate::chrome::status::AgentStatus;
+    assert_eq!(row.agent_status, AgentStatus::Hibernated);
+    assert_eq!(row.agent.as_deref(), Some("codex"));
+    assert_eq!(row.terminal_title.as_deref(), Some("fix the parser"));
+    assert_eq!(row.state_changed_at_ms, Some(1_700_000_000_000));
+    // Spaces keep their order; inside each, the sleeping agent goes last.
+    assert_eq!(panel(&snapshot, Spaces, false), ["t2", "t1", "t4", "t3"]);
+    // By priority, every running agent comes before every sleeping one.
+    let by_priority = panel(&snapshot, Priority, false);
+    assert_eq!(by_priority[..2], ["t4", "t2"]);
+    assert_eq!(
+        by_priority[2..].iter().collect::<HashSet<_>>(),
+        HashSet::from([&"t1".to_owned(), &"t3".to_owned()])
+    );
+    // A sleeping agent never makes its tab or space ask for attention.
+    assert_eq!(
+        crate::chrome::status::status_priority(AgentStatus::Hibernated),
+        0
+    );
+}

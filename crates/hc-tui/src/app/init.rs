@@ -239,6 +239,7 @@ impl App {
             seen_rx,
             seen_req_rx: Some(seen_req_rx),
             seen_task: None,
+            git: Default::default(),
             waiting: Default::default(),
             waiting_tx,
             waiting_res_tx,

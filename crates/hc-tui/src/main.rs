@@ -15,10 +15,39 @@ fn main() -> ExitCode {
         }
         Ok(Action::Upgrade) => upgrade(),
         Ok(Action::Run(options)) => run_client(&options),
+        Ok(Action::ImportHerdr(options)) => import_herdr(&options),
         Err(message) => {
             eprintln!("error: {message}");
             eprintln!("Try 'hc-tui --help' for more information.");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// `hc-tui import-herdr`: no terminal UI, no core start.
+fn import_herdr(options: &hc_tui::import_cli::ImportOptions) -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("error: runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(hc_tui::import_cli::run(
+        options,
+        &hc_proto::endpoint::env_snapshot(),
+        &hc_proto::endpoint::Sys,
+    )) {
+        Ok(report) => {
+            print!("{report}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
         }
     }
 }

@@ -160,8 +160,19 @@ fn host_modify_other_keys_mode() -> Option<&'static str> {
     None
 }
 
+/// How long restore waits for queued client output before giving up on
+/// the host terminal.
+const RESTORE_OUTPUT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl Drop for TermGuard {
     fn drop(&mut self) {
+        // Queued output goes first so the restore sequences land after
+        // the last frame. A host that is not reading would block every
+        // write below: leave raw mode and skip them instead of hanging.
+        if !crate::host_out::finish(RESTORE_OUTPUT_TIMEOUT) {
+            let _ = disable_raw_mode();
+            return;
+        }
         // Restore the outer cursor first: visibility and the user's
         // own shape, whatever the inner program asked for.
         let _ = execute!(self.out, Show, SetCursorStyle::DefaultUserShape);

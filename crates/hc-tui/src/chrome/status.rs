@@ -20,6 +20,9 @@ pub enum AgentStatus {
     Done,
     Unknown,
     Waiting,
+    /// A pane whose agent was stopped to be resumed later — hc-tui's own
+    /// state, read from the `herdr.hibernated` label, never a core word.
+    Hibernated,
 }
 
 pub(crate) fn status_icon(status: AgentStatus, style: StatusIndicatorStyle) -> &'static str {
@@ -37,6 +40,7 @@ pub(crate) fn status_icon(status: AgentStatus, style: StatusIndicatorStyle) -> &
         (StatusIndicatorStyle::Symbols, AgentStatus::Idle) => "○",
         (StatusIndicatorStyle::Symbols, AgentStatus::Waiting) => "◌",
         (StatusIndicatorStyle::Symbols, AgentStatus::Unknown) => "·",
+        (_, AgentStatus::Hibernated) => "☾",
     }
 }
 
@@ -47,7 +51,8 @@ pub(crate) fn status_priority(status: AgentStatus) -> u8 {
         AgentStatus::Working => 3,
         AgentStatus::Waiting => 2,
         AgentStatus::Idle => 1,
-        AgentStatus::Unknown => 0,
+        // Asleep: never the reason a tab or space asks for attention.
+        AgentStatus::Unknown | AgentStatus::Hibernated => 0,
     }
 }
 
@@ -59,6 +64,7 @@ pub(crate) fn status_text(status: AgentStatus) -> &'static str {
         AgentStatus::Waiting => "waiting",
         AgentStatus::Idle => "idle",
         AgentStatus::Unknown => "unknown",
+        AgentStatus::Hibernated => "hibernated",
     }
 }
 
@@ -69,7 +75,7 @@ pub(crate) fn status_color(status: AgentStatus, palette: &Palette) -> Color {
         AgentStatus::Done => palette.teal,
         AgentStatus::Waiting => palette.peach,
         AgentStatus::Idle => palette.green,
-        AgentStatus::Unknown => palette.overlay0,
+        AgentStatus::Unknown | AgentStatus::Hibernated => palette.overlay0,
     }
 }
 

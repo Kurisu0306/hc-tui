@@ -77,6 +77,9 @@ impl App {
     /// Everything `on_view` does after the view lands — split out so
     /// tests can publish a synthetic `self.view` through the same path.
     pub(super) fn reconcile_published_view(&mut self) {
+        // Records without origin repository facts take this client's own
+        // before anything below reads the view.
+        self.apply_git_overlay();
         self.fence_chrome_core();
         self.follow_shared_focus();
         self.focus_visible_worker_parent();
@@ -122,6 +125,7 @@ impl App {
         // Probe bookkeeping precedes the reprojection so a fingerprint
         // the publish just invalidated cannot paint a stale Waiting.
         self.tick_waiting(Instant::now());
+        self.tick_git(Instant::now());
         self.refresh_projection();
         // Focusing marks the active tab's panes seen — an idle agent
         // reports `Done` only while its workspace stayed background.

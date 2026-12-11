@@ -16,7 +16,7 @@ pub(super) const OP: Duration = Duration::from_secs(5);
 
 /// Standard-alphabet base64 decode — `ExecResult.stdout` arrives
 /// base64; kept local for the same reason `base64_encode` is.
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn base64_decode(text: &str) -> Option<Vec<u8>> {
     fn value(byte: u8) -> Option<u32> {
         match byte {
             b'A'..=b'Z' => Some(u32::from(byte - b'A')),
@@ -60,6 +60,39 @@ pub(super) async fn exec_stdout(
         .await
         .ok()?;
     String::from_utf8(base64_decode(result["stdout"].as_str()?)?).ok()
+}
+
+/// One command in `cwd` on `machine`: its exit code (`None` when a signal
+/// ended it) and stdout as text. `None` on any wire failure or timeout.
+/// The environment keeps Git from taking locks or translating output.
+pub(super) async fn exec_in(
+    conn: &Client,
+    machine: &Option<String>,
+    argv: &[&str],
+    cwd: &str,
+) -> Option<(Option<i32>, String)> {
+    let result = conn
+        .call_timeout(
+            "machine.exec",
+            Some(json!({
+                "argv": argv,
+                "on": machine,
+                "cwd": cwd,
+                "timeout": OP.as_secs_f64(),
+                "env": {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"},
+            })),
+            OP,
+        )
+        .await
+        .ok()?;
+    if result["timed_out"].as_bool() == Some(true) {
+        return None;
+    }
+    let code = result["code"]
+        .as_i64()
+        .and_then(|code| i32::try_from(code).ok());
+    let stdout = String::from_utf8(base64_decode(result["stdout"].as_str()?)?).ok()?;
+    Some((code, stdout))
 }
 
 /// `FileReadResult.text`, `None` on any failure — a missing sessions

@@ -45,6 +45,8 @@ pub(crate) enum ContextMenuAction {
     Keep,
     Park,
     Kill,
+    Hibernate,
+    Wake,
 }
 
 #[derive(Debug)]
@@ -67,6 +69,9 @@ pub(crate) enum ContextMenuTarget {
         source_pane_id: Option<String>,
         has_manual_label: bool,
         right_click_passthrough: bool,
+        /// `Some(true)` for a hibernated pane, `Some(false)` for one with
+        /// a running agent, `None` for a pane with no agent.
+        hibernated: Option<bool>,
     },
     /// `None` is the Local row; `Some(name)` a `machine.list` entry.
     /// `connected` decides whether the row offers New workspace and hides
@@ -76,7 +81,8 @@ pub(crate) enum ContextMenuTarget {
         connected: bool,
     },
     /// hc-tui extension: the agent row menu (parity.md).
-    Agent { pane_id: String },
+    /// `hibernated` rows offer Wake in place of what needs a running agent.
+    Agent { pane_id: String, hibernated: bool },
 }
 
 #[derive(Debug)]
@@ -146,9 +152,15 @@ impl ContextMenu {
                 source_pane_id,
                 has_manual_label,
                 right_click_passthrough,
+                hibernated,
                 ..
             } => {
                 let mut items = vec![item("Rename pane", Action::RenamePane)];
+                match hibernated {
+                    Some(true) => items.push(item("Wake agent", Action::Wake)),
+                    Some(false) => items.push(item("Hibernate agent", Action::Hibernate)),
+                    None => {}
+                }
                 if *has_manual_label {
                     items.push(item("Clear pane name", Action::ClearPaneName));
                 }
@@ -197,6 +209,16 @@ impl ContextMenu {
                 item("Remove machine", Action::MachineRemove),
             ],
             // hc-tui extension: the reference TUI has no agent menu.
+            ContextMenuTarget::Agent {
+                hibernated: true, ..
+            } => vec![
+                item("Wake", Action::Wake),
+                item("Send a line...", Action::SendLine),
+                item("Keep", Action::Keep),
+                item("Park", Action::Park),
+                item("Kill", Action::Kill),
+                item("Peek", Action::Peek),
+            ],
             ContextMenuTarget::Agent { .. } => vec![
                 item("Send a line...", Action::SendLine),
                 item("Interrupt", Action::Interrupt),
@@ -206,6 +228,8 @@ impl ContextMenu {
                 item("Park", Action::Park),
                 item("Kill", Action::Kill),
                 item("Peek", Action::Peek),
+                // Last, so the items above keep the places they had.
+                item("Hibernate", Action::Hibernate),
             ],
         }
     }

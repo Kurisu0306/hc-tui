@@ -114,6 +114,7 @@ impl App {
             .chain(self.selection_highlight_clear_deadline)
             .chain(self.copy_feedback_deadline)
             .chain(self.waiting_due)
+            .chain(self.git.due)
             .chain(self.image_read.as_ref().map(|read| read.deadline))
             .chain(self.install_tick_deadline())
             .min()
@@ -193,6 +194,7 @@ impl App {
         // publish-driven ticks already ran inside `on_view`.
         if deadline_due {
             self.tick_waiting(now);
+            self.tick_git(now);
         }
         if kind.drains() {
             self.drain_bells();

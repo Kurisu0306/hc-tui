@@ -22,6 +22,8 @@ pub enum Action {
     Upgrade,
     /// Run the client.
     Run(Options),
+    /// `import-herdr`: bring a Herdr v1 session over, then exit.
+    ImportHerdr(crate::import_cli::ImportOptions),
 }
 
 /// Parsed run options.
@@ -38,7 +40,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
         session: None,
         remote: None,
     };
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
+    if args.peek().map(String::as_str) == Some("import-herdr") {
+        args.next();
+        return crate::import_cli::parse(args).map(Action::ImportHerdr);
+    }
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => return Ok(Action::Help),
@@ -145,6 +151,7 @@ hc-tui {}
 Terminal UI for herdr-core (hc) — shared layout and terminal client.
 
 Usage: hc-tui [OPTIONS]
+       hc-tui import-herdr [--dry-run] [--from <session.json>] [--session <NAME>]
 
 Options:
       --session <NAME>   Use session NAME (default: $HC_SESSION or \"default\")
@@ -157,6 +164,11 @@ Options:
                          directory (HC_TUI_INSTALL_DIR overrides) to upgrade
                          to the latest release, then restart hc-tui; a
                          package-managed or dev build is refused instead
+
+import-herdr brings a Herdr v1 session over to this core: the same spaces,
+tabs and splits, a shell in each pane's directory, and each agent hibernated
+until you wake it. --dry-run prints the plan and creates nothing. Run it
+while Herdr is still open so titles and unsaved agent sessions are found.
 
 Default keys: Ctrl+B prefix — q detach · w workspace navigation ·
 b sidebar · ? keybinds · Ctrl+B Ctrl+B literal ^B.
@@ -272,6 +284,12 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
     let mut app = App::new(watcher, open, live, shell, Arc::clone(&probe));
 
     app.set_operations(rpc);
+    // Git details for cores that supply none: asked of each terminal's
+    // own machine through the core. `HC_TUI_NO_GIT_PROBE` turns it off.
+    app.set_git_probe(
+        env.get(std::ffi::OsStr::new("HC_TUI_NO_GIT_PROBE"))
+            .is_none(),
+    );
     // `endpoint_accepts_local_images` client arms: a `--remote`
     // endpoint, or this client itself running inside an SSH session.
     app.set_image_paste_context(
@@ -285,8 +303,14 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
     // error and panic paths alike.
     let mut guard =
         crate::term::TermGuard::enter(mouse_capture).map_err(|e| format!("terminal setup: {e}"))?;
-    let backend =
-        crate::ansi::AnsiBackend::new(HostOutput::new(std::io::stdout(), Arc::clone(&probe)));
+    // From here on every host write rides the ordered output queue, so a
+    // host that stops reading its pty (code-server does) never blocks the
+    // loop. A failed start leaves writes going straight to stdout.
+    let _ = crate::host_out::start();
+    let backend = crate::ansi::AnsiBackend::new(HostOutput::new(
+        crate::host_out::stdout(),
+        Arc::clone(&probe),
+    ));
     let mut terminal = ratatui::Terminal::new(backend).map_err(|e| format!("terminal: {e}"))?;
     // The single reader owns stdin: user input and the host's query
     // replies share it — write the queries first so the reader decodes
@@ -303,7 +327,7 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
     let control_probe = Arc::clone(&probe);
     app.set_host_control(Box::new(move |bytes| {
         use std::io::Write;
-        let mut out = HostOutput::new(std::io::stdout(), Arc::clone(&control_probe));
+        let mut out = HostOutput::new(crate::host_out::stdout(), Arc::clone(&control_probe));
         out.write_all(bytes).and_then(|()| out.flush())?;
         input_control.written(bytes);
         Ok(())

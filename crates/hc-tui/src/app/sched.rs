@@ -24,6 +24,8 @@ pub struct Scheduler {
     pub armed: u64,
     /// Dirty requests taken, whether or not they armed a draw.
     marks: u64,
+    /// A due draw is waiting for the host terminal to take earlier output.
+    parked: bool,
 }
 
 impl Scheduler {
@@ -75,6 +77,25 @@ impl Scheduler {
         }
     }
 
+    /// A due draw cannot reach the host yet (it stopped reading earlier
+    /// output): un-arm so the loop parks on real events instead of
+    /// spinning, and remember that a draw is owed.
+    pub fn park(&mut self) {
+        self.due = None;
+        self.parked = true;
+    }
+
+    /// The host took the pending output: a parked draw is due now.
+    /// Returns whether one was owed.
+    pub fn unpark(&mut self, now: Instant) -> bool {
+        if !std::mem::take(&mut self.parked) {
+            return false;
+        }
+        self.marks += 1;
+        self.due = Some(now);
+        true
+    }
+
     /// Bookkeeping for the loop arming a one-shot sleep toward `due`.
     pub fn armed_timer(&mut self) {
         self.armed += 1;
@@ -122,6 +143,26 @@ mod tests {
         // 50 ms of continuous dirt fits at most 4 frame slots.
         assert!(draws <= 4, "drew {draws} times in 50ms");
         assert!(draws >= 3, "expected several draws, got {draws}");
+    }
+
+    /// A host that stopped reading parks the due draw: no deadline stays
+    /// armed (no spinning), new dirt re-arms a check, and the drain makes
+    /// the owed draw due at once.
+    #[test]
+    fn a_parked_draw_arms_nothing_until_the_host_drains() {
+        let mut sched = Scheduler::default();
+        let t0 = t(0);
+        sched.mark_dirty(t0);
+        assert!(sched.due_now(t0));
+        sched.park();
+        assert_eq!(sched.deadline(), None);
+        assert!(!sched.due_now(t0 + Duration::from_secs(5)));
+        let later = t0 + Duration::from_secs(6);
+        assert!(sched.unpark(later));
+        assert!(sched.due_now(later));
+        sched.drew(later);
+        assert!(!sched.unpark(later), "nothing is owed after the draw");
+        assert_eq!(sched.deadline(), None);
     }
 
     /// Idle: no dirt means no armed deadline — the loop parks on events.

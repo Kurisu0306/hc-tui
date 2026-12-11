@@ -18,6 +18,7 @@ impl App {
         self.menu = Some(ContextMenu {
             target: ContextMenuTarget::Agent {
                 pane_id: pane_id.to_owned(),
+                hibernated: self.hibernation_state(pane_id) == Some(true),
             },
             x: point.0,
             y: point.1,
@@ -155,7 +156,41 @@ impl App {
                 }
             }
             A::Kill => self.agent_kill_for(pane_id),
+            A::Hibernate | A::Wake => self.toggle_hibernate_for(pane_id),
             _ => {}
         }
+    }
+
+    /// `Some(true)` when `pane_id` is hibernated, `Some(false)` when an
+    /// agent hc-tui could hibernate runs in it, `None` otherwise.
+    pub(super) fn hibernation_state(&self, pane_id: &str) -> Option<bool> {
+        let term = self.view.inventory.get(pane_id)?;
+        if crate::hibernate::Hibernation::of(term).is_some() {
+            Some(true)
+        } else {
+            (term.is_live_reporter() && crate::hibernate::agent_of(term).is_some()).then_some(false)
+        }
+    }
+
+    /// Wake a hibernated pane; hibernate any other. The store verifies the
+    /// terminal again and reports why a pane cannot be hibernated.
+    pub(super) fn toggle_hibernate_for(&mut self, pane_id: &str) {
+        let Some(term) = self.view.inventory.get(pane_id) else {
+            return;
+        };
+        let (terminal, created_ms) = (pane_id.to_owned(), term.created_ms);
+        let action = if crate::hibernate::Hibernation::of(term).is_some() {
+            Action::Wake {
+                terminal,
+                created_ms,
+            }
+        } else {
+            Action::Hibernate {
+                terminal,
+                created_ms,
+                force: false,
+            }
+        };
+        self.submit_action(action);
     }
 }

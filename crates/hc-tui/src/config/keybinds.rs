@@ -291,6 +291,7 @@ pub struct Keybinds {
     pub resize_pane_up: ActionKeybinds,
     pub resize_pane_right: ActionKeybinds,
     pub toggle_sidebar: ActionKeybinds,
+    pub toggle_hibernate: ActionKeybinds,
     pub custom_commands: Vec<CustomCommandKeybind>,
 }
 

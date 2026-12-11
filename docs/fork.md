@@ -22,7 +22,7 @@ Two things changed when hc-tui moved in:
 - The three crates keep hc-tui's formatting (`rustfmt.toml` in each crate).
 
 `hc-tui --version` prints the hc-tui version this tree is based on and the fork release, as in
-`hc-tui 0.1.27 (fork-0.1.27-1)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
+`hc-tui 0.1.27 (fork-0.1.27-2)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
 
 ## What this fork adds to hc-tui
 
@@ -45,8 +45,77 @@ These are the sidebar changes of the Herdr v1 fork, carried over to the new core
   `π` Pi, `◆` otherwise) in the status colour, for use in `[ui.sidebar.agents] rows`.
 - **Title-first agent rows.** The default rows lead with the session title and spell out the
   status only when it is done or blocked.
+- **Hibernated agents**, **Git details on the official core**, **an output queue** and
+  **`import-herdr`**: see the sections below.
 - **Mobile switcher.** It names the chosen space (`agents · name`), leaves folded agents out and
   offers `× show all spaces`.
+
+### Git details on any core
+
+Upstream hc-tui shows a space's branch, its commits ahead and behind, and its repository's name
+only on a core that supplies repository facts, which the official core does not. Here, for any
+terminal whose record carries none, hc-tui asks the terminal's own machine: one short read-only
+`git` script per directory, run through the core's `machine.exec` about every ten seconds. The
+answer fills the same model a core's facts would, so the rows, labels and menus read it the same
+way. Nothing runs on the machine you are viewing from, nothing is fetched, and a partial clone's
+divergence is left unknown. A core that does supply facts is never asked twice.
+`HC_TUI_NO_GIT_PROBE=1` turns the probe off.
+
+### Hibernate and wake
+
+An agent you do not need for now can be hibernated instead of closed. hc-tui notes how to resume
+its session, stops the agent, and leaves the pane's shell: the pane keeps its place, its
+directory and its scrollback, and costs one idle shell. Waking types the resume command
+(`claude --resume <id>`, `codex resume <id>`, …) into that shell.
+
+- **Where.** `Hibernate` and `Wake` in the agent row's menu, `Hibernate agent` and `Wake agent` in
+  the pane's menu, and the `toggle_hibernate` key (unbound by default; the same name as in the
+  Herdr v1 fork, so one config serves both).
+- **In the agents list.** A hibernated agent keeps its row: a `☾`, the session title it had,
+  `hibernated`, and how long ago, dimmed, after its space's running agents. It never makes its
+  tab or space ask for attention.
+- **What is kept.** The note is the `herdr.hibernated` label on the terminal, so it survives a
+  core restart and every client sees it. If you start an agent in the pane by hand, the pane is
+  that agent's again.
+- **When it is refused.** An agent that is working or waiting for an answer; an agent hc-tui has
+  no resume command for; a session it cannot find (Claude Code's is read from
+  `~/.claude/sessions/<pid>.json`, Codex's from the rollout file the process holds open); and an
+  agent that is the terminal's own program rather than one started from its shell, since stopping
+  it would close the pane.
+
+The Herdr v1 fork stops the pane's shell too and starts a new one on wake. Here the shell stays,
+because a terminal in hc is one program: ending it would remove the pane.
+
+### A host that stops reading
+
+hc-tui wrote each frame to the terminal from the same loop that handles keys and clicks. When
+the host stops reading — code-server pauses a terminal once its browser falls 100000 characters
+behind — that write blocked, and input piled up until the host resumed. Writes now go through an
+ordered queue that a second thread drains. While earlier output is pending the loop skips
+frames and draws the latest state once the queue drains; a failed write forces a full repaint;
+and on exit a host that is still not reading is given two seconds before raw mode is left
+without the restore sequences.
+
+### Moving over from Herdr v1
+
+`hc-tui import-herdr` reads Herdr v1's `session.json` and creates the same session on this core:
+the same spaces (named for their repository, as v1 names them), tabs and splits, a shell in each
+pane's directory, and each pane that held an agent session hibernated. Nothing is started, so
+an import never launches every agent at once and never resumes a session its v1 pane still
+holds.
+
+```sh
+hc-tui import-herdr --dry-run   # print what would be created
+hc-tui import-herdr             # create it on the running core
+```
+
+Run it while Herdr is still open. The snapshot holds each pane's directory and, for most agents,
+its session; the running server adds each pane's title (`herdr pane list`), and the agents' own
+processes give the session of an agent v1 saved none for. Then stop Herdr, open hc-tui, and wake
+agents as you need them. `--from <file>` reads another snapshot, `--session <name>` picks the hc
+session, and `--no-live` uses the file alone. The core must already be running: an import never
+starts one. Scrollback is not carried over, and running the import twice creates the spaces
+twice.
 
 Defaults that differ from upstream hc-tui:
 

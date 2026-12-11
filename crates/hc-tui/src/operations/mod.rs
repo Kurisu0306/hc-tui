@@ -2,6 +2,8 @@
 //! writes and terminal creation are never automatically replayed.
 mod adoption;
 mod edit;
+mod hibernate;
+pub mod import;
 mod keep;
 mod rebase;
 mod rpc;
@@ -135,6 +137,19 @@ pub enum Action {
         created_ms: u64,
         /// Popup teardown can lose the race to the core's `rm` cleanup.
         allow_gone: bool,
+    },
+    /// Stop the agent running in the pane's shell and note on the
+    /// terminal how to resume it (`crate::hibernate`). `force` hibernates
+    /// an agent that is working or waiting for an answer.
+    Hibernate {
+        terminal: String,
+        created_ms: u64,
+        force: bool,
+    },
+    /// Type a hibernated pane's resume command into its shell.
+    Wake {
+        terminal: String,
+        created_ms: u64,
     },
     /// `machine.exec` — the `type = "shell"` custom command. Fire and
     /// report; the line runs in that machine's shell.
@@ -306,3 +321,9 @@ mod rebase_tests;
 
 #[cfg(test)]
 mod keep_tests;
+
+#[cfg(test)]
+mod import_tests;
+
+#[cfg(test)]
+mod hibernate_tests;

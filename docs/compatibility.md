@@ -20,7 +20,7 @@ A version suffix is never a capability check: `hello.result.features` and field 
 | Feature | Fork `hc` | Official `hc` | On official `hc` |
 |---|---|---|---|
 | Protocol generation 1 (framed and plain) | yes | yes | Same |
-| `repository_facts`: Git repo and branch in the sidebar | advertised | absent | Blank. The workspace label uses the cwd folder. |
+| `repository_facts`: Git repo and branch in the sidebar | advertised | absent | hc-tui asks each terminal's machine itself, through `machine.exec` ([fork](fork.md#git-details-on-any-core)). Blank only on a core with no `machine.exec`, or with `HC_TUI_NO_GIT_PROBE` set. |
 | `record_activity`: per-record completion ordinals | advertised | absent | Chronology uses `turn` and `herdr.seen` (below). |
 | `os_hostname`: the machine's hostname | advertised | absent | The machine shows its `hello` name. |
 | `quiet_human_release`: attach flag | advertised | absent | The flag isn't sent. |

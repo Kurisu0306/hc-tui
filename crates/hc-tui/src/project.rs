@@ -178,8 +178,9 @@ pub(crate) fn tab_key_of(term: &Terminal) -> String {
 
 /// Only live processes carrying current root or named status count as agents.
 /// Historical `reported` provenance alone does not establish current identity.
+/// A hibernated pane keeps its row: its agent is stopped, not gone.
 fn is_agent(term: &Terminal) -> bool {
-    term.is_live_reporter()
+    term.is_live_reporter() || crate::hibernate::Hibernation::of(term).is_some()
 }
 
 /// Local endpoint status from the subscription link; remotes keep

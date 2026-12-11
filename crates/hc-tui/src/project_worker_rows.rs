@@ -29,6 +29,9 @@ pub(super) fn agent_row(
 ) -> ClientShellAgent {
     let status = record.map_or(AgentStatus::Unknown, |record| record.state);
     let record = record.and_then(|selected| selected.status(term));
+    if let Some(note) = crate::hibernate::Hibernation::of(term) {
+        return hibernated_row(term, workspace_id, tab_id, note, focused);
+    }
     ClientShellAgent {
         pane_id: term.address.clone(),
         workspace_id: workspace_id.to_owned(),
@@ -59,6 +62,45 @@ pub(super) fn agent_row(
         tokens: Vec::new(),
         focused,
         worker_popup,
+    }
+}
+
+/// The row of a hibernated pane: the agent and session title it had when
+/// it was stopped — the terminal's own title is its shell's now — and the
+/// time it was hibernated as its state age.
+fn hibernated_row(
+    term: &Terminal,
+    workspace_id: &str,
+    tab_id: &str,
+    note: crate::hibernate::Hibernation,
+    focused: bool,
+) -> ClientShellAgent {
+    let agent = Some(clean(&note.agent)).filter(|agent| !agent.is_empty());
+    let title = note
+        .title
+        .as_deref()
+        .map(clean)
+        .filter(|title| !title.is_empty());
+    ClientShellAgent {
+        pane_id: term.address.clone(),
+        workspace_id: workspace_id.to_owned(),
+        tab_id: tab_id.to_owned(),
+        name: term.name.as_deref().map(clean),
+        parent: None,
+        display_agent: agent.clone(),
+        agent,
+        title: None,
+        terminal_title_stripped: title
+            .as_deref()
+            .and_then(crate::chrome::title_text::stripped_terminal_title),
+        terminal_title: title,
+        agent_status: AgentStatus::Hibernated,
+        state_change_seq: 0,
+        state_changed_at_ms: Some(note.since_ms).filter(|since| *since > 0),
+        state_labels: Vec::new(),
+        tokens: Vec::new(),
+        focused,
+        worker_popup: false,
     }
 }
 

@@ -15,6 +15,7 @@ mod float_size_wire;
 mod float_takeover;
 mod floats;
 mod floats_lifecycle;
+mod git_probe;
 mod global_menu;
 mod image_paste;
 mod image_paste_off_loop;

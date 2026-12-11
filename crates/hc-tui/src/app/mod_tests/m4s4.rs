@@ -313,7 +313,7 @@ fn open_agent_menu(app: &mut App) {
     assert!(
         matches!(
             app.menu.as_ref().map(|m| &m.target),
-            Some(ContextMenuTarget::Agent { pane_id }) if pane_id == "t1"
+            Some(ContextMenuTarget::Agent { pane_id, .. }) if pane_id == "t1"
         ),
         "the agent row opens the agent menu"
     );
@@ -357,6 +357,7 @@ async fn agent_right_click_opens_the_extension_menu_in_order() {
             "Park",
             "Kill",
             "Peek",
+            "Hibernate",
         ]
     );
 }

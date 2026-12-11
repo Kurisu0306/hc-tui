@@ -142,6 +142,15 @@ pub(super) async fn run_action(client: &Client, action: Action) -> Result<Outcom
             rm_after_kill(client, &terminal).await?;
             Ok(Outcome::Done)
         }
+        Action::Hibernate {
+            terminal,
+            created_ms,
+            force,
+        } => super::hibernate::hibernate(client, terminal, created_ms, force).await,
+        Action::Wake {
+            terminal,
+            created_ms,
+        } => super::hibernate::wake(client, terminal, created_ms).await,
         Action::Exec { line, machine } => {
             client
                 .call("machine.exec", Some(json!({"line": line, "on": machine})))

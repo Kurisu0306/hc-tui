@@ -136,6 +136,24 @@ impl Inventory {
         self.terminals.get(address)
     }
 
+    /// Overlay a client-observed repository fact on one record — for a
+    /// viewer that probes Git itself because the origin core supplies no
+    /// repository facts. Returns whether the record exists and changed.
+    /// The next snapshot or `repository` event replaces it as usual.
+    pub fn set_repository(
+        &mut self,
+        address: &str,
+        repository: Option<crate::terminal::RepositoryFacts>,
+    ) -> bool {
+        match self.terminals.get_mut(address) {
+            Some(record) if record.repository != repository => {
+                record.repository = repository;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The highest applied `seq` in this epoch.
     pub fn seq(&self) -> u64 {
         self.seq

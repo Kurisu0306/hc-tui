@@ -360,7 +360,7 @@ fn space_label<'a>(
         return &space.name;
     }
     (space.from_app || automatic_adoption)
-        .then(|| live_space_folder(members, term_by_id))
+        .then(|| live_space_folder(members, term_by_id, !space.from_app))
         .flatten()
         .or_else(|| facts.and_then(|facts| facts.auto_label.as_deref()))
         .or_else(|| adopted.map(|a| a.name.as_str()).filter(|n| !n.is_empty()))
@@ -371,9 +371,15 @@ fn space_label<'a>(
 /// does: where its first terminal is working now (the foreground
 /// process's folder, else the shell's), so a space follows its agent
 /// rather than the folder it was created in.
+///
+/// With `repository`, a terminal whose folder is known to be inside a
+/// repository names the space for the repository instead, as the Herdr v1
+/// terminal UI names a workspace: `acme` for a shell in `acme/web`.
+/// An app space never does — the app shows the folder.
 fn live_space_folder<'a>(
     members: &[String],
     term_by_id: &BTreeMap<&str, &'a Terminal>,
+    repository: bool,
 ) -> Option<&'a str> {
     members
         .iter()
@@ -385,6 +391,15 @@ fn live_space_folder<'a>(
                 .map(|fg| fg.cwd.as_str())
                 .filter(|cwd| !cwd.is_empty())
                 .unwrap_or(term.cwd.as_str());
+            let repository = term
+                .repository
+                .as_ref()
+                .filter(|facts| repository && facts.state == "ready" && facts.cwd == cwd)
+                .and_then(|facts| facts.auto_label.as_deref())
+                .filter(|label| !label.is_empty());
+            if repository.is_some() {
+                return repository;
+            }
             let name = cwd.trim_end_matches('/').rsplit('/').next()?;
             (!name.is_empty()).then_some(name)
         })
