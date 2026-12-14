@@ -22,7 +22,7 @@ Two things changed when hc-tui moved in:
 - The three crates keep hc-tui's formatting (`rustfmt.toml` in each crate).
 
 `hc-tui --version` prints the hc-tui version this tree is based on and the fork release, as in
-`hc-tui 0.1.27 (fork-0.1.27-3)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
+`hc-tui 0.1.27 (fork-0.1.27-4)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
 
 ## What this fork adds to hc-tui
 
@@ -66,7 +66,7 @@ divergence is left unknown. A core that does supply facts is never asked twice.
 An agent you do not need for now can be hibernated instead of closed. hc-tui notes how to resume
 its session, stops the agent, and leaves the pane's shell: the pane keeps its place, its
 directory and its scrollback, and costs one idle shell. Waking types the resume command
-(`claude --resume <id>`, `codex resume <id>`, …) into that shell.
+(`claude --resume <id>`, `codex resume <id>`, `agy --conversation <id>`, …) into that shell.
 
 - **Where.** `Hibernate` and `Wake` in the agent row's menu, `Hibernate agent` and `Wake agent` in
   the pane's menu, and the `toggle_hibernate` key (unbound by default; the same name as in the
@@ -79,9 +79,14 @@ directory and its scrollback, and costs one idle shell. Waking types the resume 
   that agent's again.
 - **When it is refused.** An agent that is working or waiting for an answer; an agent hc-tui has
   no resume command for; a session it cannot find (Claude Code's is read from
-  `~/.claude/sessions/<pid>.json`, Codex's from the rollout file the process holds open); and an
-  agent that is the terminal's own program rather than one started from its shell, since stopping
-  it would close the pane.
+  `~/.claude/sessions/<pid>.json`, Codex's from the rollout file the process holds open, the
+  Antigravity CLI's from the `presence/<conversation>.lock` it holds open); and an agent that is
+  the terminal's own program rather than one started from its shell, since stopping it would
+  close the pane.
+- **Flags that come back.** The Antigravity CLI takes its model and settings from its command
+  line, so its resume command keeps the flags it was started with
+  (`agy --model … --conversation <id>`), without any that named another conversation or sent a
+  first prompt. The other agents resume plainly.
 
 The Herdr v1 fork stops the pane's shell too and starts a new one on wake. Here the shell stays,
 because a terminal in hc is one program: ending it would remove the pane.

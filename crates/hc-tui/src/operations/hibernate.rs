@@ -89,6 +89,10 @@ pub(super) async fn session(
             let (_, files) = exec(client, machine, &hibernate::open_files_line(pid)).await?;
             Ok(hibernate::codex_session(&files))
         }
+        SessionSource::AgyOpenFiles { pid } => {
+            let (_, files) = exec(client, machine, &hibernate::open_files_line(pid)).await?;
+            Ok(hibernate::agy_session(&files))
+        }
     }
 }
 
@@ -148,9 +152,13 @@ pub(super) async fn hibernate(
             "Hibernate unavailable: hc-tui cannot find a {agent} session to resume"
         ));
     };
+    let running = record
+        .foreground
+        .as_ref()
+        .map_or(&[][..], |foreground| foreground.argv.as_slice());
     let Some(argv) = session(client, machine, source)
         .await?
-        .and_then(|session| hibernate::resume_argv(agent, &session))
+        .and_then(|session| hibernate::resume_argv_like(agent, &session, running))
     else {
         return Err(format!(
             "Hibernate unavailable: the {agent} session could not be read, so it could not be resumed"

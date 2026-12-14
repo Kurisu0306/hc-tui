@@ -222,3 +222,65 @@ async fn waking_waits_for_a_free_shell() {
     assert!(error.contains("A program is running"), "{error}");
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn an_antigravity_pane_hibernates_with_the_flags_it_was_started_with() {
+    let (mut store, mut core) = store();
+    let server = tokio::spawn(async move {
+        hello(&mut core, METHODS).await;
+        let mut pane = claude_pane();
+        pane["status"] = json!({"state": "idle", "app": "antigravity"});
+        pane["foreground"] = json!({
+            "pid": 4242, "name": "agy", "cwd": "/home/user",
+            "argv": ["/home/user/.local/bin/agy", "--model", "provider/model", "--dangerously-skip-permissions"],
+        });
+        let get = next(&mut core, "terminal.get").await;
+        core.reply(&get["id"], pane).await;
+        let files = next(&mut core, "machine.exec").await;
+        assert!(
+            files["params"]["argv"][2]
+                .as_str()
+                .unwrap()
+                .contains("/proc/4242/fd")
+        );
+        core.reply(
+            &files["id"],
+            exec(
+                "lrwx------ 1 u u 64 Dec 14 19:23 11 -> /home/user/.gemini/antigravity-cli/presence/11111111-2222-4333-8444-555555555555.lock\n",
+                0,
+            ),
+        )
+        .await;
+        let label = next(&mut core, "terminal.label").await;
+        let note: Value = serde_json::from_str(
+            label["params"]["labels"]["herdr.hibernated"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(note["agent"], "agy");
+        assert_eq!(
+            note["argv"],
+            json!([
+                "agy",
+                "--model",
+                "provider/model",
+                "--dangerously-skip-permissions",
+                "--conversation",
+                "11111111-2222-4333-8444-555555555555"
+            ])
+        );
+        core.reply(&label["id"], json!({})).await;
+        let kill = next(&mut core, "machine.exec").await;
+        assert_eq!(kill["params"]["argv"][2], "kill -TERM 4242");
+        core.reply(&kill["id"], exec("", 0)).await;
+        let get = next(&mut core, "terminal.get").await;
+        core.reply(&get["id"], shell_pane(None)).await;
+    });
+    store.submit(hibernate(false)).unwrap();
+    assert!(matches!(
+        store.results.recv().await.unwrap(),
+        Ok(Outcome::Done)
+    ));
+    server.await.unwrap();
+}

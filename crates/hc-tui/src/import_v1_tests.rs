@@ -154,7 +154,7 @@ fn the_running_server_supplies_titles_and_agents_the_snapshot_lacks() {
 
     plan.discover_sessions(|pane, agent| {
         (pane == "w2:pS" && agent == "claude")
-            .then(|| "11111111-2222-4333-8444-555555555555".to_owned())
+            .then(|| resume("claude", "11111111-2222-4333-8444-555555555555"))
     });
     let woken = plan.spaces[0].tabs[0].panes[0].agent.as_ref().unwrap();
     assert_eq!(
@@ -174,6 +174,10 @@ fn resume(agent: &str, id: &str) -> Vec<String> {
     crate::hibernate::resume_argv(agent, id).unwrap()
 }
 
+fn key(argv: &[String]) -> (String, String) {
+    crate::hibernate::session_key(argv).unwrap()
+}
+
 #[test]
 fn a_second_import_leaves_out_what_the_core_already_has() {
     let codex = resume("codex", "0199aaaa-0000-7000-8000-000000000001");
@@ -187,7 +191,7 @@ fn a_second_import_leaves_out_what_the_core_already_has() {
 
     // The core shows `acme` and holds the codex session.
     let present = Present {
-        sessions: [codex.clone()].into(),
+        sessions: [key(&codex)].into(),
         spaces: [("acme".to_owned(), "raw-acme".to_owned())].into(),
     };
     let mut again = first.clone();
@@ -222,11 +226,7 @@ fn a_second_import_leaves_out_what_the_core_already_has() {
 
     // With every session here and every space shown, nothing is left.
     let all = Present {
-        sessions: [
-            codex,
-            vec!["pi".into(), "--session".into(), "/s/1.jsonl".into()],
-        ]
-        .into(),
+        sessions: [key(&codex), ("pi".to_owned(), "/s/1.jsonl".to_owned())].into(),
         spaces: [
             ("acme".to_owned(), "a".to_owned()),
             ("notes".to_owned(), "n".to_owned()),
@@ -243,11 +243,15 @@ fn a_second_import_leaves_out_what_the_core_already_has() {
 fn a_pane_dropped_from_a_split_leaves_the_rest_of_the_tab_in_shape() {
     let mut plan = plan(&session());
     plan.apply_pane_list(&json!({"panes": [{"pane_id": "w2:pS", "agent": "claude"}]}));
-    plan.discover_sessions(|_, _| Some("11111111-2222-4333-8444-555555555555".into()));
+    plan.discover_sessions(|_, agent| Some(resume(agent, "11111111-2222-4333-8444-555555555555")));
     // Only the codex session in the middle of the three-pane tab is here,
     // and the space is new to the core: the tab keeps its other two panes.
     let present = Present {
-        sessions: [resume("codex", "0199aaaa-0000-7000-8000-000000000001")].into(),
+        sessions: [key(&resume(
+            "codex",
+            "0199aaaa-0000-7000-8000-000000000001",
+        ))]
+        .into(),
         spaces: Default::default(),
     };
     assert_eq!(plan.retain_missing(&present), 1);
@@ -264,4 +268,40 @@ fn a_pane_dropped_from_a_split_leaves_the_rest_of_the_tab_in_shape() {
         }
     );
     assert_eq!(tab.focused, None, "the focused pane was the one left out");
+}
+
+#[test]
+fn an_antigravity_pane_is_recognised_and_matched_whatever_flags_it_was_started_with() {
+    let mut plan = plan(&session());
+    // v1 saves no session for the Antigravity CLI: its pane is known only
+    // from the running server, and its session from its process.
+    plan.apply_pane_list(&json!({"panes": [{"pane_id": "w2:pS", "agent": "agy", "terminal_title_stripped": "tidy the docs"}]}));
+    let id = "11111111-2222-4333-8444-555555555555";
+    let started = vec![
+        "agy".to_owned(),
+        "--model=provider/model".to_owned(),
+        "--conversation".to_owned(),
+        id.to_owned(),
+    ];
+    plan.discover_sessions(|pane, agent| {
+        (pane == "w2:pS" && agent == "agy").then(|| started.clone())
+    });
+    let pane = &plan.spaces[0].tabs[0].panes[0];
+    let agent = pane.agent.as_ref().unwrap();
+    assert_eq!(
+        (agent.agent.as_str(), agent.title.as_deref()),
+        ("agy", Some("tidy the docs"))
+    );
+    assert_eq!(
+        agent.hibernation().unwrap().line(),
+        format!("agy --model=provider/model --conversation {id}")
+    );
+    // The core holds the same conversation, resumed without the flags:
+    // it is the same session, so the pane is left out.
+    let present = Present {
+        sessions: [key(&resume("agy", id))].into(),
+        spaces: Default::default(),
+    };
+    assert_eq!(plan.retain_missing(&present), 1);
+    assert_eq!(plan.spaces[0].tabs[0].panes.len(), 2);
 }

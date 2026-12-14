@@ -280,12 +280,7 @@ async fn what_a_core_holds_is_read_from_notes_and_shown_spaces() {
     let present = super::import::present(&client).await.unwrap();
     assert_eq!(
         present.sessions,
-        [vec![
-            "codex".to_owned(),
-            "resume".to_owned(),
-            "abc".to_owned()
-        ]]
-        .into(),
+        [("codex".to_owned(), "abc".to_owned())].into(),
         "another machine's sessions are not this core's"
     );
     // Of two spaces named alike, the one with more terminals; a space with

@@ -118,9 +118,9 @@ pub struct V1Hibernation {
 /// What a core already holds, so an import adds only what is missing.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Present {
-    /// The resume command of every agent session already on the core,
-    /// hibernated or running.
-    pub sessions: std::collections::BTreeSet<Vec<String>>,
+    /// Every agent session already on the core, hibernated or running, by
+    /// `hibernate::session_key`: the program and the session it resumes.
+    pub sessions: std::collections::BTreeSet<(String, String)>,
     /// The spaces the core shows, by name, with each one's id.
     pub spaces: BTreeMap<String, String>,
 }
@@ -429,7 +429,8 @@ impl Plan {
                             .agent
                             .as_ref()
                             .and_then(|agent| agent.argv.as_ref())
-                            .is_some_and(|argv| present.sessions.contains(argv));
+                            .and_then(|argv| hibernate::session_key(argv))
+                            .is_some_and(|key| present.sessions.contains(&key));
                         if here {
                             skipped += 1;
                             return None;
@@ -539,17 +540,17 @@ impl Plan {
     }
 
     /// Ask `find` for the session of every agent pane that has none:
-    /// `find(public pane id, agent)` returns a session id.
-    pub fn discover_sessions(&mut self, find: impl Fn(&str, &str) -> Option<String>) {
+    /// `find(public pane id, agent)` returns the command that resumes it.
+    pub fn discover_sessions(&mut self, find: impl Fn(&str, &str) -> Option<Vec<String>>) {
         for pane in self.panes_mut() {
             let (Some(public_id), Some(agent)) = (pane.public_id.as_deref(), pane.agent.as_mut())
             else {
                 continue;
             };
             if agent.argv.is_none()
-                && let Some(session) = find(public_id, &agent.agent)
+                && let Some(argv) = find(public_id, &agent.agent)
             {
-                agent.argv = hibernate::resume_argv(&agent.agent, &session);
+                agent.argv = Some(argv);
             }
         }
     }
@@ -625,14 +626,14 @@ impl Plan {
     }
 }
 
-/// The session of the agent in v1 pane `public_id`, read from the pane's
-/// own processes: every process of a v1 pane carries `HERDR_PANE_ID`.
-/// Linux only (`/proc`); elsewhere nothing is found.
+/// The command that resumes the agent in v1 pane `public_id`, read from the
+/// pane's own processes: every process of a v1 pane carries
+/// `HERDR_PANE_ID`. Linux only (`/proc`); elsewhere nothing is found.
 pub fn session_from_processes(
     public_id: &str,
     agent: &str,
     home: &std::path::Path,
-) -> Option<String> {
+) -> Option<Vec<String>> {
     let wanted = format!("HERDR_PANE_ID={public_id}");
     let entries = std::fs::read_dir("/proc").ok()?;
     for entry in entries.flatten() {
@@ -649,27 +650,36 @@ pub fn session_from_processes(
         {
             continue;
         }
+        let open_files = || {
+            let fds = std::fs::read_dir(entry.path().join("fd")).ok()?;
+            let open: Vec<String> = fds
+                .flatten()
+                .filter_map(|fd| std::fs::read_link(fd.path()).ok())
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            Some(open.join("\n"))
+        };
         let found = match agent {
             "claude" => {
                 std::fs::read_to_string(home.join(".claude/sessions").join(format!("{pid}.json")))
                     .ok()
                     .and_then(|text| hibernate::claude_session(&text, pid))
             }
-            "codex" => std::fs::read_dir(entry.path().join("fd"))
-                .ok()
-                .and_then(|fds| {
-                    let open: Vec<String> = fds
-                        .flatten()
-                        .filter_map(|fd| std::fs::read_link(fd.path()).ok())
-                        .map(|path| path.to_string_lossy().into_owned())
-                        .collect();
-                    hibernate::codex_session(&open.join("\n"))
-                }),
+            "codex" => open_files().and_then(|open| hibernate::codex_session(&open)),
+            "agy" => open_files().and_then(|open| hibernate::agy_session(&open)),
             _ => None,
         };
-        if found.is_some() {
-            return found;
-        }
+        let Some(session) = found else {
+            continue;
+        };
+        // The agent's own command line, so a resume keeps its flags.
+        let running: Vec<String> = std::fs::read(entry.path().join("cmdline"))
+            .unwrap_or_default()
+            .split(|byte| *byte == 0)
+            .filter(|arg| !arg.is_empty())
+            .map(|arg| String::from_utf8_lossy(arg).into_owned())
+            .collect();
+        return hibernate::resume_argv_like(agent, &session, &running);
     }
     None
 }

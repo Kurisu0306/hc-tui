@@ -242,7 +242,7 @@ pub async fn present(client: &Client) -> Result<Present, String> {
     let can_look = client.explain_unavailable("machine.exec").is_none();
     for term in local() {
         if let Some(note) = Hibernation::noted(term) {
-            present.sessions.insert(note.argv);
+            present.sessions.extend(hibernate::session_key(&note.argv));
             continue;
         }
         let Some(agent) = hibernate::agent_of(term).filter(|_| can_look) else {
@@ -255,7 +255,7 @@ pub async fn present(client: &Client) -> Result<Present, String> {
         if let Ok(Some(session)) = super::hibernate::session(client, None, source).await
             && let Some(argv) = hibernate::resume_argv(agent, &session)
         {
-            present.sessions.insert(argv);
+            present.sessions.extend(hibernate::session_key(&argv));
         }
     }
     let document = client

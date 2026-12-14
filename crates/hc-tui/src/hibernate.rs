@@ -70,6 +70,7 @@ pub(crate) fn resumable_agent(name: &str) -> Option<&'static str> {
     let name = name.rsplit('/').next().unwrap_or(&name);
     Some(match name {
         "claude" | "claude-code" => "claude",
+        "agy" | "antigravity" | "antigravity-cli" => "agy",
         "codex" | "codex-cli" => "codex",
         "copilot" | "github-copilot" => "copilot",
         "devin" => "devin",
@@ -122,6 +123,7 @@ pub(crate) fn resume_argv(agent: &str, session: &str) -> Option<Vec<String>> {
     let id = session.to_owned();
     let argv: Vec<String> = match agent {
         "claude" => vec!["claude".into(), "--resume".into(), id],
+        "agy" => vec!["agy".into(), "--conversation".into(), id],
         "codex" => vec!["codex".into(), "resume".into(), id],
         "copilot" => vec!["copilot".into(), format!("--resume={id}")],
         "devin" => vec!["devin".into(), "--resume".into(), id],
@@ -148,6 +150,8 @@ pub(crate) enum SessionSource {
     ClaudeSessionFile { pid: i32 },
     /// Codex keeps its session's rollout file open.
     CodexOpenFiles { pid: i32 },
+    /// The Antigravity CLI holds `presence/<conversation>.lock` open.
+    AgyOpenFiles { pid: i32 },
 }
 
 /// Where to read the session of the agent running in `term`. `None` for an
@@ -158,6 +162,7 @@ pub(crate) fn session_source(agent: &str, term: &Terminal) -> Option<SessionSour
     match agent {
         "claude" => Some(SessionSource::ClaudeSessionFile { pid }),
         "codex" => Some(SessionSource::CodexOpenFiles { pid }),
+        "agy" => Some(SessionSource::AgyOpenFiles { pid }),
         _ => None,
     }
 }
@@ -171,6 +176,115 @@ pub(crate) fn claude_session(text: &str, pid: i32) -> Option<String> {
     }
     let session = value.get("sessionId")?.as_str()?;
     plain_session(session).then(|| session.to_owned())
+}
+
+/// A session's place among sessions, whatever else its resume command
+/// carries: the program and the session it names. Two commands with one
+/// key resume the same session.
+pub(crate) fn session_key(argv: &[String]) -> Option<(String, String)> {
+    Some((argv.first()?.clone(), argv.last()?.clone()))
+}
+
+/// The command that resumes `session` of `agent` the way the agent was
+/// started. `running` is the agent's own command line: for an agent that
+/// takes its model and settings from flags, those are kept, so the session
+/// comes back on the same model. What named another session, or sent a
+/// first prompt, is dropped.
+pub(crate) fn resume_argv_like(
+    agent: &str,
+    session: &str,
+    running: &[String],
+) -> Option<Vec<String>> {
+    let plain = resume_argv(agent, session)?;
+    if agent != "agy" {
+        return Some(plain);
+    }
+    // Flags of the Antigravity CLI that take a value which must not be
+    // carried into a resume, and those that take none.
+    const DROPPED_WITH_VALUE: &[&str] = &[
+        "--conversation",
+        "--resume",
+        "-r",
+        "--prompt-interactive",
+        "-i",
+        "--prompt",
+        "--print",
+        "-p",
+    ];
+    const DROPPED: &[&str] = &["--continue", "-c", "--new-project"];
+    let mut kept = Vec::new();
+    let mut args = running.iter().skip(1);
+    while let Some(arg) = args.next() {
+        let name = arg.split_once('=').map_or(arg.as_str(), |(name, _)| name);
+        if DROPPED_WITH_VALUE.contains(&name) {
+            if !arg.contains('=') {
+                args.next();
+            }
+        } else if !DROPPED.contains(&name) {
+            kept.push(arg.clone());
+        }
+    }
+    // A switch given twice says nothing more than once. The line is typed
+    // into a shell, where an alias may add the same switch again, so
+    // without this each resume would leave one more of it. A flag followed
+    // by its value (`--add-dir a --add-dir b`) is not a repeat.
+    let mut seen: Vec<&String> = Vec::new();
+    let switch = |index: usize| {
+        kept[index].starts_with('-')
+            && !kept[index].contains('=')
+            && kept.get(index + 1).is_none_or(|next| next.starts_with('-'))
+    };
+    let repeats: Vec<bool> = (0..kept.len())
+        .map(|index| {
+            let repeat = switch(index) && seen.contains(&&kept[index]);
+            if switch(index) {
+                seen.push(&kept[index]);
+            }
+            repeat
+        })
+        .collect();
+    let mut repeats = repeats.into_iter();
+    kept.retain(|_| !repeats.next().unwrap_or(false));
+    // A command line this long is not one a person started: resume plainly.
+    if kept.len() > 32 || kept.iter().map(String::len).sum::<usize>() > 2048 {
+        return Some(plain);
+    }
+    let mut argv = vec![plain[0].clone()];
+    argv.extend(kept);
+    argv.extend(plain[1..].iter().cloned());
+    Some(argv)
+}
+
+/// The conversation an Antigravity CLI process is on, from the files it
+/// holds open: it locks `…/antigravity-cli/presence/<conversation>.lock`
+/// for as long as the conversation is open. `None` before its first
+/// conversation, or when it somehow holds more than one.
+pub(crate) fn agy_session(open_files: &str) -> Option<String> {
+    let mut found: Option<&str> = None;
+    for word in open_files.split(|c: char| c.is_whitespace()) {
+        let Some((dir, name)) = word.rsplit_once('/') else {
+            continue;
+        };
+        let Some(id) = name.strip_suffix(".lock") else {
+            continue;
+        };
+        if !dir.ends_with("/antigravity-cli/presence") || !is_uuid(id) {
+            continue;
+        }
+        if found.is_some_and(|known| known != id) {
+            return None;
+        }
+        found = Some(id);
+    }
+    found.map(str::to_owned)
+}
+
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
 
 /// The command listing a process's open files, one path per line where the
@@ -187,13 +301,6 @@ pub(crate) fn open_files_line(pid: i32) -> String {
 pub(crate) fn codex_session(open_files: &str) -> Option<String> {
     const STAMP: usize = "2026-01-02T03-04-05".len();
     const UUID: usize = 36;
-    fn is_uuid(text: &str) -> bool {
-        text.len() == UUID
-            && text.bytes().enumerate().all(|(i, b)| match i {
-                8 | 13 | 18 | 23 => b == b'-',
-                _ => b.is_ascii_hexdigit(),
-            })
-    }
     open_files
         .split(|c: char| c.is_whitespace())
         .filter_map(|word| {
@@ -386,6 +493,101 @@ l-wx------ 1 u u 64 Dec  4 15:00 23 -> /h/sessions/2026/12/04/rollout-2026-12-04
         assert_eq!(
             codex_session("rollout-2026-12-04T13-37-35-not-a-uuid.jsonl"),
             None
+        );
+    }
+
+    #[test]
+    fn the_antigravity_conversation_is_the_lock_the_process_holds() {
+        let listing = "\
+lrwx------ 1 u u 64 Dec 14 19:23 0 -> /dev/pts/3
+l-wx------ 1 u u 64 Dec 14 19:23 9 -> /home/user/.gemini/antigravity-cli/log/cli-20261214_192343.log
+lrwx------ 1 u u 64 Dec 14 19:23 11 -> /home/user/.gemini/antigravity-cli/presence/11111111-2222-4333-8444-555555555555.lock
+";
+        assert_eq!(
+            agy_session(listing).as_deref(),
+            Some("11111111-2222-4333-8444-555555555555")
+        );
+        // Not a conversation lock: another folder, another suffix, no id.
+        for other in [
+            "/home/user/.gemini/other/presence/11111111-2222-4333-8444-555555555555.lock",
+            "/home/user/.gemini/antigravity-cli/presence/11111111-2222-4333-8444-555555555555.db",
+            "/home/user/.gemini/antigravity-cli/presence/notes.lock",
+            "nothing open",
+        ] {
+            assert_eq!(agy_session(other), None, "{other}");
+        }
+        // Two different locks name no one conversation.
+        let two = format!(
+            "{listing}/home/user/.gemini/antigravity-cli/presence/0199aaaa-0000-7000-8000-000000000001.lock\n"
+        );
+        assert_eq!(agy_session(&two), None);
+    }
+
+    #[test]
+    fn an_antigravity_resume_keeps_the_flags_the_agent_was_started_with() {
+        let argv = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let id = "11111111-2222-4333-8444-555555555555";
+        assert_eq!(
+            resume_argv("agy", id).unwrap().join(" "),
+            format!("agy --conversation {id}")
+        );
+        assert_eq!(resumable_agent("antigravity"), Some("agy"));
+        // Model and settings flags come along; the path it was started by does not.
+        let running = argv(&[
+            "/home/user/.local/bin/agy",
+            "--settings",
+            "/home/user/s.json",
+            "--model=provider/model",
+            "--dangerously-skip-permissions",
+        ]);
+        assert_eq!(
+            resume_argv_like("agy", id, &running).unwrap().join(" "),
+            format!(
+                "agy --settings /home/user/s.json --model=provider/model --dangerously-skip-permissions --conversation {id}"
+            )
+        );
+        // Another session, a first prompt and `--continue` are not carried.
+        let running = argv(&[
+            "agy",
+            "-r",
+            "old-id",
+            "--resume=older",
+            "-c",
+            "-i",
+            "do the thing",
+            "--effort",
+            "high",
+        ]);
+        assert_eq!(
+            resume_argv_like("agy", id, &running).unwrap().join(" "),
+            format!("agy --effort high --conversation {id}")
+        );
+        // A switch an alias added again is kept once; a repeated flag with
+        // its own value each time is not a repeat.
+        let running = argv(&[
+            "agy",
+            "--yolo",
+            "--yolo",
+            "--add-dir",
+            "a",
+            "--add-dir",
+            "b",
+            "--yolo",
+        ]);
+        assert_eq!(
+            resume_argv_like("agy", id, &running).unwrap().join(" "),
+            format!("agy --yolo --add-dir a --add-dir b --conversation {id}")
+        );
+        // Other agents resume plainly, whatever they were started with.
+        assert_eq!(
+            resume_argv_like("codex", "abc", &argv(&["codex", "--model", "x"]))
+                .unwrap()
+                .join(" "),
+            "codex resume abc"
+        );
+        assert_eq!(
+            session_key(&argv(&["agy", "--effort", "high", "--conversation", id])),
+            session_key(&resume_argv("agy", id).unwrap())
         );
     }
 
