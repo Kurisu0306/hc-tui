@@ -22,7 +22,7 @@ Two things changed when hc-tui moved in:
 - The three crates keep hc-tui's formatting (`rustfmt.toml` in each crate).
 
 `hc-tui --version` prints the hc-tui version this tree is based on and the fork release, as in
-`hc-tui 0.1.27 (fork-0.1.27-2)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
+`hc-tui 0.1.27 (fork-0.1.27-3)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
 
 ## What this fork adds to hc-tui
 
@@ -114,8 +114,13 @@ its session; the running server adds each pane's title (`herdr pane list`), and 
 processes give the session of an agent v1 saved none for. Then stop Herdr, open hc-tui, and wake
 agents as you need them. `--from <file>` reads another snapshot, `--session <name>` picks the hc
 session, and `--no-live` uses the file alone. The core must already be running: an import never
-starts one. Scrollback is not carried over, and running the import twice creates the spaces
-twice.
+starts one. Scrollback is not carried over.
+
+An import adds only what the core does not have, so it can be run again while you still work in
+Herdr. An agent session that is already here, hibernated or running, is left out. In a space the
+core already shows under the same name, the remaining tabs join that space, and a tab left with
+only shells is left out, since its shells came over before. A space the core does not show comes
+over whole. `--dry-run` prints exactly what a run would add.
 
 Defaults that differ from upstream hc-tui:
 

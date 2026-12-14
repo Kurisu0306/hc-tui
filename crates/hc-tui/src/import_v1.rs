@@ -115,6 +115,16 @@ pub struct V1Hibernation {
     pub terminal_title: Option<String>,
 }
 
+/// What a core already holds, so an import adds only what is missing.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Present {
+    /// The resume command of every agent session already on the core,
+    /// hibernated or running.
+    pub sessions: std::collections::BTreeSet<Vec<String>>,
+    /// The spaces the core shows, by name, with each one's id.
+    pub spaces: BTreeMap<String, String>,
+}
+
 /// What an import will create.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
@@ -125,6 +135,8 @@ pub struct Plan {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpacePlan {
+    /// The core already shows a space of this name: the tabs join it.
+    pub into_existing: bool,
     /// The workspace's directory in v1.
     pub cwd: String,
     pub name: String,
@@ -254,6 +266,31 @@ fn agent_of(pane: &Pane) -> Option<AgentPlan> {
     })
 }
 
+impl PlanTree {
+    /// The tree without the panes `renumber` drops, the rest renumbered. A
+    /// split that loses a side becomes its other side.
+    fn retain(&self, renumber: &[Option<usize>]) -> Option<PlanTree> {
+        match self {
+            PlanTree::Pane(index) => renumber.get(*index).copied().flatten().map(PlanTree::Pane),
+            PlanTree::Split {
+                vertical,
+                ratio,
+                first,
+                second,
+            } => match (first.retain(renumber), second.retain(renumber)) {
+                (Some(first), Some(second)) => Some(PlanTree::Split {
+                    vertical: *vertical,
+                    ratio: *ratio,
+                    first: Box::new(first),
+                    second: Box::new(second),
+                }),
+                (Some(only), None) | (None, Some(only)) => Some(only),
+                (None, None) => None,
+            },
+        }
+    }
+}
+
 fn tree_of(layout: &Layout, index: &BTreeMap<u32, usize>) -> Option<PlanTree> {
     Some(match layout {
         Layout::Pane(id) => PlanTree::Pane(*index.get(id)?),
@@ -346,6 +383,7 @@ pub fn plan(session: &Session) -> Plan {
         }
         let custom = text(&workspace.custom_name);
         spaces.push(SpacePlan {
+            into_existing: false,
             cwd: workspace.identity_cwd.clone(),
             custom_label: custom.is_some(),
             name: custom.unwrap_or_else(|| basename(&workspace.identity_cwd).to_owned()),
@@ -362,6 +400,84 @@ impl Plan {
             .iter_mut()
             .flat_map(|space| space.tabs.iter_mut())
             .flat_map(|tab| tab.panes.iter_mut())
+    }
+
+    /// Leave out what `present` says the core already has, so an import can
+    /// be run again without doubling anything. Returns how many agent
+    /// sessions were left out.
+    ///
+    /// - A pane whose agent session is already on the core is dropped.
+    /// - In a space the core already shows, a tab left with no agent is
+    ///   dropped too: its shells came over with an earlier import. What
+    ///   remains joins that space.
+    /// - A space the core does not show comes over whole.
+    pub fn retain_missing(&mut self, present: &Present) -> usize {
+        let mut skipped = 0;
+        let active = self
+            .active
+            .and_then(|index| self.spaces.get(index))
+            .map(|s| s.name.clone());
+        for space in &mut self.spaces {
+            space.into_existing = present.spaces.contains_key(&space.name);
+            for tab in &mut space.tabs {
+                let mut next = 0;
+                let renumber: Vec<Option<usize>> = tab
+                    .panes
+                    .iter()
+                    .map(|pane| {
+                        let here = pane
+                            .agent
+                            .as_ref()
+                            .and_then(|agent| agent.argv.as_ref())
+                            .is_some_and(|argv| present.sessions.contains(argv));
+                        if here {
+                            skipped += 1;
+                            return None;
+                        }
+                        next += 1;
+                        Some(next - 1)
+                    })
+                    .collect();
+                if renumber.iter().all(Option::is_some) {
+                    continue;
+                }
+                let mut index = 0;
+                tab.panes.retain(|_| {
+                    index += 1;
+                    renumber[index - 1].is_some()
+                });
+                tab.focused = tab
+                    .focused
+                    .and_then(|focused| renumber.get(focused).copied().flatten());
+                if tab.panes.len() < 2 {
+                    tab.zoomed = false;
+                }
+                if let Some(root) = tab.root.retain(&renumber) {
+                    tab.root = root;
+                }
+            }
+            let existing = space.into_existing;
+            // The open tab stays the open one when it is kept; a tab that
+            // was left out hands over to the first.
+            let mut kept = Vec::new();
+            space.tabs.retain(|tab| {
+                let keep = !tab.panes.is_empty()
+                    && (!existing || tab.panes.iter().any(|pane| pane.agent.is_some()));
+                kept.push(keep);
+                keep
+            });
+            space.active_tab = match kept.get(space.active_tab) {
+                Some(true) => kept[..space.active_tab]
+                    .iter()
+                    .filter(|keep| **keep)
+                    .count(),
+                _ => 0,
+            };
+        }
+        self.spaces.retain(|space| !space.tabs.is_empty());
+        self.active =
+            active.and_then(|name| self.spaces.iter().position(|space| space.name == name));
+        skipped
     }
 
     /// Name each space that has no hand-set name the way v1 shows it:
@@ -462,7 +578,15 @@ impl Plan {
     pub fn describe(&self) -> String {
         let mut out = String::new();
         for space in &self.spaces {
-            out.push_str(&format!("{}\n", space.name));
+            out.push_str(&format!(
+                "{}{}\n",
+                space.name,
+                if space.into_existing {
+                    " (added to the space already here)"
+                } else {
+                    ""
+                }
+            ));
             for (index, tab) in space.tabs.iter().enumerate() {
                 let name = tab.name.clone().unwrap_or_else(|| (index + 1).to_string());
                 out.push_str(&format!("  tab {name}\n"));

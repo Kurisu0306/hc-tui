@@ -3,9 +3,13 @@
 //! layout write. Nothing is replayed — a failure names the terminals that
 //! were already created so they can be closed by hand.
 use super::rpc::update;
-use crate::import_v1::{Plan, PlanTree};
+use crate::hibernate::{self, Hibernation};
+use crate::import_v1::{Plan, PlanTree, Present};
+use crate::structure::Document;
 use crate::structure::{Adoption, TabLayout, Tree};
 use hc_proto::client::Client;
+use hc_proto::doc::DocGetParams;
+use hc_proto::terminal::ListParams;
 use hc_proto::terminal::RunParams;
 use std::collections::BTreeMap;
 
@@ -52,6 +56,8 @@ struct TabWrite {
 }
 
 struct SpaceWrite {
+    /// The space was already on the core: its tabs are added to.
+    existing: bool,
     key: String,
     adoption: Adoption,
     tabs: Vec<TabWrite>,
@@ -63,6 +69,7 @@ struct SpaceWrite {
 pub(crate) async fn import_with(
     client: &Client,
     plan: &Plan,
+    present: &Present,
     mut ids: impl FnMut() -> Result<String, String>,
 ) -> Result<Imported, String> {
     for method in ["terminal.run", "doc.get", "doc.set"] {
@@ -74,7 +81,14 @@ pub(crate) async fn import_with(
     let mut spaces = Vec::new();
     let mut focus = None;
     for (space_index, space) in plan.spaces.iter().enumerate() {
-        let space_raw = ids()?;
+        let existing = present
+            .spaces
+            .get(&space.name)
+            .filter(|_| space.into_existing);
+        let space_raw = match existing {
+            Some(raw) => raw.clone(),
+            None => ids()?,
+        };
         let space_local = format!("space:{}:{space_raw}", space_raw.len());
         let space_key = crate::project::layout_key(None, &space_local);
         let mut tabs = Vec::new();
@@ -156,6 +170,7 @@ pub(crate) async fn import_with(
                 custom_label: space.custom_label,
                 ..Default::default()
             },
+            existing: existing.is_some(),
             key: space_key,
             tabs,
             active,
@@ -166,16 +181,25 @@ pub(crate) async fn import_with(
             for tab in &space.tabs {
                 document.tabs.insert(tab.key.clone(), tab.layout.clone());
             }
-            document.order.insert(
-                space.key.clone(),
-                space.tabs.iter().map(|tab| tab.local.clone()).collect(),
-            );
-            if let Some(tab) = space.tabs.get(space.active) {
+            let order = document.order.entry(space.key.clone()).or_default();
+            for tab in &space.tabs {
+                if !order.contains(&tab.local) {
+                    order.push(tab.local.clone());
+                }
+            }
+            // A space that was already here keeps the tab it had open, its
+            // name and whatever else its adoption records.
+            if !space.existing
+                && let Some(tab) = space.tabs.get(space.active)
+            {
                 document.active.insert(space.key.clone(), tab.key.clone());
             }
             document
                 .adoptions
-                .insert(space.key.clone(), space.adoption.clone());
+                .entry(space.key.clone())
+                .or_insert_with(|| space.adoption.clone())
+                .tabs
+                .extend(space.adoption.tabs.clone());
         }
         // The imported session's focus becomes the shared one only when
         // no client has chosen one.
@@ -195,6 +219,67 @@ pub(crate) async fn import_with(
 }
 
 /// `import_with` with random ids.
-pub async fn import(client: &Client, plan: &Plan) -> Result<Imported, String> {
-    import_with(client, plan, random_id).await
+pub async fn import(client: &Client, plan: &Plan, present: &Present) -> Result<Imported, String> {
+    import_with(client, plan, present, random_id).await
+}
+
+/// What this core already holds: the session of every local agent,
+/// hibernated (its note) or running (read from its process, like
+/// hibernating does), and the spaces hc-tui shows by name. Of two spaces
+/// with one name, the one with more terminals is the one tabs join.
+pub async fn present(client: &Client) -> Result<Present, String> {
+    let terminals = client
+        .terminal_list(ListParams::default())
+        .await
+        .map_err(|e| e.to_string())?
+        .terminals;
+    let local = || {
+        terminals.iter().filter(|term| {
+            term.state == "live" && crate::project::machine_of(&term.address).is_none()
+        })
+    };
+    let mut present = Present::default();
+    let can_look = client.explain_unavailable("machine.exec").is_none();
+    for term in local() {
+        if let Some(note) = Hibernation::noted(term) {
+            present.sessions.insert(note.argv);
+            continue;
+        }
+        let Some(agent) = hibernate::agent_of(term).filter(|_| can_look) else {
+            continue;
+        };
+        let Some(source) = hibernate::session_source(agent, term) else {
+            continue;
+        };
+        // A session that cannot be read is simply not known to be here.
+        if let Ok(Some(session)) = super::hibernate::session(client, None, source).await
+            && let Some(argv) = hibernate::resume_argv(agent, &session)
+        {
+            present.sessions.insert(argv);
+        }
+    }
+    let document = client
+        .doc_get(DocGetParams {
+            name: "hc-tui".into(),
+            on: None,
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|read| Document::decode(read.value))?;
+    let mut sizes: BTreeMap<String, usize> = BTreeMap::new();
+    for adoption in document.adoptions.values() {
+        if adoption.machine.is_some() || adoption.name.is_empty() {
+            continue;
+        }
+        let members = local()
+            .filter(|term| term.labels.get("herdr.space") == Some(&adoption.space))
+            .count();
+        if members > sizes.get(&adoption.name).copied().unwrap_or(0) {
+            sizes.insert(adoption.name.clone(), members);
+            present
+                .spaces
+                .insert(adoption.name.clone(), adoption.space.clone());
+        }
+    }
+    Ok(present)
 }

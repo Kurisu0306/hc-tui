@@ -169,3 +169,99 @@ fn the_running_server_supplies_titles_and_agents_the_snapshot_lacks() {
         "{text}"
     );
 }
+
+fn resume(agent: &str, id: &str) -> Vec<String> {
+    crate::hibernate::resume_argv(agent, id).unwrap()
+}
+
+#[test]
+fn a_second_import_leaves_out_what_the_core_already_has() {
+    let codex = resume("codex", "0199aaaa-0000-7000-8000-000000000001");
+    let mut first = plan(&session());
+    first.name_spaces(|cwd| (cwd == "/src/acme/web").then(|| "acme".to_owned()));
+
+    // Nothing is on the core: everything comes over.
+    let mut whole = first.clone();
+    assert_eq!(whole.retain_missing(&Present::default()), 0);
+    assert_eq!(whole, first);
+
+    // The core shows `acme` and holds the codex session.
+    let present = Present {
+        sessions: [codex.clone()].into(),
+        spaces: [("acme".to_owned(), "raw-acme".to_owned())].into(),
+    };
+    let mut again = first.clone();
+    assert_eq!(again.retain_missing(&present), 1);
+    let acme = &again.spaces[0];
+    assert!(acme.into_existing);
+    // The first tab lost its agent and has only shells left: it came over
+    // before. The second still has an agent the core does not hold.
+    assert_eq!(acme.tabs.len(), 1);
+    assert_eq!(
+        acme.tabs[0].panes[0]
+            .agent
+            .as_ref()
+            .unwrap()
+            .argv
+            .as_ref()
+            .unwrap()
+            .join(" "),
+        "pi --session /s/1.jsonl"
+    );
+    assert_eq!(acme.active_tab, 0);
+    // A space the core does not show comes over whole, shells included.
+    let notes = &again.spaces[1];
+    assert!(!notes.into_existing);
+    assert_eq!(notes.tabs.len(), 1);
+    assert_eq!(again.active, Some(1));
+    assert!(
+        again
+            .describe()
+            .starts_with("acme (added to the space already here)\n")
+    );
+
+    // With every session here and every space shown, nothing is left.
+    let all = Present {
+        sessions: [
+            codex,
+            vec!["pi".into(), "--session".into(), "/s/1.jsonl".into()],
+        ]
+        .into(),
+        spaces: [
+            ("acme".to_owned(), "a".to_owned()),
+            ("notes".to_owned(), "n".to_owned()),
+        ]
+        .into(),
+    };
+    let mut none = first.clone();
+    assert_eq!(none.retain_missing(&all), 2);
+    assert!(none.spaces.is_empty());
+    assert_eq!(none.active, None);
+}
+
+#[test]
+fn a_pane_dropped_from_a_split_leaves_the_rest_of_the_tab_in_shape() {
+    let mut plan = plan(&session());
+    plan.apply_pane_list(&json!({"panes": [{"pane_id": "w2:pS", "agent": "claude"}]}));
+    plan.discover_sessions(|_, _| Some("11111111-2222-4333-8444-555555555555".into()));
+    // Only the codex session in the middle of the three-pane tab is here,
+    // and the space is new to the core: the tab keeps its other two panes.
+    let present = Present {
+        sessions: [resume("codex", "0199aaaa-0000-7000-8000-000000000001")].into(),
+        spaces: Default::default(),
+    };
+    assert_eq!(plan.retain_missing(&present), 1);
+    let tab = &plan.spaces[0].tabs[0];
+    assert_eq!(tab.panes.len(), 2);
+    assert_eq!(tab.panes[1].label.as_deref(), Some("logs"));
+    assert_eq!(
+        tab.root,
+        PlanTree::Split {
+            vertical: false,
+            ratio: 0.4,
+            first: Box::new(PlanTree::Pane(0)),
+            second: Box::new(PlanTree::Pane(1)),
+        }
+    );
+    assert_eq!(tab.focused, None, "the focused pane was the one left out");
+}

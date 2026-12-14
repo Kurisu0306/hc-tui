@@ -61,7 +61,7 @@ async fn exec(
 }
 
 /// The session the agent in `record` is on, read on its own machine.
-async fn session(
+pub(super) async fn session(
     client: &Client,
     machine: Option<&str>,
     source: SessionSource,

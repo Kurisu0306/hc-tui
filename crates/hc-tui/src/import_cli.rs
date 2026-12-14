@@ -124,32 +124,60 @@ pub fn build_plan(options: &ImportOptions, env: &Env) -> Result<(Plan, Vec<Strin
     Ok((plan, notes))
 }
 
-/// Runs the import and returns what to print.
+/// Runs the import and returns what to print. What the core already has
+/// is left out, so running it again only adds what is new.
 pub async fn run(
     options: &ImportOptions,
     env: &Env,
     platform: &dyn Platform,
 ) -> Result<String, String> {
-    let (plan, notes) = build_plan(options, env)?;
-    let mut out = plan.describe();
-    for note in notes {
-        out.push_str(&format!("note: {note}\n"));
-    }
+    let (mut plan, mut notes) = build_plan(options, env)?;
     if plan.spaces.is_empty() {
         return Err("the Herdr session has no panes to import".into());
+    }
+    let endpoint = hc_proto::endpoint::resolve(env, options.session.as_deref(), None, platform)
+        .map_err(|e| format!("endpoint: {e}"))?;
+    let client = hc_proto::client::Client::connect(&endpoint, None).await;
+    let present = match &client {
+        Ok(client) => crate::operations::import::present(client).await?,
+        Err(_) if options.dry_run => {
+            notes.push(
+                "no core answers for this session: this is the whole Herdr session, not only what is missing here."
+                    .into(),
+            );
+            Default::default()
+        }
+        Err(e) => {
+            return Err(format!(
+                "no core answers for this session ({e}); start hc-tui once or run `hc server start`, then import again"
+            ));
+        }
+    };
+    let skipped = plan.retain_missing(&present);
+    let mut out = String::new();
+    if skipped > 0 {
+        notes.push(format!(
+            "{skipped} agent sessions are already on this core and were left out."
+        ));
+    }
+    if plan.spaces.is_empty() {
+        out.push_str(
+            "everything in the Herdr session is already on this core; nothing to import\n",
+        );
+    } else {
+        out.push_str(&plan.describe());
+    }
+    for note in notes {
+        out.push_str(&format!("note: {note}\n"));
     }
     if options.dry_run {
         out.push_str("dry run: nothing was created\n");
         return Ok(out);
     }
-    let endpoint = hc_proto::endpoint::resolve(env, options.session.as_deref(), None, platform)
-        .map_err(|e| format!("endpoint: {e}"))?;
-    let client = hc_proto::client::Client::connect(&endpoint, None)
-        .await
-        .map_err(|e| {
-            format!("no core answers for this session ({e}); start hc-tui once or run `hc server start`, then import again")
-        })?;
-    let imported = crate::operations::import::import(&client, &plan).await?;
+    let (Ok(client), false) = (client, plan.spaces.is_empty()) else {
+        return Ok(out);
+    };
+    let imported = crate::operations::import::import(&client, &plan, &present).await?;
     out.push_str(&format!(
         "imported {} spaces, {} tabs and {} panes ({} hibernated agents). Open hc-tui to see them; \
          wake an agent from its row's menu once its Herdr pane is closed.\n",

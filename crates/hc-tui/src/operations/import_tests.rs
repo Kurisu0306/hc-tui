@@ -19,6 +19,7 @@ async fn an_import_runs_one_kept_shell_per_pane_and_writes_the_layout_once() {
     let plan = Plan {
         active: Some(0),
         spaces: vec![SpacePlan {
+            into_existing: false,
             cwd: "/src/acme".into(),
             name: "acme".into(),
             custom_label: false,
@@ -134,7 +135,7 @@ async fn an_import_runs_one_kept_shell_per_pane_and_writes_the_layout_once() {
     });
     let client = Client::open(read, write, None).await.unwrap();
     let mut next = 0;
-    let imported = import_with(&client, &plan, || {
+    let imported = import_with(&client, &plan, &Default::default(), || {
         next += 1;
         Ok(format!("id{}", next - 1))
     })
@@ -144,6 +145,154 @@ async fn an_import_runs_one_kept_shell_per_pane_and_writes_the_layout_once() {
     assert_eq!(
         (imported.spaces, imported.tabs, imported.hibernated),
         (1, 2, 1)
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn tabs_for_a_space_that_is_already_here_join_it() {
+    let plan = Plan {
+        active: None,
+        spaces: vec![SpacePlan {
+            into_existing: true,
+            cwd: "/src/acme".into(),
+            name: "acme".into(),
+            custom_label: false,
+            active_tab: 0,
+            tabs: vec![TabPlan {
+                name: Some("review".into()),
+                root: PlanTree::Pane(0),
+                panes: vec![pane("/src/acme", None)],
+                focused: None,
+                zoomed: false,
+            }],
+        }],
+    };
+    let present = crate::import_v1::Present {
+        sessions: Default::default(),
+        spaces: [("acme".to_owned(), "old".to_owned())].into(),
+    };
+    let space = "0:/space:3:old";
+    let kept = "0:/space:3:old/tab:4:tab0";
+    let (mut core, read, write) = testcore::pair(65536);
+    let server = tokio::spawn(async move {
+        tests::hello(&mut core, &["doc.get", "doc.set", "terminal.run"]).await;
+        let run = tests::next(&mut core, "terminal.run").await;
+        assert_eq!(
+            run["params"]["labels"]["herdr.space"], "old",
+            "the space's own id"
+        );
+        assert_eq!(run["params"]["labels"]["herdr.tab"], "id0");
+        let mut terminal = testcore::minimal_terminal();
+        terminal["address"] = json!("t9");
+        core.reply(&run["id"], terminal).await;
+        let read = tests::next(&mut core, "doc.get").await;
+        core.reply(
+            &read["id"],
+            json!({"version": 4, "value": {
+                "schema": 1, "focus": "t1",
+                "tabs": {kept: {"root": {"type": "pane", "terminal": "t1"}}},
+                "order": {space: ["space:3:old/tab:4:tab0"]},
+                "active": {space: kept},
+                "adoptions": {space: {"machine": null, "space": "old", "name": "mine", "custom_label": true,
+                                      "tabs": {kept: "tab0"}}}
+            }}),
+        )
+        .await;
+        let write = tests::next(&mut core, "doc.set").await;
+        assert_eq!(write["params"]["version"], 4);
+        let document = Document::decode(write["params"]["value"].clone()).unwrap();
+        let added = "0:/space:3:old/tab:3:id0";
+        assert_eq!(
+            document.tabs[added].root.as_ref().unwrap().terminals(),
+            ["t9"]
+        );
+        assert_eq!(
+            document.tabs[kept].root.as_ref().unwrap().terminals(),
+            ["t1"]
+        );
+        assert_eq!(
+            document.order[space],
+            ["space:3:old/tab:4:tab0", "space:3:old/tab:3:id0"],
+            "the new tab goes after the ones that were there"
+        );
+        // What the space had is kept: its open tab, its name, the focus.
+        assert_eq!(document.active[space], kept);
+        let adoption = &document.adoptions[space];
+        assert_eq!(
+            (adoption.name.as_str(), adoption.custom_label),
+            ("mine", true)
+        );
+        assert_eq!(adoption.tabs.len(), 2);
+        assert_eq!(adoption.tabs[added], "id0");
+        assert_eq!(document.focus.as_deref(), Some("t1"));
+        core.reply(&write["id"], json!({"version": 5})).await;
+    });
+    let client = Client::open(read, write, None).await.unwrap();
+    let mut next = 0;
+    let imported = import_with(&client, &plan, &present, || {
+        next += 1;
+        Ok(format!("id{}", next - 1))
+    })
+    .await
+    .unwrap();
+    assert_eq!(imported.terminals, ["t9"]);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn what_a_core_holds_is_read_from_notes_and_shown_spaces() {
+    let (mut core, read, write) = testcore::pair(65536);
+    let server = tokio::spawn(async move {
+        tests::hello(&mut core, &["doc.get", "terminal.list"]).await;
+        let list = tests::next(&mut core, "terminal.list").await;
+        let term = |address: &str, space: &str, note: Option<&str>| {
+            let mut terminal = testcore::minimal_terminal();
+            terminal["address"] = json!(address);
+            terminal["labels"] = json!({"herdr.space": space});
+            if let Some(note) = note {
+                terminal["labels"]["herdr.hibernated"] = json!(note);
+            }
+            terminal
+        };
+        core.reply(
+            &list["id"],
+            json!({"hidden_finished": 0, "terminals": [
+                term("t1", "big", Some(r#"{"agent":"codex","argv":["codex","resume","abc"]}"#)),
+                term("t2", "big", None),
+                term("t3", "small", None),
+                term("far/t4", "big", Some(r#"{"agent":"codex","argv":["codex","resume","remote"]}"#)),
+            ]}),
+        )
+        .await;
+        let read = tests::next(&mut core, "doc.get").await;
+        core.reply(
+            &read["id"],
+            json!({"version": 1, "value": {"schema": 1, "adoptions": {
+                "0:/space:5:small": {"machine": null, "space": "small", "name": "acme", "custom_label": false, "tabs": {}},
+                "0:/space:3:big": {"machine": null, "space": "big", "name": "acme", "custom_label": false, "tabs": {}},
+                "0:/space:4:gone": {"machine": null, "space": "gone", "name": "closed", "custom_label": false, "tabs": {}}
+            }}}),
+        )
+        .await;
+    });
+    let client = Client::open(read, write, None).await.unwrap();
+    let present = super::import::present(&client).await.unwrap();
+    assert_eq!(
+        present.sessions,
+        [vec![
+            "codex".to_owned(),
+            "resume".to_owned(),
+            "abc".to_owned()
+        ]]
+        .into(),
+        "another machine's sessions are not this core's"
+    );
+    // Of two spaces named alike, the one with more terminals; a space with
+    // no terminal left is not shown, so nothing joins it.
+    assert_eq!(
+        present.spaces,
+        [("acme".to_owned(), "big".to_owned())].into()
     );
     server.await.unwrap();
 }

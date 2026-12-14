@@ -169,6 +169,7 @@ import-herdr brings a Herdr v1 session over to this core: the same spaces,
 tabs and splits, a shell in each pane's directory, and each agent hibernated
 until you wake it. --dry-run prints the plan and creates nothing. Run it
 while Herdr is still open so titles and unsaved agent sessions are found.
+What this core already has is left out, so it is safe to run again.
 
 Default keys: Ctrl+B prefix — q detach · w workspace navigation ·
 b sidebar · ? keybinds · Ctrl+B Ctrl+B literal ^B.
