@@ -223,6 +223,7 @@ pub(super) async fn wake(
     if !shell_in_front {
         return Err("A program is running in this pane; wake it once the shell is free".into());
     }
+    decline_shell_update(client, &terminal).await?;
     client
         .call(
             "terminal.send",
@@ -232,4 +233,47 @@ pub(super) async fn wake(
         .map_err(send_failure)?;
     label(client, &terminal, "").await?;
     Ok(Outcome::Done)
+}
+
+/// Whether the pane's shell is stopped at oh-my-zsh's update question.
+async fn asks_to_update(client: &Client, terminal: &str) -> bool {
+    client
+        .terminal_read(hc_proto::terminal::ReadParams {
+            terminal: terminal.to_owned(),
+            lines: 0,
+            caller: None,
+        })
+        .await
+        .is_ok_and(|screen| hibernate::asks_to_update(&screen.text))
+}
+
+/// A shell that is asking whether to update oh-my-zsh takes the next key as
+/// its answer, so the resume line would lose its first character. Say no
+/// first — waking is not the moment to update — and wait for the prompt.
+/// A core that cannot read the screen or press a key is left as it was.
+async fn decline_shell_update(client: &Client, terminal: &str) -> Result<(), String> {
+    if ["terminal.read", "terminal.keys"]
+        .iter()
+        .any(|method| client.explain_unavailable(method).is_some())
+        || !asks_to_update(client, terminal).await
+    {
+        return Ok(());
+    }
+    client
+        .call(
+            "terminal.keys",
+            Some(json!({"terminal": terminal, "keys": ["n"]})),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    for _ in 0..15 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        if !asks_to_update(client, terminal).await {
+            return Ok(());
+        }
+    }
+    Err(
+        "The pane's shell is still asking whether to update oh-my-zsh; answer it, then wake again"
+            .into(),
+    )
 }

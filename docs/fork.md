@@ -22,7 +22,7 @@ Two things changed when hc-tui moved in:
 - The three crates keep hc-tui's formatting (`rustfmt.toml` in each crate).
 
 `hc-tui --version` prints the hc-tui version this tree is based on and the fork release, as in
-`hc-tui 0.1.27 (fork-0.1.27-4)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
+`hc-tui 0.1.27 (fork-0.1.27-5)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
 
 ## What this fork adds to hc-tui
 
@@ -83,6 +83,10 @@ directory and its scrollback, and costs one idle shell. Waking types the resume 
   Antigravity CLI's from the `presence/<conversation>.lock` it holds open); and an agent that is
   the terminal's own program rather than one started from its shell, since stopping it would
   close the pane.
+- **A shell that asks first.** A shell started on the day oh-my-zsh's update check is due stops
+  at `Would you like to update? [Y/n]` before its first prompt, and would take the first
+  character of the resume command as its answer. Waking answers `n` and waits for the prompt
+  before it types.
 - **Flags that come back.** The Antigravity CLI takes its model and settings from its command
   line, so its resume command keeps the flags it was started with
   (`agy --model … --conversation <id>`), without any that named another conversation or sent a

@@ -321,6 +321,18 @@ pub(crate) fn codex_session(open_files: &str) -> Option<String> {
         .map(|(_, _, session)| session.to_owned())
 }
 
+/// Whether a shell is stopped at oh-my-zsh's update question instead of its
+/// prompt. A shell that starts on the day the check is due asks before its
+/// first prompt and waits for one key: a line typed then loses its first
+/// character to the answer.
+pub(crate) fn asks_to_update(screen: &str) -> bool {
+    screen
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .is_some_and(|line| line.contains("[oh-my-zsh] Would you like to update?"))
+}
+
 /// `argv` as one POSIX shell line. Plain words stay bare so the line reads
 /// as the user would type it; anything else is single-quoted.
 pub(crate) fn shell_line(argv: &[String]) -> String {
@@ -589,6 +601,18 @@ lrwx------ 1 u u 64 Dec 14 19:23 11 -> /home/user/.gemini/antigravity-cli/presen
             session_key(&argv(&["agy", "--effort", "high", "--conversation", id])),
             session_key(&resume_argv("agy", id).unwrap())
         );
+    }
+
+    #[test]
+    fn the_update_question_counts_only_while_it_is_the_last_thing_on_screen() {
+        assert!(asks_to_update(
+            "\n[oh-my-zsh] Would you like to update? [Y/n] \n\n"
+        ));
+        assert!(!asks_to_update(
+            "[oh-my-zsh] Would you like to update? [Y/n] n\n[oh-my-zsh] You can update manually by running `omz update`\n~ ❯ \n"
+        ));
+        assert!(!asks_to_update("~ ❯ \n"));
+        assert!(!asks_to_update(""));
     }
 
     #[test]

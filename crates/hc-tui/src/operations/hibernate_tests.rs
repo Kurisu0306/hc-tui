@@ -284,3 +284,113 @@ async fn an_antigravity_pane_hibernates_with_the_flags_it_was_started_with() {
     ));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn waking_answers_the_shells_update_question_before_typing() {
+    let note = r#"{"agent":"codex","argv":["codex","resume","abc-1"],"since_ms":5}"#;
+    let (mut store, mut core) = store();
+    let server = tokio::spawn(async move {
+        hello(
+            &mut core,
+            &[
+                "terminal.get",
+                "terminal.label",
+                "terminal.send",
+                "terminal.read",
+                "terminal.keys",
+            ],
+        )
+        .await;
+        let get = next(&mut core, "terminal.get").await;
+        core.reply(&get["id"], shell_pane(Some(note))).await;
+        let asking = "[oh-my-zsh] Would you like to update? [Y/n] ";
+        let read = next(&mut core, "terminal.read").await;
+        assert_eq!(read["params"]["terminal"], "t7");
+        core.reply(
+            &read["id"],
+            json!({"text": asking, "complete": true, "how": "screen"}),
+        )
+        .await;
+        // One key, no Enter: the question takes a single character.
+        let keys = next(&mut core, "terminal.keys").await;
+        assert_eq!(keys["params"]["keys"], json!(["n"]));
+        core.reply(&keys["id"], json!({})).await;
+        // Still on screen at the first look, gone at the second.
+        let read = next(&mut core, "terminal.read").await;
+        core.reply(
+            &read["id"],
+            json!({"text": asking, "complete": true, "how": "screen"}),
+        )
+        .await;
+        let read = next(&mut core, "terminal.read").await;
+        let answered =
+            format!("{asking}n\n[oh-my-zsh] You can update manually by running `omz update`\n~ > ");
+        core.reply(
+            &read["id"],
+            json!({"text": answered, "complete": true, "how": "screen"}),
+        )
+        .await;
+        let send = next(&mut core, "terminal.send").await;
+        assert_eq!(
+            send["params"]["text"], "codex resume abc-1",
+            "the whole line, typed at the prompt"
+        );
+        core.reply(&send["id"], json!({})).await;
+        let label = next(&mut core, "terminal.label").await;
+        core.reply(&label["id"], json!({})).await;
+    });
+    store
+        .submit(request(Action::Wake {
+            terminal: "t7".into(),
+            created_ms: 1700000000000,
+        }))
+        .unwrap();
+    assert!(matches!(
+        store.results.recv().await.unwrap(),
+        Ok(Outcome::Done)
+    ));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shell_at_its_prompt_is_typed_into_at_once() {
+    let note = r#"{"agent":"codex","argv":["codex","resume","abc-1"],"since_ms":5}"#;
+    let (mut store, mut core) = store();
+    let server = tokio::spawn(async move {
+        hello(
+            &mut core,
+            &[
+                "terminal.get",
+                "terminal.label",
+                "terminal.send",
+                "terminal.read",
+                "terminal.keys",
+            ],
+        )
+        .await;
+        let get = next(&mut core, "terminal.get").await;
+        core.reply(&get["id"], shell_pane(Some(note))).await;
+        let read = next(&mut core, "terminal.read").await;
+        core.reply(
+            &read["id"],
+            json!({"text": "~ > \n", "complete": true, "how": "screen"}),
+        )
+        .await;
+        let send = next(&mut core, "terminal.send").await;
+        assert_eq!(send["params"]["text"], "codex resume abc-1");
+        core.reply(&send["id"], json!({})).await;
+        let label = next(&mut core, "terminal.label").await;
+        core.reply(&label["id"], json!({})).await;
+    });
+    store
+        .submit(request(Action::Wake {
+            terminal: "t7".into(),
+            created_ms: 1700000000000,
+        }))
+        .unwrap();
+    assert!(matches!(
+        store.results.recv().await.unwrap(),
+        Ok(Outcome::Done)
+    ));
+    server.await.unwrap();
+}
