@@ -1,5 +1,6 @@
 //! The loop's arm order is a contract: queued UI events always outrank
-//! host replies and pane DATA, and the startup host-reply storm folds
+//! host replies and pane DATA (yet never starve the pane's writer), and
+//! the startup host-reply storm folds
 //! into one facts application. Same parked, injected transports as
 //! `app_loop.rs` — no sockets or sessions.
 
@@ -40,6 +41,66 @@ fn app() -> (App, Arc<Probe>) {
         probe.clone(),
     );
     (app, probe)
+}
+
+type Wires = (
+    mpsc::Receiver<loopcore::fakecore::DuplexCore>,
+    mpsc::Receiver<(
+        loopcore::fakecore::DuplexCore,
+        hc_proto::terminal::AttachParams,
+    )>,
+);
+
+/// An app whose subscription and attaches run over fake-core wires.
+fn wired_app() -> (App, Wires) {
+    let (sub_tx, subs) = mpsc::channel(4);
+    let (attach_tx, attaches) = mpsc::channel(8);
+    let rpc: OpenRpc = Arc::new(|| Box::pin(std::future::pending()));
+    let watcher = Watcher::with_openers(rpc, loopcore::sub_opens(sub_tx), WatchParams::default());
+    let config = hc_tui::config::Config::default();
+    let shell = hc_tui::chrome::ClientShellConfig::from_config(
+        &config,
+        None,
+        None,
+        std::path::PathBuf::new(),
+    );
+    let app = App::new(
+        watcher,
+        loopcore::attach_opens(attach_tx),
+        config.live_keybinds(),
+        shell,
+        Arc::new(Probe::default()),
+    );
+    (app, (subs, attaches))
+}
+
+/// t1 and t2 on tab "one", t1 focused — the snapshot publishes both, the
+/// active pane plus observers and size leases attach: four conns, like
+/// the app_loop off-tab test.
+async fn connect<F: Future>(wires: Wires, run_fut: &mut Pin<Box<F>>) -> loopcore::Session {
+    let session_task = tokio::spawn(async move {
+        let (mut subs, mut attaches) = wires;
+        loopcore::Session::connect(
+            &mut subs,
+            &mut attaches,
+            4,
+            serde_json::json!({
+                "seq": 1,
+                "terminals": [
+                    loopcore::terminal_json("t1", "one", 1),
+                    loopcore::terminal_json("t2", "one", 2),
+                ],
+            }),
+        )
+        .await
+    });
+    for _ in 0..200 {
+        if session_task.is_finished() {
+            return session_task.await.unwrap();
+        }
+        settle(run_fut, 1).await;
+    }
+    panic!("the session never connected")
 }
 
 /// Poll the run loop once: a single poll drains every armed source and
@@ -112,25 +173,7 @@ async fn startup_host_reply_storm_batches_into_at_most_two_fact_updates() {
 /// behind a DATA burst must reach the active wire without starving.
 #[tokio::test]
 async fn key_and_ui_events_precede_queued_host_replies_and_data_bursts() {
-    let (sub_tx, subs) = mpsc::channel(4);
-    let (attach_tx, attaches) = mpsc::channel(8);
-    let rpc: OpenRpc = Arc::new(|| Box::pin(std::future::pending()));
-    let watcher = Watcher::with_openers(rpc, loopcore::sub_opens(sub_tx), WatchParams::default());
-    let config = hc_tui::config::Config::default();
-    let shell = hc_tui::chrome::ClientShellConfig::from_config(
-        &config,
-        None,
-        None,
-        std::path::PathBuf::new(),
-    );
-    let probe = Arc::new(Probe::default());
-    let mut app = App::new(
-        watcher,
-        loopcore::attach_opens(attach_tx),
-        config.live_keybinds(),
-        shell,
-        probe.clone(),
-    );
+    let (mut app, wires) = wired_app();
     // The host-control tap: a gained focus re-queries the color scheme
     // ("focus"), a Dark/Light report re-queries colors ("theme"), and
     // forwarded pane BELs write raw bell bytes ("bell").
@@ -155,37 +198,7 @@ async fn key_and_ui_events_precede_queued_host_replies_and_data_bursts() {
     let (ui_tx, mut ui) = mpsc::channel(8);
     let (reply_tx, mut replies) = mpsc::channel(8);
     let mut run_fut = Box::pin(app.run(&mut terminal, &mut ui, &mut replies));
-    // t1 focused on tab "one", t2 moved to tab "two" — the snapshot
-    // publishes both, the active pane plus observers and size leases
-    // attach: four conns, like the app_loop off-tab test.
-    let session_task = tokio::spawn(async move {
-        let mut subs = subs;
-        let mut attaches = attaches;
-        loopcore::Session::connect(
-            &mut subs,
-            &mut attaches,
-            4,
-            serde_json::json!({
-                "seq": 1,
-                "terminals": [
-                    loopcore::terminal_json("t1", "one", 1),
-                    loopcore::terminal_json("t2", "one", 2),
-                ],
-            }),
-        )
-        .await
-    });
-    let mut session = {
-        let mut connected = None;
-        for _ in 0..200 {
-            if session_task.is_finished() {
-                connected = Some(session_task.await.unwrap());
-                break;
-            }
-            settle(&mut run_fut, 1).await;
-        }
-        connected.expect("the session never connected")
-    };
+    let mut session = connect(wires, &mut run_fut).await;
     session.move_to_tab("t2", "two", 2).await;
     // The `?9001` marker on t1's active wire releases its paint gate —
     // queued human input stays parked until it lands.
@@ -232,6 +245,54 @@ async fn key_and_ui_events_precede_queued_host_replies_and_data_bursts() {
     drop(ui_tx);
     // EOF the fake-core wires so shutdown detaches resolve without
     // waiting out the close deadline.
+    drop(session);
+    tokio::time::timeout(Duration::from_secs(30), &mut run_fut)
+        .await
+        .expect("closing the input source must end the run")
+        .expect("run must exit cleanly");
+}
+
+/// A paste the host sent unbracketed (code-server after a reconnect)
+/// arrives as one key per character, faster than the loop handles it.
+/// Input outranks the pane's reports but must starve neither them nor
+/// the writer task: the writer reports each send on the pane channel and
+/// stops draining while those reports wait, and on the single-threaded
+/// runtime it only runs when the loop lets it. Either way pending input
+/// overflowed its bound ("Pending terminal input exceeded the bounded
+/// queue") a few hundred keys in.
+#[tokio::test]
+async fn a_key_flood_does_not_starve_the_input_writer() {
+    let (mut app, wires) = wired_app();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    // The real reader's capacity.
+    let (ui_tx, mut ui) = mpsc::channel(256);
+    let (_reply_tx, mut replies) = mpsc::channel(8);
+    let mut run_fut = Box::pin(app.run(&mut terminal, &mut ui, &mut replies));
+    let mut session = connect(wires, &mut run_fut).await;
+    let t1 = session.active_wire("t1");
+    session.send_data(t1, b"\x1b[?9001lt1 ready\r\n").await;
+    settle(&mut run_fut, 4).await;
+    const KEYS: usize = 1500;
+    let feeder = tokio::spawn(async move {
+        for _ in 0..KEYS {
+            ui_tx.send(UiEvent::Text("x".into())).await.ok()?;
+        }
+        Some(ui_tx)
+    });
+    while !feeder.is_finished() {
+        settle(&mut run_fut, 1).await;
+    }
+    let ui_tx = feeder.await.unwrap().expect("the run stopped taking input");
+    settle(&mut run_fut, 8).await;
+    let mut typed = 0;
+    while typed < KEYS {
+        let payload = tokio::time::timeout(Duration::from_secs(5), session.next_input(t1))
+            .await
+            .unwrap_or_else(|_| panic!("only {typed} of {KEYS} keys reached the program"));
+        typed += payload.iter().filter(|b| **b == b'x').count();
+    }
+    assert_eq!(typed, KEYS);
+    drop(ui_tx);
     drop(session);
     tokio::time::timeout(Duration::from_secs(30), &mut run_fut)
         .await

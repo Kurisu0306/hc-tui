@@ -22,7 +22,7 @@ Two things changed when hc-tui moved in:
 - The three crates keep hc-tui's formatting (`rustfmt.toml` in each crate).
 
 `hc-tui --version` prints the hc-tui version this tree is based on and the fork release, as in
-`hc-tui 0.1.27 (fork-0.1.27-5)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
+`hc-tui 0.1.27 (fork-0.1.27-6)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
 
 ## What this fork adds to hc-tui
 
@@ -112,6 +112,13 @@ reports once, at startup. A host that rebuilds its terminal — code-server afte
 or a reconnect — forgets them: a paste then arrives as one key per character and `Shift+Enter`
 as `Enter`. hc-tui now asks again whenever the host reports a resize or that it gained focus, as
 Herdr v1 did.
+
+Such a paste also showed `Pending terminal input exceeded the bounded queue` a few hundred
+characters in and lost the rest. Keys outrank everything else in the loop, and while more were
+waiting the loop never stopped for the task that writes them to the terminal, nor read its
+reports; the queue behind that task filled up. A key now gives way to one round of those
+reports, and the loop lets the writer run once its queue is full, so a paste typed as keys
+arrives whole.
 
 ### Moving over from Herdr v1
 

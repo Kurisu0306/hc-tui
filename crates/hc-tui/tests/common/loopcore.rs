@@ -182,6 +182,17 @@ impl Session {
         }
     }
 
+    /// The next stream DATA payload `wire` carries toward the program.
+    pub async fn next_input(&mut self, wire: usize) -> Vec<u8> {
+        let served = &mut self.wires[wire];
+        loop {
+            let frame = served.core.read_frame().await;
+            if frame.channel == served.channel && frame.kind == hc_proto::frame::Kind::Data {
+                return frame.payload;
+            }
+        }
+    }
+
     /// One DATA chunk on a served conn.
     pub async fn send_data(&mut self, wire: usize, bytes: &[u8]) {
         let wire = &mut self.wires[wire];

@@ -320,6 +320,12 @@ impl Pane {
         self.allocated
     }
 
+    /// The live writer's queue has no room: nothing more reaches the
+    /// wire until the writer task has run.
+    pub(crate) fn writer_full(&self) -> bool {
+        matches!(&self.state, State::Live(live) if live.out.capacity() == 0)
+    }
+
     /// Test-only: a semantic paste is queued for the wire — controls
     /// may sit ahead of it, so the whole queue is scanned.
     #[cfg(test)]

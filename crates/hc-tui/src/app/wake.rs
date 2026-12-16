@@ -121,19 +121,23 @@ impl App {
     }
 
     /// `first` plus a shallow drain of queued attach reports: a DATA
-    /// flood stops early for a queued UI event or a passed deadline
-    /// and re-races the arms next turn.
+    /// flood stops early for a queued UI event (unless input is the one
+    /// yielding this turn) or a passed deadline and re-races the arms
+    /// next turn.
     pub(super) fn drain_pane_events(
         &mut self,
         first: PaneEv,
         wake: Option<Instant>,
         events: &mpsc::Receiver<UiEvent>,
+        yield_to_input: bool,
         open: &mut bool,
     ) -> bool {
         const LIMIT: usize = 16;
         let mut dirty = self.pane_event(first, Instant::now());
         for _ in 1..LIMIT {
-            if !events.is_empty() || wake.is_some_and(|due| Instant::now() >= due) {
+            if (yield_to_input && !events.is_empty())
+                || wake.is_some_and(|due| Instant::now() >= due)
+            {
                 break;
             }
             match self.pane_rx.try_recv() {
