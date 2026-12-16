@@ -32,11 +32,13 @@ impl App {
                         });
                     }
                 }
+                self.refresh_host_input_modes(true);
             }
             UiEvent::Focus(focused) => {
                 self.outer_focused = Some(focused);
                 if focused {
                     let _ = (self.host_control)(crate::host::SCHEME_QUERY.as_bytes());
+                    self.refresh_host_input_modes(false);
                     self.mark_active_seen();
                 } else {
                     self.release_pane_leases();
@@ -157,18 +159,36 @@ impl App {
         if desired == self.host_reports_all_keys {
             return;
         }
-        let mut sequence = b"\x1b[<u".to_vec(); // pop
-        sequence.extend_from_slice(if desired {
-            // base 1|2|4 + REPORT_ALL_KEYS (8) + ASSOCIATED_TEXT
-            // (16) = 31: `terminal_modes.rs`.
-            b"\x1b[>31u".as_slice()
-        } else {
-            // `ime_compatible_keyboard_enhancement_flags` = 7.
-            b"\x1b[>7u".as_slice()
-        });
-        if (self.host_control)(&sequence).is_ok() {
+        if (self.host_control)(&keyboard_flags(desired)).is_ok() {
             self.host_reports_all_keys = desired;
         }
+    }
+
+    /// Re-sends the input modes `TermGuard` enabled, at their current
+    /// values. A host that rebuilt its terminal (code-server after a
+    /// browser reload or reconnect) forgets them: a paste then arrives
+    /// as bare keys and Shift+Enter as Enter. Resize and focus-in are
+    /// the events such a host still delivers. Focus reporting is
+    /// re-enabled on resize only: a focus-in proves it is still on, and
+    /// a host that answers the enable with a focus report would loop.
+    pub(super) fn refresh_host_input_modes(&mut self, focus_reporting: bool) {
+        let mut sequence = b"\x1b[?2004h".to_vec();
+        if focus_reporting {
+            sequence.extend_from_slice(b"\x1b[?1004h");
+        }
+        // Pop + push replaces our keyboard entry; a host that reset its
+        // stack ignores the pop, so repeats never grow it.
+        sequence.extend(keyboard_flags(self.host_reports_all_keys));
+        if let Some(mode) = crate::term::host_modify_other_keys_mode() {
+            sequence.extend_from_slice(mode.as_bytes());
+        }
+        if let Ok(mouse) = crate::terminal_modes::mouse_capture_sequence(
+            self.host_mouse_capture_active,
+            self.host_pixel_mouse_active,
+        ) {
+            sequence.extend(mouse);
+        }
+        let _ = (self.host_control)(&sequence);
     }
 
     /// Injects the host-mode control sink (keyboard pop/push bytes).
@@ -203,4 +223,18 @@ impl App {
         })
         .with_vt_bytes(key.vt_bytes)
     }
+}
+
+/// Pops hc-tui's host keyboard entry and pushes its flags again: base
+/// 1|2|4 = 7 (`ime_compatible_keyboard_enhancement_flags`), plus
+/// REPORT_ALL_KEYS (8) and ASSOCIATED_TEXT (16) = 31 when report-all is
+/// on (`terminal_modes.rs`).
+fn keyboard_flags(report_all: bool) -> Vec<u8> {
+    let mut sequence = b"\x1b[<u".to_vec();
+    sequence.extend_from_slice(if report_all {
+        b"\x1b[>31u".as_slice()
+    } else {
+        b"\x1b[>7u".as_slice()
+    });
+    sequence
 }

@@ -145,7 +145,7 @@ fn host_erase_byte() -> Option<u8> {
 /// mode 2 (`>4;2m`), WezTerm/Alacritty take mode 1, anything else gets
 /// no modifyOtherKeys — it would double-encode keys kitty already
 /// reports.
-fn host_modify_other_keys_mode() -> Option<&'static str> {
+pub(crate) fn host_modify_other_keys_mode() -> Option<&'static str> {
     if std::env::var_os("TMUX").is_some() {
         return Some("\x1b[>4;2m");
     }

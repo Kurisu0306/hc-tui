@@ -105,6 +105,14 @@ frames and draws the latest state once the queue drains; a failed write forces a
 and on exit a host that is still not reading is given two seconds before raw mode is left
 without the restore sequences.
 
+### A host that forgets its input modes
+
+hc-tui asked the host for bracketed paste, focus reports, the keyboard protocol and mouse
+reports once, at startup. A host that rebuilds its terminal — code-server after a browser reload
+or a reconnect — forgets them: a paste then arrives as one key per character and `Shift+Enter`
+as `Enter`. hc-tui now asks again whenever the host reports a resize or that it gained focus, as
+Herdr v1 did.
+
 ### Moving over from Herdr v1
 
 `hc-tui import-herdr` reads Herdr v1's `session.json` and creates the same session on this core:

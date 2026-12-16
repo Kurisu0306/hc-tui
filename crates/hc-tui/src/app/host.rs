@@ -229,10 +229,49 @@ mod tests {
         app.on_input(crate::app::UiEvent::Focus(true), 80);
         app.on_input(crate::app::UiEvent::Focus(false), 80);
         let writes = writes.lock().unwrap();
-        assert_eq!(writes.len(), 2);
+        // The focus-in also re-asserts input modes, a write of its own.
+        assert_eq!(writes.len(), 3);
         assert!(writes[0].starts_with(b"\x1b]10;?"));
         assert!(!writes[0].windows(7).any(|w| w == b"\x1b[?996n"));
         assert_eq!(writes[1], b"\x1b[?996n");
+        assert!(writes[2].starts_with(b"\x1b[?2004h"));
+    }
+
+    /// A host that rebuilt its terminal (code-server after a reconnect)
+    /// forgot bracketed paste: a resize or focus-in sends the input modes
+    /// again at their current values, without growing the keyboard stack.
+    /// Focus reporting comes back on resize only, so a focus-in can't loop.
+    #[tokio::test]
+    async fn resize_and_focus_in_reassert_host_input_modes() {
+        let mut app = app(&crate::config::Config::default());
+        let writes = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+        let sink = writes.clone();
+        app.set_host_control(Box::new(move |bytes| {
+            sink.lock().unwrap().push(bytes.to_vec());
+            Ok(())
+        }));
+        let has = |bytes: &[u8], needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+        app.on_input(crate::app::UiEvent::Resize { cols: 90, rows: 30 }, 90);
+        let resize = writes.lock().unwrap().concat();
+        assert!(has(&resize, b"\x1b[?2004h"), "bracketed paste");
+        assert!(has(&resize, b"\x1b[?1004h"), "focus reporting");
+        assert!(
+            has(&resize, b"\x1b[<u\x1b[>7u"),
+            "keyboard flags replace our entry"
+        );
+        assert_eq!(
+            has(&resize, b"\x1b[?1003h"),
+            app.host_mouse_capture_active,
+            "mouse capture as it is"
+        );
+        writes.lock().unwrap().clear();
+        app.on_input(crate::app::UiEvent::Focus(true), 90);
+        let focus = writes.lock().unwrap().concat();
+        assert!(has(&focus, b"\x1b[?2004h"), "bracketed paste");
+        assert!(
+            !has(&focus, b"\x1b[?1004h"),
+            "a focus-in never re-enables focus reports"
+        );
     }
 
     #[test]
