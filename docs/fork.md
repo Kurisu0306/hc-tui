@@ -108,17 +108,22 @@ without the restore sequences.
 ### A host that forgets its input modes
 
 hc-tui asked the host for bracketed paste, focus reports, the keyboard protocol and mouse
-reports once, at startup. A host that rebuilds its terminal — code-server after a browser reload
-or a reconnect — forgets them: a paste then arrives as one key per character and `Shift+Enter`
-as `Enter`. hc-tui now asks again whenever the host reports a resize or that it gained focus, as
-Herdr v1 did.
+reports once, at startup. A host that rebuilds its terminal can come back without them. hc-tui
+now asks again whenever the host reports a resize or that it gained focus, as Herdr v1 did.
 
-Such a paste also showed `Pending terminal input exceeded the bounded queue` a few hundred
-characters in and lost the rest. Keys outrank everything else in the loop, and while more were
-waiting the loop never stopped for the task that writes them to the terminal, nor read its
-reports; the queue behind that task filled up. A key now gives way to one round of those
-reports, and the loop lets the writer run once its queue is full, so a paste typed as keys
-arrives whole.
+### A paste typed as keys
+
+Some hosts type a paste instead of bracketing it: one key per character, each newline an
+`Enter`. A code-server extension that sends the clipboard with `sendText` does. Such a paste
+showed `Pending terminal input exceeded the bounded queue` a few hundred characters in and lost
+the rest. Keys outrank everything else in the loop, and while more were waiting the loop never
+stopped for the task that writes them to the terminal, nor read its reports; the queue behind
+that task filled up. A key now gives way to one round of those reports, and the loop lets the
+writer run once its queue is full, so every character arrives.
+
+It still arrives as keys. The program in the pane cannot tell it from typing and may take an
+`Enter` in it as the end of a message, so the fix for a split paste is in the host: make it
+paste with the terminal's own paste command.
 
 ### Moving over from Herdr v1
 
