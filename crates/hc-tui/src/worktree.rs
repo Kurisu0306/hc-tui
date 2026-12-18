@@ -155,10 +155,11 @@ pub struct RepoFacts {
     pub linked: bool,
 }
 
-/// Derives the facts from `rev-parse --show-toplevel` and
-/// `--path-format=absolute --git-common-dir` stdout. A bare repo hidden
-/// beside its worktrees (`<project>/.bare`) is named after its project.
-pub fn repo_facts(top: &str, common: &str) -> RepoFacts {
+/// Derives the facts from `rev-parse --show-toplevel`,
+/// `--path-format=absolute --git-dir` and `--git-common-dir` stdout. A bare
+/// repo hidden beside its worktrees (`<project>/.bare`) is named after its
+/// project.
+pub fn repo_facts(top: &str, git_dir: &str, common: &str) -> RepoFacts {
     // Only git's line ending goes: a trailing space is part of a folder
     // name, and `feat ` must not collide with `feat`.
     let strip = |path: &str| {
@@ -166,8 +167,17 @@ pub fn repo_facts(top: &str, common: &str) -> RepoFacts {
             .trim_end_matches('/')
             .to_owned()
     };
-    let (top, common) = (strip(top), strip(common));
-    let main = common.strip_suffix("/.git").unwrap_or(&common).to_owned();
+    let (top, git_dir, common) = (strip(top), strip(git_dir), strip(common));
+    // A main checkout's git dir is the common dir; a linked worktree's is
+    // `<common>/worktrees/<name>`. Comparing the top folder against
+    // `<common>/.git` reads submodule and `--separate-git-dir` checkouts as
+    // linked.
+    let linked = git_dir != common;
+    let main = if linked {
+        common.strip_suffix("/.git").unwrap_or(&common).to_owned()
+    } else {
+        top.clone()
+    };
     let base = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
     let name = if base(&main) == ".bare" {
         main.strip_suffix("/.bare")
@@ -177,7 +187,7 @@ pub fn repo_facts(top: &str, common: &str) -> RepoFacts {
         base(&main)
     };
     RepoFacts {
-        linked: main != top,
+        linked,
         top,
         main,
         name,
@@ -197,6 +207,7 @@ pub fn rev_parse_argv(cwd: &str) -> Vec<String> {
             "rev-parse",
             "--path-format=absolute",
             "--show-toplevel",
+            "--git-dir",
             "--git-common-dir",
         ]
         .map(str::to_owned),

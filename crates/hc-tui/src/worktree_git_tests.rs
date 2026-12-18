@@ -140,7 +140,11 @@ fn rev_parse_argv_feeds_repo_facts_on_a_real_linked_worktree() {
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
     let mut lines = text.lines();
-    let facts = repo_facts(lines.next().unwrap(), lines.next().unwrap());
+    let facts = repo_facts(
+        lines.next().unwrap(),
+        lines.next().unwrap(),
+        lines.next().unwrap(),
+    );
     assert!(facts.linked);
     assert_eq!(facts.top, checkout.to_str().unwrap());
     assert_eq!(facts.main, repo.to_str().unwrap());

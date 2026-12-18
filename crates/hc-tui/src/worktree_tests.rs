@@ -93,19 +93,51 @@ locked
 
 #[test]
 fn repo_facts_name_main_and_linked_checkouts() {
-    let main = repo_facts("/home/user/acme-shop", "/home/user/acme-shop/.git");
+    let main = repo_facts(
+        "/home/user/acme-shop",
+        "/home/user/acme-shop/.git",
+        "/home/user/acme-shop/.git",
+    );
     assert_eq!(main.name, "acme-shop");
     assert_eq!(main.main, "/home/user/acme-shop");
     assert!(!main.linked);
     let linked = repo_facts(
         "/home/user/.herdr/worktrees/acme-shop/feat-x",
+        "/home/user/acme-shop/.git/worktrees/feat-x",
         "/home/user/acme-shop/.git",
     );
     assert!(linked.linked);
     assert_eq!(linked.name, "acme-shop");
     assert_eq!(linked.main, "/home/user/acme-shop");
-    let bare = repo_facts("/home/user/acme-shop/.bare", "/home/user/acme-shop/.bare");
+    let bare = repo_facts(
+        "/home/user/acme-shop/.bare",
+        "/home/user/acme-shop/.bare",
+        "/home/user/acme-shop/.bare",
+    );
     assert_eq!(bare.name, "acme-shop");
+}
+
+#[test]
+fn repo_facts_keep_a_submodule_and_separate_git_dir_checkout_as_main() {
+    let submodule = repo_facts(
+        "/home/user/parent/backend/ultron-statistics",
+        "/home/user/parent/.git/modules/backend/modules/ultron-statistics",
+        "/home/user/parent/.git/modules/backend/modules/ultron-statistics",
+    );
+    assert!(!submodule.linked);
+    assert_eq!(
+        submodule.main,
+        "/home/user/parent/backend/ultron-statistics"
+    );
+    assert_eq!(submodule.name, "ultron-statistics");
+    let separate = repo_facts(
+        "/home/user/repo",
+        "/home/user/sep-git",
+        "/home/user/sep-git",
+    );
+    assert!(!separate.linked);
+    assert_eq!(separate.main, "/home/user/repo");
+    assert_eq!(separate.name, "repo");
 }
 
 #[test]
@@ -235,8 +267,16 @@ fn registered_checkout_needs_an_exact_tracked_match() {
 
 #[test]
 fn repo_facts_keeps_a_trailing_space_in_a_checkout_name() {
-    let spaced = repo_facts("/w/repo/feat \n", "/repo/.git\n");
-    let plain = repo_facts("/w/repo/feat\n", "/repo/.git\n");
+    let spaced = repo_facts(
+        "/w/repo/feat \n",
+        "/repo/.git/worktrees/feat\n",
+        "/repo/.git\n",
+    );
+    let plain = repo_facts(
+        "/w/repo/feat\n",
+        "/repo/.git/worktrees/feat\n",
+        "/repo/.git\n",
+    );
     assert_eq!(spaced.top, "/w/repo/feat ");
     assert_ne!(spaced.top, plain.top, "two checkouts stay two checkouts");
     assert_eq!(spaced.main, "/repo");

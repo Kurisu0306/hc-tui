@@ -20,9 +20,10 @@ use std::time::{Duration, Instant};
 pub(crate) const FALLBACK: Duration = Duration::from_secs(60);
 
 /// The probe's first command (the second is [`ahead_behind_argv`]):
-/// read-only, nothing written to the checkout. It prints the checkout's top folder, common git directory,
-/// and the branch (`HEAD` when detached), matching the Herdr app's
-/// `git rev-parse` worktree check.
+/// read-only, nothing written to the checkout. It prints the checkout's top folder, git directory, common git
+/// directory, and the branch (`HEAD` when detached), matching the Herdr app's
+/// `git rev-parse` worktree check. `--git-dir` tells a main checkout from a
+/// linked worktree: their common dir alone does not.
 pub(crate) fn argv(cwd: &str) -> Vec<String> {
     [
         "git",
@@ -31,6 +32,7 @@ pub(crate) fn argv(cwd: &str) -> Vec<String> {
         "rev-parse",
         "--path-format=absolute",
         "--show-toplevel",
+        "--git-dir",
         "--git-common-dir",
         "--abbrev-ref",
         "HEAD",
@@ -121,7 +123,8 @@ pub(crate) fn busy(term: &Terminal) -> bool {
     }
 }
 
-/// Worktree identity derived from `--show-toplevel` and `--git-common-dir`.
+/// Worktree identity derived from `--show-toplevel`, `--git-dir` and
+/// `--git-common-dir`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WorktreeInfo {
     pub common_dir: String,
@@ -196,15 +199,20 @@ pub(crate) fn parse(code: i64, timed_out: bool, stdout: &str, stderr: &str) -> A
         };
     }
     let lines: Vec<&str> = stdout.lines().collect();
-    let [top, common, head] = lines.as_slice() else {
+    let [top, git_dir, common, head] = lines.as_slice() else {
         return Answer::UNKNOWN;
     };
     let head = head.trim();
-    let top_trimmed = top.trim_end_matches('/');
-    let worktree = (!common.is_empty() && !top.is_empty()).then(|| WorktreeInfo {
-        is_linked_worktree: *common != format!("{top_trimmed}/.git"),
-        repo_name: crate::sidebar::clean(&repo_name_from_common_dir(common)),
-        common_dir: (*common).to_owned(),
+    let worktree = (!common.is_empty() && !top.is_empty() && !git_dir.is_empty()).then(|| {
+        WorktreeInfo {
+            // A main checkout's git dir is the common dir. A linked
+            // worktree's is `<common>/worktrees/<name>`. The folder's
+            // `.git` suffix alone reads submodule and
+            // `--separate-git-dir` checkouts as linked.
+            is_linked_worktree: *git_dir != *common,
+            repo_name: crate::sidebar::clean(&repo_name_from_common_dir(common)),
+            common_dir: (*common).to_owned(),
+        }
     });
     Answer {
         branch: (head != "HEAD" && !head.is_empty()).then(|| head.to_owned()),

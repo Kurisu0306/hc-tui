@@ -89,9 +89,19 @@ fn git_answers(
         // `git -C`): a worktrees-root folder is a linked checkout.
         let cwd = argv.get(2).cloned().unwrap_or_default();
         if cwd.starts_with(WORKTREES) {
-            return ran(0, false, &format!("{cwd}\n{REPO}/.git\nfeat-x\n"), "");
+            return ran(
+                0,
+                false,
+                &format!("{cwd}\n{REPO}/.git/worktrees/feat-x\n{REPO}/.git\nfeat-x\n"),
+                "",
+            );
         }
-        ran(0, false, &format!("{REPO}\n{REPO}/.git\nmain\n"), "")
+        ran(
+            0,
+            false,
+            &format!("{REPO}\n{REPO}/.git\n{REPO}/.git\nmain\n"),
+            "",
+        )
     })
 }
 

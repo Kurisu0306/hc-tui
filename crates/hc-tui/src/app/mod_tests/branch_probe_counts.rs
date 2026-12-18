@@ -19,7 +19,7 @@ fn counts_answers(counts: Result<Value, Value>) -> Answers {
         ran(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nfeature-a\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nfeature-a\n",
             "",
         )
     })
@@ -93,7 +93,7 @@ async fn a_detached_head_asks_for_no_counts() {
         ran(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nHEAD\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nHEAD\n",
             "",
         )
     });

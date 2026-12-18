@@ -217,11 +217,12 @@ pub(super) async fn prepare(
     }
     let mut lines = rev.stdout.lines();
     let top = lines.next().unwrap_or_default();
+    let git_dir = lines.next().unwrap_or_default();
     let common = lines.next().unwrap_or_default();
-    if top.is_empty() || common.is_empty() {
+    if top.is_empty() || git_dir.is_empty() || common.is_empty() {
         return Err("git rev-parse failed".into());
     }
-    let facts = worktree::repo_facts(top, common);
+    let facts = worktree::repo_facts(top, git_dir, common);
     // The UI gates remove on the workspace's probed checkout, which can
     // be another pane than the folder resolved here: re-check against the
     // checkout this call actually found, so the main checkout is never

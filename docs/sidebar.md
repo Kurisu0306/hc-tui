@@ -217,7 +217,7 @@ core that does not (official `hc`), hc-tui asks Git itself, the way the Herdr
 app does, so the same session shows the same branch on every client:
 
 - **The folder:** the terminal's `foreground.cwd`, else its `cwd`.
-- **The command:** `git -C <folder> rev-parse --path-format=absolute --show-toplevel --git-common-dir --abbrev-ref HEAD`,
+- **The command:** `git -C <folder> rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir --abbrev-ref HEAD`,
   read-only. For a branch (not a detached HEAD) a second read-only command follows,
   `git -C <folder> rev-list --left-right --count HEAD...@{upstream}`: the probe sends no other command. Both run through the core's `machine.exec`; the
   `on` field routes it to the terminal's machine (unset for the connected
@@ -225,12 +225,15 @@ app does, so the same session shows the same branch on every client:
   client). One probe (the two execs) per machine and folder covers every terminal there.
   `--path-format=absolute` requires Git 2.31+; older hosts fail with an
   unknown-option error and leave both branch and worktree grouping blank.
-- **The branch and worktree identity:** the third line is the branch (`HEAD`
-  when detached, leaving the branch blank), and the first two lines (`top` and
-  `common_dir`) derive whether the checkout is a linked worktree
-  (`common_dir != <top>/.git`) and group linked worktrees under their main
-  checkout in the spaces sidebar (matching the Herdr app's `[machine, common_dir]`
-  rule). A folder that is not a repo, a repo without commits, a timeout, a
+- **The branch and worktree identity:** the fourth line is the branch (`HEAD`
+  when detached, leaving the branch blank), and the three lines before it
+  (`top`, `git_dir`, `common_dir`) derive whether the checkout is a linked
+  worktree (`git_dir != common_dir`) and group linked worktrees under their
+  main checkout in the spaces sidebar (matching the Herdr app's
+  `[machine, common_dir]` rule). A main checkout's git dir is the common dir.
+  Its folder's `.git` alone does not decide: a submodule and a
+  `--separate-git-dir` checkout keep their git dir outside the folder and
+  stay main checkouts. A folder that is not a repo, a repo without commits, a timeout, a
   dropped connection, a machine that is unknown, down or needs an update, Git
   that fails to start, and an exec that is denied or not offered all leave
   both blank, exactly like an absent fact. There is no notice, no visible

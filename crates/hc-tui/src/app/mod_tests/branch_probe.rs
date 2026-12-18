@@ -47,7 +47,7 @@ async fn a_local_repo_shows_its_branch_without_repository_facts() {
         ran(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nfeature-a\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nfeature-a\n",
             "",
         )
     });
@@ -64,7 +64,7 @@ async fn a_local_repo_shows_its_branch_without_repository_facts() {
         vec![json!({
             "argv": ["git", "-C", "/home/user/proj", "rev-parse",
                      "--path-format=absolute", "--show-toplevel",
-                     "--git-common-dir", "--abbrev-ref", "HEAD"],
+                     "--git-dir", "--git-common-dir", "--abbrev-ref", "HEAD"],
             "on": null,
             "timeout": 5.0,
         })]
@@ -77,11 +77,16 @@ async fn detached_head_non_repos_and_failures_stay_blank() {
     let detached = ran(
         0,
         false,
-        "/home/user/proj\n/home/user/proj/.git\nHEAD\n",
+        "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nHEAD\n",
         "",
     );
     let not_repo = ran(128, false, "", "fatal: not a git repository\n");
-    let timed_out = ran(0, true, "/home/user/proj\n/home/user/proj/.git\nmain\n", "");
+    let timed_out = ran(
+        0,
+        true,
+        "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nmain\n",
+        "",
+    );
     let unborn = ran(128, false, "/home/user/proj\nHEAD\n", "fatal: ambiguous\n");
     for (what, answer) in [
         ("detached", detached),
@@ -120,7 +125,7 @@ async fn repository_facts_keep_the_probe_off() {
         ran(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nprobed\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nprobed\n",
             "",
         )
     });
@@ -169,7 +174,7 @@ async fn refused_machine_is_not_asked_again(kind: &str, refusal: Result<Value, V
             ran(
                 0,
                 false,
-                "/home/user/proj\n/home/user/proj/.git\nmain\n",
+                "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nmain\n",
                 "",
             )
         }
@@ -213,7 +218,7 @@ async fn the_probe_reasks_on_a_turn_end_or_the_fallback_only() {
         ran(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nmain\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nmain\n",
             "",
         )
     });
@@ -249,7 +254,7 @@ async fn checkout_facts_offer_the_worktree_items_on_every_core() {
         ran(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nmain\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nmain\n",
             "",
         )
     });

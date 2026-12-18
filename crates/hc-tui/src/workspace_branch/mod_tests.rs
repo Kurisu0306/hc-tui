@@ -35,6 +35,7 @@ fn the_probe_runs_exactly_the_read_only_rev_parse() {
             "rev-parse",
             "--path-format=absolute",
             "--show-toplevel",
+            "--git-dir",
             "--git-common-dir",
             "--abbrev-ref",
             "HEAD"
@@ -136,7 +137,7 @@ fn the_answer_is_the_branch_and_detached_head_is_blank() {
         parse(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nfeature-a\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nfeature-a\n",
             ""
         ),
         Answer {
@@ -154,7 +155,7 @@ fn the_answer_is_the_branch_and_detached_head_is_blank() {
         parse(
             0,
             false,
-            "/home/user/proj\n/home/user/proj/.git\nHEAD\n",
+            "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nHEAD\n",
             ""
         ),
         Answer {
@@ -198,13 +199,30 @@ fn every_failure_is_blank_and_only_git_s_own_no_stops_the_fallback() {
             ahead_behind: None,
         }
     );
-    let timed_out = parse(0, true, "/home/user/proj\n/home/user/proj/.git\nmain\n", "");
+    let timed_out = parse(
+        0,
+        true,
+        "/home/user/proj\n/home/user/proj/.git\n/home/user/proj/.git\nmain\n",
+        "",
+    );
     assert_eq!(timed_out.branch, None);
     assert!(timed_out.repo);
     assert_eq!(timed_out.worktree, None);
     assert_eq!(parse(0, false, "one line\n", ""), Answer::UNKNOWN);
     assert_eq!(parse(0, false, "a\nb\n", ""), Answer::UNKNOWN);
-    assert_eq!(parse(0, false, "a\nb\nc\nd\n", ""), Answer::UNKNOWN);
+    assert_eq!(parse(0, false, "a\nb\nc\n", ""), Answer::UNKNOWN);
+    assert_eq!(parse(0, false, "a\nb\nc\nd\ne\n", ""), Answer::UNKNOWN);
+    // A blank git dir cannot say whether the checkout is linked.
+    assert_eq!(
+        parse(
+            0,
+            false,
+            "/home/user/proj\n\n/home/user/proj/.git\nmain\n",
+            ""
+        )
+        .worktree,
+        None
+    );
 }
 
 fn check(at: Instant, repo: bool) -> Check {
@@ -265,7 +283,7 @@ fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
     let main = parse(
         0,
         false,
-        "/home/user/acme-shop\n/home/user/acme-shop/.git\nmain\n",
+        "/home/user/acme-shop\n/home/user/acme-shop/.git\n/home/user/acme-shop/.git\nmain\n",
         "",
     );
     assert_eq!(
@@ -285,7 +303,7 @@ fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
     let linked = parse(
         0,
         false,
-        "/home/user/.herdr/worktrees/acme-shop/feat-x\n/home/user/acme-shop/.git\nfeat-x\n",
+        "/home/user/.herdr/worktrees/acme-shop/feat-x\n/home/user/acme-shop/.git/worktrees/feat-x\n/home/user/acme-shop/.git\nfeat-x\n",
         "",
     );
     assert_eq!(
@@ -305,7 +323,7 @@ fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
     let bare = parse(
         0,
         false,
-        "/home/user/acme-shop/feat-x\n/home/user/acme-shop/.bare\nHEAD\n",
+        "/home/user/acme-shop/feat-x\n/home/user/acme-shop/.bare/worktrees/feat-x\n/home/user/acme-shop/.bare\nHEAD\n",
         "",
     );
     assert_eq!(
@@ -325,7 +343,7 @@ fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
     let spaced = parse(
         0,
         false,
-        "/home/user/ acme-shop \n/home/user/ acme-shop /.git\nmain\n",
+        "/home/user/ acme-shop \n/home/user/ acme-shop /.git\n/home/user/ acme-shop /.git\nmain\n",
         "",
     );
     assert_eq!(
@@ -342,7 +360,7 @@ fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
         }
     );
 
-    let root = parse(0, false, "/\n/.git\nmain\n", "");
+    let root = parse(0, false, "/\n/.git\n/.git\nmain\n", "");
     assert_eq!(
         root,
         Answer {
@@ -355,5 +373,43 @@ fn worktree_probe_parses_main_linked_bare_and_detached_checkouts() {
             }),
             ahead_behind: None,
         }
+    );
+}
+
+#[test]
+fn a_submodule_or_separate_git_dir_main_checkout_is_not_linked() {
+    // A submodule's `.git` is a file pointing into the parent's git dir, so
+    // the common dir sits outside the checkout's top folder.
+    let submodule = parse(
+        0,
+        false,
+        "/home/user/parent/backend/ultron-statistics\n/home/user/parent/.git/modules/backend/modules/ultron-statistics\n/home/user/parent/.git/modules/backend/modules/ultron-statistics\nmaster\n",
+        "",
+    );
+    assert_eq!(
+        submodule.worktree,
+        Some(WorktreeInfo {
+            common_dir: "/home/user/parent/.git/modules/backend/modules/ultron-statistics".into(),
+            repo_name: "ultron-statistics".into(),
+            is_linked_worktree: false,
+        })
+    );
+    let separate = parse(
+        0,
+        false,
+        "/home/user/repo\n/home/user/sep-git\n/home/user/sep-git\nmain\n",
+        "",
+    );
+    assert_eq!(separate.worktree.map(|w| w.is_linked_worktree), Some(false));
+    // A linked worktree of that submodule stays linked.
+    let submodule_linked = parse(
+        0,
+        false,
+        "/home/user/wt/statistics\n/home/user/parent/.git/modules/backend/modules/ultron-statistics/worktrees/statistics\n/home/user/parent/.git/modules/backend/modules/ultron-statistics\nfeat\n",
+        "",
+    );
+    assert_eq!(
+        submodule_linked.worktree.map(|w| w.is_linked_worktree),
+        Some(true)
     );
 }

@@ -157,7 +157,7 @@ impl RemoveAnswers {
         if has("rev-list") {
             return ran(0, false, if self.unpushed { "def\n" } else { "" }, "");
         }
-        if has("rev-parse") && has("--git-dir") {
+        if has("rev-parse") && has("--git-dir") && !has("--show-toplevel") {
             return ran(0, false, ".git/modules/sub\n", "");
         }
         if has("remove") {
@@ -166,12 +166,22 @@ impl RemoveAnswers {
         if has("rev-parse") {
             let cwd = argv.get(2).cloned().unwrap_or_default();
             if self.prepare_sees_main && !has("--abbrev-ref") {
-                return ran(0, false, &format!("{REPO}\n{REPO}/.git\n"), "");
+                return ran(0, false, &format!("{REPO}\n{REPO}/.git\n{REPO}/.git\n"), "");
             }
             if cwd == LINKED {
-                return ran(0, false, &format!("{LINKED}\n{REPO}/.git\nfeat-x\n"), "");
+                return ran(
+                    0,
+                    false,
+                    &format!("{LINKED}\n{REPO}/.git/worktrees/feat-x\n{REPO}/.git\nfeat-x\n"),
+                    "",
+                );
             }
-            return ran(0, false, &format!("{REPO}\n{REPO}/.git\nmain\n"), "");
+            return ran(
+                0,
+                false,
+                &format!("{REPO}\n{REPO}/.git\n{REPO}/.git\nmain\n"),
+                "",
+            );
         }
         ran(0, false, "", "")
     }

@@ -19,14 +19,14 @@ async fn group_worktrees_on_official_core_nests_linked_worktree_under_main() {
             ran(
                 0,
                 false,
-                "/home/user/acme-shop\n/home/user/acme-shop/.git\nmain\n",
+                "/home/user/acme-shop\n/home/user/acme-shop/.git\n/home/user/acme-shop/.git\nmain\n",
                 "",
             )
         } else {
             ran(
                 0,
                 false,
-                "/home/user/.herdr/worktrees/acme-shop/feat-x\n/home/user/acme-shop/.git\nfeat-x\n",
+                "/home/user/.herdr/worktrees/acme-shop/feat-x\n/home/user/acme-shop/.git/worktrees/feat-x\n/home/user/acme-shop/.git\nfeat-x\n",
                 "",
             )
         }

@@ -225,7 +225,12 @@ fn exec_answers(
         if program == "sh" || program == "powershell.exe" {
             return probe(&program);
         }
-        ran(0, false, &format!("{REPO}\n{REPO}/.git\nmain\n"), "")
+        ran(
+            0,
+            false,
+            &format!("{REPO}\n{REPO}/.git\n{REPO}/.git\nmain\n"),
+            "",
+        )
     })
 }
 
