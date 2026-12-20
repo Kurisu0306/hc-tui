@@ -9,6 +9,7 @@
 pub mod app;
 pub mod chrome;
 pub mod cli;
+mod cli_endpoint;
 mod clipboard;
 mod clipdrop;
 pub mod config;

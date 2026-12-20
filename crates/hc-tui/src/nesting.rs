@@ -12,8 +12,8 @@ use crate::cli::self_caller;
 pub const ALLOW_ENV: &str = "HC_TUI_ALLOW_NESTED";
 
 /// `Err(message)` when this process runs inside a terminal of the core
-/// that `endpoint` names. A remote endpoint, another session's socket
-/// and `HC_TUI_ALLOW_NESTED` never count as nesting.
+/// that `endpoint` names. A remote or Docker endpoint, another session's
+/// socket and `HC_TUI_ALLOW_NESTED` never count as nesting.
 pub fn check(env: &Env, endpoint: &Endpoint) -> Result<(), String> {
     let allowed = env
         .get(OsStr::new(ALLOW_ENV))
@@ -85,6 +85,18 @@ mod tests {
             session: "scratch".into(),
         });
         assert!(check(&env_with(INSIDE), &remote).is_ok());
+    }
+
+    /// `--remote docker://...` from a host `hc` pane connects into a container.
+    #[test]
+    fn allows_a_docker_endpoint() {
+        let docker = Endpoint::Docker(hc_proto::endpoint::Docker {
+            container: "dev-box".into(),
+            user: Some("alice".into()),
+            session: "scratch".into(),
+            context: None,
+        });
+        assert!(check(&env_with(INSIDE), &docker).is_ok());
     }
 
     /// The escape hatch for a deliberate nested client.

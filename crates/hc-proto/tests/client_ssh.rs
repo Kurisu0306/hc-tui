@@ -168,6 +168,7 @@ async fn a_dead_childs_status_and_stderr_survive_hello_eof() {
         .await
         .unwrap_err();
     let Error::Transport(transport::Error::Exit {
+        kind,
         status,
         stderr_tail,
         ..
@@ -175,6 +176,7 @@ async fn a_dead_childs_status_and_stderr_survive_hello_eof() {
     else {
         panic!("expected ssh Exit diagnostics, got {err:?}");
     };
+    assert_eq!(kind, transport::ExitKind::Ssh);
     assert_eq!(status.code(), Some(13));
     assert!(stderr_tail.contains("Permission denied"), "{stderr_tail}");
 }

@@ -11,6 +11,8 @@ use hc_proto::endpoint::{self, Endpoint, Env, Platform};
 use hc_proto::watch::{WatchParams, Watcher};
 
 use crate::app::{App, HostOutput, OpenAttach, Probe};
+use crate::cli_endpoint::{apply_endpoint_app, apply_endpoint_shell, shared_attach, shared_rpc};
+pub use crate::cli_endpoint::{help_text, self_caller};
 
 /// What the command line asked for.
 pub enum Action {
@@ -30,7 +32,7 @@ pub enum Action {
 pub struct Options {
     /// Session name argument (`--session`, else `HC_SESSION`/default).
     pub session: Option<OsString>,
-    /// SSH target (`--remote`); a local endpoint when `None`.
+    /// Remote target (`--remote`, SSH or `docker://...`); local when `None`.
     pub remote: Option<String>,
 }
 
@@ -145,81 +147,6 @@ fn run_installer(dir: Option<PathBuf>) -> u8 {
     }
 }
 
-/// Long help for `--help`.
-pub fn help_text() -> String {
-    format!(
-        "\
-hc-tui {}
-Terminal UI for herdr-core (hc) — shared layout and terminal client.
-
-Usage: hc-tui [OPTIONS]
-
-Options:
-      --session <NAME>   Use session NAME (default: $HC_SESSION or \"default\")
-      --remote <TARGET>  Connect over SSH: `ssh TARGET hc connect`; one
-                         shared login and one attach connection per
-                         target (login kept 10 minutes)
-  -h, --help             Print this help
-  -V, --version          Print the version
-      --skill            Print the Agent Skill manual for coding agents
-      --upgrade          Run the official installer into this binary's
-                         directory (HC_TUI_INSTALL_DIR overrides) to upgrade
-                         to the latest release, then restart hc-tui; a
-                         package-managed or dev build is refused instead
-
-Default keys: Ctrl+B prefix — q detach · w workspace navigation ·
-b sidebar · ? keybinds · Ctrl+B Ctrl+B literal ^B.
-Herdr configuration supplies the prefix and bindings. Layout keys include
-c new tab · v/- split · h/j/k/l focus · z zoom · r resize · x close.
-Ctrl+G toggles keyboard lock. Herdr configuration can also bind custom commands.
-Click the terminal-size notice to take control when another viewer may own the grid.
-Everything else types into the focused terminal.",
-        env!("CARGO_PKG_VERSION"),
-    )
-}
-
-/// The one framed RPC connection every consumer on `endpoint` shares —
-/// the watcher's refreshes, layout actions and background seen writes
-/// all multiplex onto it (one transport, one `hello`): lazy like
-/// `AttachConn`, single-flight, rebuilt once when the wire dies.
-fn shared_rpc(
-    endpoint: &Endpoint,
-    ssh: &Option<OsString>,
-    stats: Arc<hc_proto::stats::ConnStats>,
-) -> hc_proto::watch::OpenRpc {
-    hc_proto::client::shared_rpc_counted(endpoint.clone(), ssh.clone(), stats)
-}
-
-/// The hc terminal this client runs inside, verified against the
-/// endpoint it talks to — derived from core's `client.rs::terminal_id`
-/// (Apache-2.0): `HC_TERMINAL_ID` means nothing to another session's
-/// core, so it counts only when `HC_TERMINAL_SOCKET` matches the
-/// resolved LOCAL socket. A remote endpoint, a foreign socket, or a
-/// bare `tN` on a different session never counts as self.
-pub fn self_caller(env: &Env, endpoint: &Endpoint) -> Option<String> {
-    let Endpoint::Local(local) = endpoint else {
-        return None; // remote attach: never a local self
-    };
-    let socket = env
-        .get(std::ffi::OsStr::new("HC_TERMINAL_SOCKET"))
-        .map(std::ffi::OsString::as_os_str)?;
-    if socket != local.socket.as_os_str() {
-        return None; // a foreign session's socket
-    }
-    env.get(std::ffi::OsStr::new("HC_TERMINAL_ID"))
-        .map(|id| id.to_string_lossy().into_owned())
-        .filter(|id| !id.is_empty())
-}
-
-/// The one framed attach connection every attach on `endpoint`
-/// multiplexes onto: a remote's attaches share one ssh child, a
-/// local's share one Unix socket — either way a burst of attaches
-/// costs one transport and one `hello`. Watch and RPC stay on their
-/// own connections either way.
-fn shared_attach(endpoint: &Endpoint, ssh: &Option<OsString>) -> hc_proto::client::AttachConn {
-    hc_proto::client::AttachConn::new(endpoint.clone(), ssh.clone())
-}
-
 /// Builds the app over the endpoint's real connections and runs it
 /// until detach. Errors are user-facing strings — a failure leaves the
 /// terminal restored by the caller's guard.
@@ -235,14 +162,9 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
         config_path,
     );
     // Chrome preferences key on the endpoint's own identity — the
-    // local core's socket, or a remote's target + session — so two
+    // local core's socket, or a remote/Docker target + session — so two
     // endpoints never share a file.
-    let shell = match endpoint {
-        Endpoint::Local(local) => shell.with_local_endpoint(env, &local.socket),
-        Endpoint::Remote(remote) => {
-            shell.with_remote_endpoint(env, &remote.target, &remote.session)
-        }
-    };
+    let shell = apply_endpoint_shell(shell, endpoint, env);
     let params = WatchParams {
         core_documents: vec![crate::app::FOCUS_DOC_NAME.into()],
         traversal: Some(crate::project::agent_traversal),
@@ -287,26 +209,7 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
     let mut app = App::new(watcher, open, live, shell, Arc::clone(&probe));
 
     app.set_operations(rpc);
-    // The branch probe's home rule: this client's own home, only when the
-    // core runs on this machine (no lookup on the core's side).
-    app.set_branch_home(match endpoint {
-        Endpoint::Remote(_) => None,
-        Endpoint::Local(_) => env
-            .get(std::ffi::OsStr::new("HOME"))
-            .and_then(|home| home.to_str())
-            .map(str::to_owned),
-    });
-    // `endpoint_accepts_local_images` client arms: a `--remote`
-    // endpoint, or this client itself running inside an SSH session.
-    app.set_image_paste_context(
-        matches!(endpoint, Endpoint::Remote(_)),
-        env.get(std::ffi::OsStr::new("SSH_CONNECTION")).is_some()
-            || env.get(std::ffi::OsStr::new("SSH_TTY")).is_some(),
-    );
-    app.set_remote_core_target(match endpoint {
-        Endpoint::Remote(remote) => Some(remote.target.clone()),
-        Endpoint::Local(_) => None,
-    });
+    apply_endpoint_app(&mut app, endpoint, env);
 
     let backend =
         crate::ansi::AnsiBackend::new(HostOutput::new(std::io::stdout(), Arc::clone(&probe)));
@@ -396,3 +299,7 @@ pub async fn run_options(
 #[cfg(test)]
 #[path = "cli_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cli_docker_tests.rs"]
+mod docker_tests;

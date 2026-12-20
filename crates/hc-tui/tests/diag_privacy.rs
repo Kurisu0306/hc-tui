@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use hc_proto::client::AttachConn;
-use hc_proto::endpoint::{Endpoint, remote};
+use hc_proto::endpoint::{Endpoint, docker, remote};
 use hc_proto::stats::ConnStats;
 use hc_proto::watch::{OpenRpc, WatchParams, Watcher};
 use hc_tui::app::{App, Probe, UiEvent};
@@ -124,5 +124,30 @@ async fn a_snapshot_of_a_run_with_fixture_secrets_holds_none_of_them() {
     assert_eq!(
         snap["endpoints"],
         json!([{"index": 0, "transport": "remote"}])
+    );
+
+    let docker_ep = Endpoint::Docker(docker("docker://alice@dev-box", "acme-shop").unwrap());
+    let docker_sources = Sources::new(
+        Arc::clone(&probe),
+        &docker_ep,
+        Arc::new(ConnStats::default()),
+        Arc::new(ConnStats::default()),
+        AttachConn::new(docker_ep.clone(), None),
+    );
+    let docker_path = dir.join("docker-snap.json");
+    Diag::new(docker_path.clone(), docker_sources)
+        .write()
+        .unwrap();
+    let docker_text = std::fs::read_to_string(&docker_path).unwrap();
+    for secret in SECRETS.into_iter().chain(["dev-box", "docker://"]) {
+        assert!(
+            !docker_text.contains(secret),
+            "docker snapshot holds {secret:?}: {docker_text}"
+        );
+    }
+    let docker_snap: Value = serde_json::from_str(&docker_text).unwrap();
+    assert_eq!(
+        docker_snap["endpoints"],
+        json!([{"index": 0, "transport": "docker"}])
     );
 }

@@ -58,3 +58,38 @@ fn create_private_state_dir_hardens_all_scratch_state_levels() {
         assert_eq!(mode, 0o700);
     }
 }
+
+const UMASK_GATE: &str = "HC_TEST_TMP_UMASK_INNER";
+
+/// Re-executes this test binary under `umask 000`: the scratch directory must
+/// still be private, because the mode is set at the atomic `mkdir`.
+#[test]
+fn test_dir_is_private_even_under_umask_000() {
+    let exe = std::env::current_exe().unwrap();
+    let output = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "umask 000; exec \"$0\" --exact test_dir_umask_inner --nocapture --test-threads=1",
+        ])
+        .arg(exe)
+        .env(UMASK_GATE, "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("1 passed"), "inner test did not run: {text}");
+}
+
+#[test]
+fn test_dir_umask_inner() {
+    if std::env::var_os(UMASK_GATE).is_none() {
+        return;
+    }
+    let dir = TestDir::new("hctui-umask");
+    let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700, "got {mode:04o}");
+}

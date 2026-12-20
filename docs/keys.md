@@ -175,6 +175,11 @@ For files on remote machines (or under `--remote`), `file_link_opener` runs only
 references `{machine}` (for example `["code", "--remote", "ssh-remote+{machine}", "--goto", "{path}:{line}"]`);
 otherwise `file_link_action = "external"` falls back to the preview modal.
 
+`{machine}` expands to the `--remote` target as given: an SSH target such as `alice@host-a`, or, under
+`--remote docker://`, `docker://[user@]<container>`. The `ssh-remote+{machine}` example above is SSH-specific and does
+not work for a Docker target. If you use both kinds of target, point `file_link_opener` at a small wrapper script that
+picks the right editor invocation from the `{machine}` value.
+
 ## Alt shortcuts
 
 None of these are bound by default. Add the ones you want to `~/.config/herdr/config.toml`, then press `Ctrl+B Shift+R`

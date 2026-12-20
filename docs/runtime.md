@@ -1,10 +1,14 @@
 # Runtime
 
-Start a local client with `hc-tui --session <name>`, or use
-`hc-tui --remote <ssh-target> --session <name>`. The remote machine needs
-`hc` on its SSH command path. SSH authentication and host verification use
-normal SSH configuration; hc-tui does not store credentials. At steady state
-`--remote` owns three `ssh` children per target: a dedicated plain-mode
+Start a local client with `hc-tui --session <name>`, or connect remotely with
+`hc-tui --remote <ssh-target> --session <name>` or
+`hc-tui --remote docker://[user@]<container> --session <name>`. The remote
+machine (or container's default `PATH`) needs `hc`. SSH targets use normal SSH
+configuration; `docker://` targets spawn non-TTY `docker exec -i` via the user's
+local `docker` CLI and active Docker context (no direct Docker Engine
+socket/TCP access from `hc-tui`, and no shell wrapper). hc-tui does not store
+credentials. At steady state `--remote` owns three child processes (`ssh` or
+`docker exec`) per target: a dedicated plain-mode
 `events.subscribe` stream (`Subscription`); one shared framed RPC `Client`
 (`shared_rpc`) multiplexing the watcher's refreshes (`doc.get`,
 `machine.list`, fallback `terminal.list`), layout and machine
@@ -13,15 +17,15 @@ lazy, single-flight, rebuilt once when the wire dies; and one shared framed
 `AttachConn` multiplexer carrying the active, observer and size-lease
 terminal byte channels — opening with the first attach, shared by concurrent
 opens, rebuilt once if it dies and closed with its last attach. Short-lived
-`ssh` children overlap transiently while a reconnect or a graceful close
+`ssh` or `docker exec` children overlap transiently while a reconnect or a graceful close
 replaces a wire; before `shared_rpc` the same wiring ran up to five children
 because refreshes, actions and seen writes each held their own connection.
-All of these streams share one SSH login per target through hc-tui's own
+For SSH targets, all of these streams share one SSH login per target through hc-tui's own
 control socket (`$XDG_RUNTIME_DIR/hc-tui-ssh`, typically
 `/run/user/*/hc-tui-ssh`, created private): the OpenSSH control-master
 daemon there persists for 10 minutes (`ControlPersist`) after the last
 stream ends — it belongs to OpenSSH, is reused by hc-tui's children, and is
-not itself an hc-tui child process.
+not itself an hc-tui child process. Docker targets have no shared login: each stream is its own `docker exec`.
 
 The default prefix is Ctrl+B. `q` detaches, `w` opens workspace
 navigation, `b` toggles the sidebar and `?` opens searchable keybind help.
@@ -294,7 +298,7 @@ The snapshot has `schema` (currently 1), `uptime_ms`, and four sections:
 - `panes.channels`: attach channels that are `live` (installed), `held`
   (reply received, install pending) and `dead` (closed by this client,
   waiting for the core's close).
-- `endpoints`: one entry, `index` 0, with `transport` `local` or `remote`.
+- `endpoints`: one entry, `index` 0, with `transport` `local`, `remote` or `docker`.
 - `connections`: one entry per connection kind, each with its `endpoint`
   index and `protocol` id (`events.subscribe` for `subscription`, `json-rpc`
   for `shared_rpc`, `terminal.attach` for `attach_mux`). They carry `reads`,
@@ -303,10 +307,10 @@ The snapshot has `schema` (currently 1), `uptime_ms`, and four sections:
   `reconnects` (establishments after the first).
 
 The snapshot holds counters, gauges and protocol ids only. It has no terminal
-text, titles, working directories, paths, host names, SSH targets, labels or
-user names. Endpoints are keyed by index and transport kind, never by the
-`--remote` target. A test runs a session whose fixtures contain those strings
-and checks that none of them reach the file.
+text, titles, working directories, paths, host names, SSH or Docker container
+targets, labels or user names. Endpoints are keyed by index and transport kind,
+never by the `--remote` target. A test runs a session whose fixtures contain
+those strings and checks that none of them reach the file.
 
 Not counted: dedicated attach connections opened outside the shared attach
 connection, and connections made over injected test transports.

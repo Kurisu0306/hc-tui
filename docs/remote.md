@@ -1,8 +1,8 @@
 # Remote use
 
-You can run `hc` and your agents on a server and connect to it over SSH.
+You can run `hc` and your agents on a server or inside a Docker container and connect to it with `--remote`.
 
-## `hc-tui --remote`
+## `hc-tui --remote` (SSH)
 
 ```sh
 hc-tui --remote host-a              # the default session on host-a
@@ -19,6 +19,46 @@ password. It runs ssh with prompts turned off, so a login that needs one fails r
 All connections to a target share one SSH login, through a control socket in `$XDG_RUNTIME_DIR/hc-tui-ssh`, or
 `/tmp/hc-tui-ssh-<uid>` if that variable isn't set. The login stays open for 10 minutes after the last connection
 closes.
+
+## `hc-tui --remote docker://` (Docker containers, hc-tui only)
+
+```sh
+hc-tui --remote docker://dev-box
+hc-tui --remote docker://alice@dev-box --session work
+hc-tui --remote docker://1000:1000@dev-box
+```
+
+A target prefixed with `docker://` (`docker://[user@]<container>`) spawns the local `docker` CLI directly as a
+non-TTY pipe without a shell wrapper:
+
+```sh
+docker [--context=<context>] exec -i [-u <user>] <container> hc connect --session=<session>
+```
+
+The active Docker context (`DOCKER_CONTEXT`, else `currentContext` in `$DOCKER_CONFIG/config.json` or
+`~/.docker/config.json`, else `default`) is resolved once at startup and passed as `--context=<context>` on every
+connection, so `docker context use` in another terminal cannot redirect a reconnect. When `DOCKER_HOST` is set and
+non-empty, no context is pinned. Saved preferences are keyed by container, session and, for a context other than
+`default`, that context; the `default` context and `DOCKER_HOST` keep the plain key.
+
+Askpass is disabled for `docker` (`SSH_ASKPASS` removed, `SSH_ASKPASS_REQUIRE=never`), so a Docker context using
+`ssh://` must authenticate without prompts, for example with an agent or a key.
+
+Requirements and behavior:
+
+- **Docker CLI and daemon/context:** `docker` must be on your local `PATH` and able to reach the daemon configured in
+  your active Docker CLI context (`hc-tui` itself never connects directly to a Docker Engine socket or TCP API).
+- **Container `PATH`:** `hc` is invoked directly without a login shell, so `hc` must be on the container's default
+  `PATH` (for example `/usr/local/bin/hc`). Check with `docker exec -i dev-box hc -V`.
+- **Manual core startup:** `hc-tui` skips its own local core auto-start over `--remote` (SSH or Docker). Start
+  `hc server start` inside the container before or after launching `hc-tui`. On Linux, the container-side `hc connect`
+  may still start a core itself.
+- **`HC_SOCKET`:** a container-side `HC_SOCKET` still applies inside the container, because `hc connect` runs there.
+  `hc-tui` does not read or forward it.
+- **Host-socket nesting limitation:** if you run `hc-tui --remote docker://...` from inside a host `hc` terminal and
+  the container bind-mounts that same host core's Unix socket, `hc-tui` cannot detect the loop from
+  `HC_TERMINAL_SOCKET` alone. Detach from the outer client first (`Ctrl+B q`), or use a separate `--session` / socket
+  inside the container.
 
 Terminals and agents stay on the server. If you detach (`Ctrl+B q`) or lose the connection, they keep running and you
 can attach again later, from any client. Clients on the same core share tabs and splits, because the layout is stored

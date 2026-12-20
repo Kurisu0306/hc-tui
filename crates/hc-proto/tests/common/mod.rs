@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod attach;
+pub mod docker_pin;
 pub mod fakecore;
 pub mod faults;
 pub mod inventory;

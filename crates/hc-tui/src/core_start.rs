@@ -41,7 +41,7 @@ pub fn kick(endpoint: &Endpoint, env: &Env) -> Option<Report> {
 /// fake by path instead of rewriting `PATH` for the whole process.
 fn kick_with(endpoint: &Endpoint, env: &Env, hc: &OsStr) -> Option<Report> {
     let Endpoint::Local(local) = endpoint else {
-        return None; // remote: the core there is the remote side's job
+        return None; // remote or container: the core there is the remote side's job
     };
     if env
         .get(OsStr::new("HC_SOCKET"))
@@ -274,6 +274,20 @@ mod tests {
         let scratch = Scratch::new();
         let (hc, _record) = fake_hc(&scratch.0, "ok");
         assert!(kick_with(&remote, &env_with(&[]), &hc).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_docker_endpoint_never_starts_a_local_or_container_core() {
+        let docker = Endpoint::Docker(hc_proto::endpoint::Docker {
+            container: "dev-box".into(),
+            user: Some("alice".into()),
+            session: "scratch".into(),
+            context: None,
+        });
+        let scratch = Scratch::new();
+        let (hc, record) = fake_hc(&scratch.0, "ok");
+        assert!(kick_with(&docker, &env_with(&[]), &hc).is_none());
+        assert!(!record.exists());
     }
 
     #[tokio::test]

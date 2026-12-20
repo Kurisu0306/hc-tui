@@ -37,7 +37,9 @@ specific core that you manage yourself.
 | `ssh to host-a exited with exit status …: … command not found` | `hc` isn't on the remote's non-interactive `PATH`. Check with `ssh host-a hc -V`. |
 | `ssh to host-a exited with exit status 255` | SSH itself failed: the host is unreachable, the key was rejected, or it needs a prompt, and hc-tui turns prompts off. Get `ssh host-a` working in a normal shell first. |
 | `cannot run ssh: …` | There's no `ssh` on this machine's `PATH`. |
-| `error: bad ssh target …` | The `--remote` target can't contain spaces or control characters. |
+| `docker exec on dev-box exited with exit status …` | The container isn't running, the Docker daemon/context is unreachable, or `hc` isn't on the container's default `PATH` (check with `docker exec -i dev-box hc -V`; start a core inside the container with `hc server start`). |
+| `cannot run docker: …` | There's no `docker` CLI on this machine's `PATH`. |
+| `error: endpoint: bad ssh target …` or `bad docker target …` | For SSH, targets can't start with `-` or contain spaces or control characters. For Docker, use `docker://[user@]<container>` with valid container (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`) and user (`[a-zA-Z0-9_][a-zA-Z0-9_.-]*[:...]`) names. |
 | Every connection logs in separately | hc-tui couldn't create a private directory for its control socket (see [Remote use](remote.md)). Everything still works, but it's slower. |
 
 ## Inside the UI
@@ -45,7 +47,9 @@ specific core that you manage yourself.
 - **`hc-tui is already running inside hc terminal …; nesting is blocked`.** You started `hc-tui` in a terminal that
   the core it would connect to runs. The inner client would draw its own pane and fight the outer client for that
   terminal's size. Detach first, or open another session or machine (`--session`, `--remote`), which are not
-  blocked. To nest on purpose, set `HC_TUI_ALLOW_NESTED=1`.
+  blocked. To nest on purpose, set `HC_TUI_ALLOW_NESTED=1`. Note: if `hc-tui --remote docker://...` runs inside a
+  host `hc` terminal and the container bind-mounts that same host core's Unix socket, `hc-tui` cannot detect the loop
+  from `HC_TERMINAL_SOCKET`; detach first (`Ctrl+B q`) or use a separate `--session` inside the container.
 - **A nested `hc-tui` is already running and won't quit.** The outer client takes `Ctrl+B` first, so `Ctrl+B q` detaches
   the outer one and leaves the inner one running in its terminal. Close that terminal with `Ctrl+B x`.
 - **Copied text doesn't reach the clipboard.** Selection copies through OSC 52, so the terminal you're looking at has
