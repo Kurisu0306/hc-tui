@@ -291,7 +291,7 @@ impl Pane {
                     if let Some(vt) = self.vt.as_mut() {
                         // The replay carries no pixels: erase around the
                         // images the program is still showing.
-                        vt.feed(&warm_images::keep_images(vt, &bytes));
+                        warm_images::feed_keeping_images(vt, &bytes);
                         drain_paint_vt(
                             vt,
                             active_role,

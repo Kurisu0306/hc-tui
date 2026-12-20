@@ -199,6 +199,8 @@ mod graphics_tests;
 
 #[path = "warm_graphics_tests.rs"]
 mod warm_graphics_tests;
+#[path = "warm_modes_tests.rs"]
+mod warm_modes_tests;
 
 #[path = "input_bounds_tests.rs"]
 mod input_bounds_tests;

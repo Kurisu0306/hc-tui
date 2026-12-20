@@ -261,6 +261,17 @@ impl Vt {
         Ok(cfg.value)
     }
 
+    /// Sets a DEC private mode's flag alone: unlike feeding `CSI ? n h/l`,
+    /// nothing else happens (no screen switch, cursor save or restore). The
+    /// value a reset (RIS or DECSTR) restores is unchanged.
+    pub fn set_mode_flag(&mut self, mode: u16, value: bool) -> Result<(), Error> {
+        let cfg = ffi::ModeConfig {
+            mode: mode & 0x7FFF,
+            value,
+        };
+        ok(unsafe { ffi::ghostty_terminal_set(self.raw, ffi::OPT_MODE, (&raw const cfg).cast()) })
+    }
+
     /// True while the program uses the alternate screen.
     pub fn alt_screen(&self) -> Result<bool, Error> {
         let mut screen: i32 = 0;

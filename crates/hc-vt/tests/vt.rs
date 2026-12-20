@@ -116,6 +116,20 @@ fn alt_screen_replaces_and_restores_main() {
 }
 
 #[test]
+fn a_mode_flag_set_alone_switches_no_screen() {
+    let mut t = vt(80, 24);
+    t.feed(b"\x1b[?1049hhi");
+    t.set_mode_flag(1049, false).unwrap();
+    t.set_mode_flag(47, true).unwrap();
+    assert!(!t.mode(1049).unwrap());
+    assert!(t.mode(47).unwrap());
+    // Still on the alternate screen, its text untouched.
+    assert!(t.alt_screen().unwrap());
+    let f = t.frame(0).unwrap();
+    assert_eq!(row_text(&f.rows[0])[..2], *"hi");
+}
+
+#[test]
 fn scrollback_is_bounded_and_reachable_as_negative_y() {
     let mut t = vt(80, 4);
     for i in 0..10u8 {

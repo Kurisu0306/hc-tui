@@ -212,8 +212,7 @@ impl Pane {
                     && let Some(vt) = &mut self.vt
                 {
                     if let Some(repaint) = &mut live.repaint {
-                        repaint.flush_tail(vt);
-                        repaint.reset(now);
+                        repaint.interrupt(vt, now);
                     } else {
                         match repaint::Repaint::new(vt, now) {
                             Ok(repaint) => live.repaint = Some(repaint),

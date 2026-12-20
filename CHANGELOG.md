@@ -12,6 +12,7 @@ All notable changes to hc-tui are documented here. The format follows
 
 ### Fixed
 
+- With `[terminal] kitty_graphics = true`, a warm repaint that leaves the alternate screen before repainting it no longer paints a full-screen app onto the primary screen. The app's paint returns to the alternate screen with its images kept, so pictures a full-screen app shows (for example Neovim with snacks.nvim) survive a tab switch, and quitting the app restores the shell screen instead of leaving the app's last frame behind (#161).
 - The workspace branch probe and the worktree actions now tell a main checkout from a linked worktree by comparing `git rev-parse --git-dir` with `--git-common-dir` instead of the folder's `.git` suffix. A submodule or `--separate-git-dir` main checkout is no longer read as a linked worktree, so its workspace context menu offers `New worktree` / `Open worktree...` again and `Delete worktree checkout...` stays off it.
 
 ## 0.1.47 — 2026-12-18

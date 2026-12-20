@@ -54,9 +54,16 @@ impl Repaint {
         self.deadline
     }
 
-    /// A second RESIZE while this repaint still waits: the held tail
-    /// flushed already; the bounded wait starts over.
-    pub fn reset(&mut self, now: Instant) {
+    /// A second RESIZE while this repaint still waits: what is held goes
+    /// into the VT and the bounded wait starts over. The interrupted replay
+    /// may have left the VT on the primary screen, so the image rewriter
+    /// keeps the screen it started from for the next replay, and the
+    /// screen-mode flags wait for that replay's end.
+    pub fn interrupt(&mut self, vt: &mut Vt, now: Instant) {
+        if let Some(images) = &mut self.images {
+            vt.feed(&images.flush());
+        }
+        vt.feed(&std::mem::take(&mut self.tail));
         self.bytes = 0;
         self.deadline = now + PAINT_FALLBACK_DELAY;
     }
@@ -68,7 +75,7 @@ impl Repaint {
         self.flush_tail(vt);
     }
 
-    pub fn flush_tail(&mut self, vt: &mut Vt) {
+    fn flush_tail(&mut self, vt: &mut Vt) {
         self.end_replay(vt);
         vt.feed(&std::mem::take(&mut self.tail));
     }
@@ -81,10 +88,11 @@ impl Repaint {
         }
     }
 
-    /// No more replay follows: what the rewriter still holds goes in as is.
+    /// No more replay follows: what the rewriter still holds goes in as is,
+    /// and the screen-mode flags settle.
     fn end_replay(&mut self, vt: &mut Vt) {
         if let Some(images) = &mut self.images {
-            vt.feed(&images.finish());
+            images.finish(vt);
         }
     }
 

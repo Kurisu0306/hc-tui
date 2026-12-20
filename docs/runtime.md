@@ -215,7 +215,11 @@ How it works:
 - A warm attach (switching back to a split whose VT stayed live) and the repaint an observer gets after a resize keep
   the images the program still shows, shown or only uploaded: hc-tui rewrites the core's screen replay so it erases
   without deleting them. A VT already on the alternate screen does not enter it again, which keeps mode 1049 set.
-  An erase the program sends itself still clears its images.
+  When the replay resets the screen modes first (leave the alternate screen, repaint the primary one, enter the
+  alternate screen again), that VT switches with `?47l`/`?47h` instead, resetting the pen and erasing the text but
+  keeping the images, so a full-screen app's pictures survive a tab switch, whether the app entered the alternate
+  screen with `?1049h`, `?1047h` or `?47h`. After the replay, modes 47 and 1047 are off and 1049 is on exactly when
+  the alternate screen shows, as the core's replay means. An erase the program sends itself still clears its images.
 - While a remote machine shows its "not connected" placeholder, its panes' images are hidden.
 - Everything painted over the pane surface occludes the images behind it, as in herdr: popups, peeks and persistent
   floating panes including their one-cell drop shadow, menus, dialogs, help, settings, the update modal, the file

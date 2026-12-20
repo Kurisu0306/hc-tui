@@ -7,14 +7,15 @@ use super::*;
 /// The screen-only replay the core sends for a warm attach.
 const WARM_PREFIX: &[u8] = b"\x18\x1b[!p\x1b[H\x1b[2J";
 /// A 2x2 RGBA image shown over 4x2 cells at the cursor.
-const IMAGE: &[u8] = b"\x1b_Ga=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2;/wAA/wD/AP8AAP///////w==\x1b\\";
+pub(super) const IMAGE: &[u8] =
+    b"\x1b_Ga=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2;/wAA/wD/AP8AAP///////w==\x1b\\";
 
 /// The same image uploaded but not shown.
 const UPLOADED_ONLY: &[u8] = b"\x1b_Ga=t,f=32,s=2,v=2,i=7,q=2;/wAA/wD/AP8AAP///////w==\x1b\\";
 
 /// Paints `screen` on an active pane with images on, hands its VT to an
 /// observer, and returns the observer once its warm attach is live.
-async fn warm_observer(
+pub(super) async fn warm_observer(
     screen: &[u8],
 ) -> (
     Pane,
@@ -53,7 +54,7 @@ fn warm_replay(text: &str) -> Vec<u8> {
     replay
 }
 
-fn placements(pane: &mut Pane) -> usize {
+pub(super) fn placements(pane: &mut Pane) -> usize {
     pane.vt().unwrap().kitty_placements().unwrap().len()
 }
 
@@ -82,6 +83,31 @@ async fn a_warm_repaint_of_the_alternate_screen_keeps_its_images() {
     assert!(observer.vt().unwrap().alt_screen().unwrap());
     assert!(vt_text(&mut observer).contains("full-screen app"));
     assert_eq!(placements(&mut observer), 1);
+}
+
+#[tokio::test]
+async fn exiting_a_full_screen_app_after_a_warm_replay_restores_the_shell() {
+    let mut screen = b"\x1b[?1049h".to_vec();
+    screen.extend_from_slice(IMAGE);
+    let (mut observer, mut rx, mut core, _accept) = warm_observer(&screen).await;
+
+    // Unlike an in-place repaint, the core can explicitly reset the screen
+    // modes before repainting the alternate screen.
+    paint(
+        &mut observer,
+        &mut rx,
+        &mut core,
+        b"\x18\x1b[!p\x1b[?1049l\x1b[?1047l\x1b[?47l\x1b[H\x1b[2Jshell\x1b[?1049h\x1b[H\x1b[2Jeditor",
+    )
+    .await;
+    assert!(observer.vt().unwrap().alt_screen().unwrap());
+    assert!(vt_text(&mut observer).contains("editor"));
+
+    raw_paint(&mut observer, &mut rx, &mut core, b"\x1b[?1049l\r\nprompt").await;
+    assert!(!observer.vt().unwrap().alt_screen().unwrap());
+    let text = vt_text(&mut observer);
+    assert!(text.contains("shell") && text.contains("prompt"));
+    assert!(!text.contains("editor"));
 }
 
 #[tokio::test]
