@@ -68,6 +68,7 @@ impl App {
         // active endpoint (it is derived from the focused address).
         if let Some(terminal) = self.workspace_terminal(&target) {
             self.focused = Some(terminal);
+            self.sizing.authorize_local_focus();
             self.refresh_projection();
         }
         self.reveal_workspace(&target);

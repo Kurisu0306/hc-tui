@@ -137,6 +137,7 @@ impl App {
         .unwrap_or((18, 36));
         self.sidebar_width = column.saturating_add(1).clamp(min, max);
         self.sidebar_width_manual = true;
+        self.sizing.authorize_local_geometry();
     }
 
     /// `set_sidebar_section_from_row`: split ratio over the divider
@@ -160,6 +161,7 @@ impl App {
     /// is marked seen, and the pane re-syncs.
     pub(in crate::app) fn focus_pane(&mut self, pane_id: String) {
         self.focused = Some(pane_id);
+        self.sizing.authorize_local_focus();
         self.refresh_projection();
         self.mark_active_seen();
         self.sync_target();

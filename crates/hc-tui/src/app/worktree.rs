@@ -524,6 +524,7 @@ impl App {
         };
         if let Some(terminal) = self.workspace_terminal(&target) {
             self.focused = Some(terminal);
+            self.sizing.authorize_local_focus();
             self.reveal_workspace(&target);
             self.refresh_projection();
             self.mark_active_seen();

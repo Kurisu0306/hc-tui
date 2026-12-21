@@ -51,7 +51,6 @@ impl OpenIntent {
     };
     /// Passive fresh open (shared focus follow or `size_claim = "on-input"`):
     /// warm-eligible, does not claim size.
-    #[allow(dead_code)]
     pub const PASSIVE: Self = Self {
         wire: WireOpen::Fresh,
         size: SizeIntent::Passive,

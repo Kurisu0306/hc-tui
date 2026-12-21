@@ -80,6 +80,9 @@ impl App {
     /// tests can publish a synthetic `self.view` through the same path.
     pub(super) fn reconcile_published_view(&mut self) {
         self.fence_chrome_core();
+        self.sizing
+            .fence_core(self.view.core.as_ref().map(|c| c.id.as_str()));
+        self.apply_pending_local_effect();
         self.follow_shared_focus();
         self.focus_visible_worker_parent();
         // The dead pane's context survives the reprojection for the
@@ -118,6 +121,11 @@ impl App {
                 .or_else(|| panes.first())
                 .map(|p| p.pane_id.clone());
             if fallback != self.focused {
+                if self.focused.is_some() || self.sizing.is_bootstrapped() {
+                    self.sizing.mark_passive_focus();
+                } else if fallback.is_some() {
+                    self.sizing.mark_bootstrapped();
+                }
                 self.focused = fallback;
             }
         }
@@ -198,6 +206,7 @@ impl App {
             current = parent.to_owned();
         }
         if current != original {
+            self.sizing.mark_passive_focus();
             self.focused = Some(current);
         }
     }
@@ -205,7 +214,7 @@ impl App {
     /// `self.focused` fell out of the publish's projected panes — gone
     /// from the inventory, closed by the layout document, or a
     /// popup-owned terminal the projection never lists.
-    fn focus_missing(&mut self) -> bool {
+    pub(super) fn focus_missing(&mut self) -> bool {
         let Some(focused) = self.focused.clone() else {
             return true;
         };

@@ -78,9 +78,12 @@ mod seen;
 mod selection_copy;
 mod settings;
 mod shared;
+mod shared_focus;
 mod shell_state;
+mod sizing;
 mod synthesize;
 mod tab_status;
+mod tiled_geometry;
 pub(crate) mod update_flow;
 mod update_modal;
 mod view_sync;
@@ -223,6 +226,7 @@ pub struct App {
     size_leases: std::collections::BTreeMap<String, pane::Pane>,
     observer_mru: std::collections::VecDeque<String>,
     layout_seen: Option<(String, u64)>,
+    sizing: sizing::SizingState,
     focus_request_core_id: Option<String>,
     focus_request_doc: Option<Arc<hc_proto::watch::Document>>,
     focus_request_initialized: bool,

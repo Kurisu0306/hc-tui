@@ -107,39 +107,6 @@ impl App {
         self.displayed_pane_mut(&id)
             .is_some_and(|pane| pane.page_scroll(key))
     }
-    pub(super) fn follow_shared_focus(&mut self) {
-        if self.pending_actions > 0 {
-            return;
-        }
-        let key = hc_proto::watch::DocKey {
-            machine: None,
-            name: "hc-tui".into(),
-        };
-        let Some(stored) = self.view.documents.get(&key).filter(|d| d.error.is_none()) else {
-            return;
-        };
-        let stamp = (
-            self.view
-                .core
-                .as_ref()
-                .map(|c| c.id.clone())
-                .unwrap_or_default(),
-            stored.version,
-        );
-        if self.layout_seen.as_ref() == Some(&stamp) {
-            return;
-        }
-        if let Ok(document) = crate::structure::Document::decode_ref(&stored.value) {
-            if let Some(focus) = document.focus {
-                if self.view.inventory.get(&focus).is_none() {
-                    return;
-                }
-                self.focused = Some(focus);
-            }
-            self.layout_seen = Some(stamp);
-        }
-    }
-
     pub(super) fn visible_panes(&self) -> Vec<String> {
         let Some(tab) = self
             .projection

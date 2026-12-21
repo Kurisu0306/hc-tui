@@ -156,6 +156,7 @@ impl App {
             size_leases: Default::default(),
             observer_mru: Default::default(),
             layout_seen: None,
+            sizing: sizing::SizingState::new(),
             focus_request_core_id: None,
             focus_request_doc: None,
             focus_request_initialized: false,

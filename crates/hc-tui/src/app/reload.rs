@@ -76,13 +76,28 @@ impl App {
         }
         next.startup_config_diagnostic = crate::config::config_diagnostic_summary(&diagnostics);
         self.live = next.keybinds.clone();
+        let old_sidebar_width = self.sidebar_width;
         if !self.sidebar_width_manual {
             self.sidebar_width = next.sidebar_width;
         }
         if self.agent_panel_sort_manual {
             next.agent_panel_sort = previous.agent_panel_sort;
         }
+        let chrome_geometry_changed = old_sidebar_width != self.sidebar_width
+            || previous.sidebar_min_width != next.sidebar_min_width
+            || previous.sidebar_max_width != next.sidebar_max_width
+            || previous.sidebar_collapsed_mode != next.sidebar_collapsed_mode
+            || previous.mobile_width_threshold != next.mobile_width_threshold
+            || previous.tab_bar_position != next.tab_bar_position
+            || previous.hide_tab_bar_when_single_tab != next.hide_tab_bar_when_single_tab
+            || previous.pane_borders != next.pane_borders
+            || previous.pane_gaps != next.pane_gaps
+            || previous.pane_outer_borders != next.pane_outer_borders
+            || previous.pane_scrollbars != next.pane_scrollbars;
         self.shell = next;
+        if chrome_geometry_changed {
+            self.sizing.authorize_local_geometry();
+        }
         if previous.kitty_graphics != self.shell.kitty_graphics {
             self.apply_kitty_graphics();
             self.notice_unsupported_kitty_graphics();

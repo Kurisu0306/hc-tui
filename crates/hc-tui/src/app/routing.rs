@@ -21,12 +21,20 @@ impl App {
         // Normal mode: the pane follows `focused`; if it vanished,
         // fall back to the projection's first pane (navigation order).
         if self.mode == Mode::Normal && self.focused.is_none() {
-            self.focused = self
+            let fallback = self
                 .projection
                 .snapshot
                 .panes
                 .first()
                 .map(|p| p.pane_id.clone());
+            if fallback.is_some() {
+                if self.sizing.is_bootstrapped() {
+                    self.sizing.mark_passive_focus();
+                } else {
+                    self.sizing.mark_bootstrapped();
+                }
+                self.focused = fallback;
+            }
         }
         // Retargeting keeps held presses bound to their original wire:
         // the outgoing attach parks for lease drain instead of getting
@@ -95,7 +103,11 @@ impl App {
             if desired.is_some() {
                 let (cols, rows) = self.area;
                 let inner = pane_geometry::pane_inner(self, cols, rows);
-                self.pane.allocated(inner.width.max(1), inner.height.max(1));
+                self.pane.allocate(
+                    inner.width.max(1),
+                    inner.height.max(1),
+                    pane::SizeIntent::Passive,
+                );
             }
             // A cached observer still holds the new target's screen and
             // its wire keeps feeding it: the active attach asks for the
@@ -108,8 +120,11 @@ impl App {
                     .and_then(|spec| self.observers.get(&spec.terminal))
                     .and_then(pane::Pane::warm_ticket),
             );
+            let intent = self.active_open_intent();
+            self.pane.want_with_intent(desired, intent);
+        } else {
+            self.pane.want(desired);
         }
-        self.pane.want(desired);
         self.pane.seed_inventory_grid(&self.view);
         // Focus restores (navigate cancel, sidebar clicks) re-arm Copy
         // when the copy pane is focused again — the reference's

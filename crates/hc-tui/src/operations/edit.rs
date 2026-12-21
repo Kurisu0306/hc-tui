@@ -5,6 +5,21 @@ use crate::structure::{Document, Tree};
 use ratatui::layout::{Direction, Rect};
 use std::collections::BTreeSet;
 
+/// Explicit local intention carried by a confirmed shared-document write,
+/// separating local user actions from foreign focus rebased into the doc.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalLayoutEffect {
+    /// Terminal this local action deliberately chose to focus (e.g. a newly
+    /// created tab/split/workspace, adopted worker, or zoom target).
+    pub focus: Option<String>,
+    /// Preferred surviving focus when a local Close removed the focused pane.
+    pub close_next: Option<String>,
+    /// Terminals removed by a local Close/Forget action.
+    pub closed: Vec<String>,
+    /// Whether this local write changed tiled split/tab/zoom geometry.
+    pub geometry_changed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Edit {
     pub tab: String,
@@ -54,6 +69,34 @@ pub enum Change {
 }
 
 impl Edit {
+    /// The local focus and geometry intention of this edit, independent of any
+    /// unrelated foreign focus that may exist in the rebased shared document.
+    pub fn local_effect(&self) -> LocalLayoutEffect {
+        match &self.change {
+            Change::Focus(terminal) => LocalLayoutEffect {
+                focus: Some(terminal.clone()),
+                ..Default::default()
+            },
+            Change::Split { terminal, .. } | Change::NewTab { terminal, .. } => LocalLayoutEffect {
+                focus: Some(terminal.clone()),
+                geometry_changed: true,
+                ..Default::default()
+            },
+            Change::Zoom(terminal) => LocalLayoutEffect {
+                focus: Some(terminal.clone()),
+                geometry_changed: true,
+                ..Default::default()
+            },
+            Change::Swap { .. } | Change::Resize { .. } | Change::Ratio { .. } => {
+                LocalLayoutEffect {
+                    geometry_changed: true,
+                    ..Default::default()
+                }
+            }
+            Change::Name(_) | Change::MoveTab { .. } => LocalLayoutEffect::default(),
+        }
+    }
+
     pub fn apply(&self, document: &mut Document) -> Result<(), String> {
         self.apply_verified(document, &BTreeSet::new())
     }

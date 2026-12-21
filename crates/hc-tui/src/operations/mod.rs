@@ -10,7 +10,7 @@ mod worktree;
 mod worktree_submodules;
 
 use crate::structure::Document;
-pub use edit::{Change, Edit, tab_key};
+pub use edit::{Change, Edit, LocalLayoutEffect, tab_key};
 use hc_proto::{terminal::RunParams, watch::OpenRpc};
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::{sync::mpsc, task::JoinHandle};
@@ -339,6 +339,8 @@ pub struct Written {
     /// The terminal a `Create` spawned, when the creation asked for it
     /// (`keys.command` type="pane" tracks it as the overlay pane).
     pub created: Option<String>,
+    /// Local focus and geometry intention produced by this operation.
+    pub local_effect: LocalLayoutEffect,
 }
 
 pub struct Store {

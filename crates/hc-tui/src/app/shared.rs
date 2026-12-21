@@ -54,6 +54,7 @@ impl App {
             Ok(()) => {
                 self.pending_actions += 1;
                 self.actions_submitted += 1;
+                self.sizing.record_submit(self.actions_submitted);
                 true
             }
             Err(error) => {
@@ -82,6 +83,9 @@ impl App {
         // terminals to leave the inventory.
         if matches!(result, Some(Ok(_))) {
             self.on_worktree_close_done(seq);
+        }
+        if !matches!(result, Some(Ok(Outcome::Written(_))) | Some(Err(_)) | None) {
+            self.sizing.complete_non_written(seq);
         }
         match result {
             Some(Ok(Outcome::Ran(terminal, created_ms))) => {
@@ -151,9 +155,11 @@ impl App {
                         version: written.version,
                         ..Default::default()
                     });
-                    self.layout_confirmed = Some((written.core, Arc::clone(&stored)));
+                    self.layout_confirmed = Some((written.core.clone(), Arc::clone(&stored)));
                     self.view.documents_mut().insert(key(), stored);
                 }
+                self.sizing
+                    .record_written(seq, written.core, written.local_effect);
                 if let Some(terminal) = written.created {
                     let observed = self.view.inventory.get(&terminal);
                     self.command_overlay = Some(popup::CommandOverlay {
@@ -164,6 +170,7 @@ impl App {
                 }
             }
             Some(Err(error)) => {
+                self.sizing.on_action_failed(seq);
                 // A failed `terminal.run` leaves the pending popup armed
                 // forever, swallowing input — clear it. A misattributed
                 // error is recovered by float label rediscovery.
@@ -201,6 +208,7 @@ impl App {
                 self.pending_actions = 0;
                 self.actions_submitted = 0;
                 self.actions_completed = 0;
+                self.sizing.on_worker_stopped();
                 // No outcome will come for a worktree step in flight.
                 self.release_worktree_busy();
                 self.show_notice("Action failed", "The action worker stopped");

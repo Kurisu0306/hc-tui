@@ -19,14 +19,12 @@ impl Pane {
     ///   `SizeLease` wires and remembers disconnected changes while `Opening`,
     ///   `Down`, or `Gone`.
     pub(crate) fn allocate(&mut self, cols: u16, rows: u16, intent: SizeIntent) {
-        if self.allocated == (cols, rows) {
-            return;
-        }
+        let changed = self.allocated != (cols, rows);
         self.allocated = (cols, rows);
         match &mut self.state {
             State::Idle => {}
             State::Opening { .. } | State::Down { .. } | State::Gone { .. } => {
-                if intent == SizeIntent::Claim {
+                if changed && intent == SizeIntent::Claim {
                     self.allocation_changed_disconnected = true;
                 }
             }
@@ -34,8 +32,10 @@ impl Pane {
                 if live.spec.role == Role::Observe || intent == SizeIntent::Passive {
                     return;
                 }
-                live.desired_size = Some((cols, rows));
-                self.push_controls();
+                if changed || live.registered_grid != (cols, rows) {
+                    live.desired_size = Some((cols, rows));
+                    self.push_controls();
+                }
             }
         }
     }

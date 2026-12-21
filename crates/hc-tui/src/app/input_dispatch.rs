@@ -23,6 +23,7 @@ impl App {
         match ev {
             UiEvent::Resize { cols, rows } => {
                 self.area = (cols, rows);
+                self.sizing.authorize_local_geometry();
                 // Last frame's overlay hit rectangles no longer match
                 // the screen: the next draw rebuilds them, and a stale
                 // "confirmation visible" never confirms a deletion.
@@ -130,6 +131,7 @@ impl App {
         }
         self.resume_mobile_switcher_if_ready();
         if self.focused != before && self.mode != Mode::Navigate {
+            self.sizing.authorize_local_focus();
             self.previous_pane = before.clone();
             self.persist_focus();
         }

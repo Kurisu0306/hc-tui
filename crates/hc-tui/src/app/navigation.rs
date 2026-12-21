@@ -19,6 +19,7 @@ impl App {
             A::ToggleSidebar => {
                 self.shell_state.sidebar_collapsed = !self.shell_state.sidebar_collapsed;
                 self.sidebar_collapsed_manual = true;
+                self.sizing.authorize_local_geometry();
                 self.persist_chrome_preferences();
             }
             A::ToggleWorkerHelpers => self.toggle_focused_agent_helpers(),
@@ -244,6 +245,7 @@ impl App {
                     ) && let Some(terminal) = self.workspace_terminal(&target)
                     {
                         self.focused = Some(terminal);
+                        self.sizing.authorize_local_focus();
                         self.refresh_projection();
                         self.mark_active_seen();
                         self.shell_state.reveal_focused_workspace = true;
@@ -273,6 +275,7 @@ impl App {
                     && let Some(terminal) = self.workspace_terminal(&target)
                 {
                     self.focused = Some(terminal);
+                    self.sizing.authorize_local_focus();
                     self.refresh_projection();
                     self.mark_active_seen();
                 }
@@ -282,6 +285,7 @@ impl App {
             Cancel => {
                 self.navigate_target = None;
                 self.focused = self.before_navigate.clone();
+                self.sizing.authorize_local_focus();
                 self.mode = Mode::Normal;
             }
         }
@@ -372,6 +376,7 @@ impl App {
                 return;
             }
             self.focused = Some(pane_id);
+            self.sizing.authorize_local_focus();
             self.refresh_projection();
             self.mark_active_seen();
             self.navigate_target = None;

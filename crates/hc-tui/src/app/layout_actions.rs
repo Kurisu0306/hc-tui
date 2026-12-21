@@ -104,6 +104,7 @@ impl App {
                     && let Some(id) = self.workspace_terminal(target)
                 {
                     self.focused = Some(id);
+                    self.sizing.authorize_local_focus();
                     self.reveal_workspace(target);
                     self.shell_state.reveal_focused_workspace = true;
                 }
@@ -155,6 +156,7 @@ impl App {
                     } else {
                         self.close_worker_popup();
                         self.focused = Some(id);
+                        self.sizing.authorize_local_focus();
                     }
                 }
             }
@@ -173,6 +175,7 @@ impl App {
                     self.focused = Some(
                         ids[(at as isize + delta).rem_euclid(ids.len() as isize) as usize].clone(),
                     );
+                    self.sizing.authorize_local_focus();
                 }
             }
             A::LastPane => {
@@ -182,11 +185,13 @@ impl App {
                     .filter(|id| snapshot.panes.iter().any(|p| &p.pane_id == id))
                 {
                     self.focused = Some(id);
+                    self.sizing.authorize_local_focus();
                 }
             }
             A::FocusPaneLeft | A::FocusPaneDown | A::FocusPaneUp | A::FocusPaneRight => {
                 if neighbour.is_some() {
                     self.focused = neighbour;
+                    self.sizing.authorize_local_focus();
                 }
             }
             A::SwapPaneLeft | A::SwapPaneDown | A::SwapPaneUp | A::SwapPaneRight => {

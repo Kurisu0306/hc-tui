@@ -79,7 +79,6 @@ impl Pane {
 
     /// Sets the wanted target with an explicit attach intent (`OpenIntent::LOCAL`
     /// vs `OpenIntent::PASSIVE`).
-    #[allow(dead_code)]
     pub(crate) fn want_with_intent(&mut self, spec: Option<Spec>, intent: OpenIntent) {
         self.want_retained_with_intent(spec, None, intent);
     }

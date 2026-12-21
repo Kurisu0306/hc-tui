@@ -49,6 +49,7 @@ where
                     document,
                     version: result.version,
                     created: None,
+                    local_effect: LocalLayoutEffect::default(),
                 });
             }
             Err(CallError::Rpc(error))
@@ -186,15 +187,21 @@ pub(super) async fn run(
         }
     }
     match request.action {
-        Action::Edit(edit) => update_with(client, |mut document| {
-            let edit = &edit;
-            async move {
-                apply_edit(client, edit, &mut document).await?;
-                Ok(document)
-            }
-        })
-        .await
-        .map(|w| Outcome::Written(Box::new(w))),
+        Action::Edit(edit) => {
+            let local_effect = edit.local_effect();
+            update_with(client, |mut document| {
+                let edit = &edit;
+                async move {
+                    apply_edit(client, edit, &mut document).await?;
+                    Ok(document)
+                }
+            })
+            .await
+            .map(|mut written| {
+                written.local_effect = local_effect;
+                Outcome::Written(Box::new(written))
+            })
+        }
         Action::Create(mut creation) => {
             super::adoption::prepare(client, &mut creation).await?;
             let current = client
@@ -258,6 +265,11 @@ pub(super) async fn run(
             })
             .await
             .map(|mut written| {
+                written.local_effect = LocalLayoutEffect {
+                    focus: Some(address.clone()),
+                    geometry_changed: true,
+                    ..Default::default()
+                };
                 written.created = creation.report_created.then_some(address);
                 Outcome::Written(Box::new(written))
             })
@@ -269,12 +281,20 @@ pub(super) async fn run(
             // A `pane` command's overlay terminal exited: drop it from the
             // layout — the split collapses and the saved focus returns,
             // like the reference's `restore_overlay_after_exit`.
+            let closed = terminal.clone();
             update(client, |document| {
                 edit::hide(document, &terminal, created_ms);
                 Ok(())
             })
             .await
-            .map(|w| Outcome::Written(Box::new(w)))
+            .map(|mut written| {
+                written.local_effect = LocalLayoutEffect {
+                    closed: vec![closed],
+                    geometry_changed: true,
+                    ..Default::default()
+                };
+                Outcome::Written(Box::new(written))
+            })
         }
         Action::Close {
             terminals,
@@ -283,6 +303,7 @@ pub(super) async fn run(
             next,
         } => {
             let mut last = None;
+            let mut closed = Vec::with_capacity(terminals.len());
             // A confirmed group close can partially succeed. Persist each
             // successful close before proceeding, and surface any later error.
             for (terminal, created_ms) in terminals {
@@ -328,6 +349,7 @@ pub(super) async fn run(
                     Err(error) => return Err(error.to_string()),
                 }
                 rm_after_kill(client, &terminal).await?;
+                closed.push(terminal.clone());
                 last = Some(
                     update(client, |document| {
                         for (key, tab) in &fallback {
@@ -345,7 +367,15 @@ pub(super) async fn run(
                     .await?,
                 );
             }
-            Ok(last.map_or(Outcome::Done, |w| Outcome::Written(Box::new(w))))
+            Ok(last.map_or(Outcome::Done, |mut written| {
+                written.local_effect = LocalLayoutEffect {
+                    focus: None,
+                    close_next: next,
+                    closed,
+                    geometry_changed: true,
+                };
+                Outcome::Written(Box::new(written))
+            }))
         }
         action => rpc_actions::run_action(client, action).await,
     }
