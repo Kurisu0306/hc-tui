@@ -6,6 +6,8 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.51 — 2026-12-21
+
 ### Added
 
 - hc-tui only: Quick Preview now supports `.html` / `.htm` files (including `sandbox:/...` report links) across local and remote machines with zero configuration:
