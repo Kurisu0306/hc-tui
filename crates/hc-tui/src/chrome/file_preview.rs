@@ -6,6 +6,8 @@ mod audio;
 mod bars;
 #[path = "file_preview_body.rs"]
 mod body;
+#[path = "file_preview_html.rs"]
+mod html;
 #[path = "file_preview_wrap.rs"]
 pub(crate) mod wrap;
 
@@ -77,6 +79,30 @@ pub(crate) struct PreviewAudioView<'a> {
     pub playback_error: Option<&'a str>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreviewHtmlMode {
+    Gallery,
+    Reader,
+    Source,
+}
+
+/// HTML report view state passed from `app::file_preview` to the renderer.
+pub(crate) struct PreviewHtmlView<'a> {
+    pub title: &'a str,
+    pub file_bytes: usize,
+    pub mode: PreviewHtmlMode,
+    pub image_idx: usize,
+    pub image_count: usize,
+    pub section_heading: &'a str,
+    pub section_note: &'a str,
+    pub caption: &'a str,
+    pub active_image: Option<PreviewImageView<'a>>,
+    pub decode_error: Option<&'a str>,
+    pub lines: &'a [String],
+    pub total_lines: usize,
+    pub truncated: bool,
+}
+
 pub(crate) enum FilePreviewViewStatus<'a> {
     Loading,
     Error(&'a str),
@@ -88,6 +114,7 @@ pub(crate) enum FilePreviewViewStatus<'a> {
     },
     Image(PreviewImageView<'a>),
     Audio(PreviewAudioView<'a>),
+    Html(Box<PreviewHtmlView<'a>>),
 }
 
 /// Rendered hit rectangles and scroll metrics returned to `App`.
@@ -95,6 +122,7 @@ pub(crate) enum FilePreviewViewStatus<'a> {
 pub(crate) struct FilePreviewRender {
     pub area: Rect,
     pub body: Rect,
+    pub image_area: Rect,
     pub cancel: Rect,
     pub scrollbar: Rect,
     pub audio_seek_bar: Rect,
@@ -186,6 +214,7 @@ pub(crate) fn render(
         inner.height.saturating_sub(3),
     );
     let mut audio_seek_bar = Rect::default();
+    let mut image_area = Rect::default();
     let mut top_line_idx = 0usize;
     let (scrollbar, metrics, max_scroll, viewport_rows) = match view.status {
         FilePreviewViewStatus::Loading => {
@@ -240,6 +269,7 @@ pub(crate) fn render(
             )
         }
         FilePreviewViewStatus::Image(ref img) => {
+            image_area = body_rect;
             if !img.use_kitty_graphics {
                 body::render_halfblock_image(buf, body_rect, img, bg);
             }
@@ -259,12 +289,43 @@ pub(crate) fn render(
                 usize::from(body_rect.height.max(1)),
             )
         }
+        FilePreviewViewStatus::Html(ref doc) => match doc.mode {
+            PreviewHtmlMode::Gallery => {
+                image_area = html::render_html_gallery_body(buf, body_rect, doc, palette, bg);
+                (
+                    Rect::default(),
+                    None,
+                    0,
+                    usize::from(body_rect.height.max(1)),
+                )
+            }
+            PreviewHtmlMode::Reader | PreviewHtmlMode::Source => {
+                let res = body::render_code_body(
+                    buf,
+                    body_rect,
+                    view,
+                    1,
+                    doc.total_lines,
+                    doc.lines,
+                    palette,
+                    bg,
+                );
+                top_line_idx = res.top_line_idx;
+                (
+                    res.scrollbar,
+                    res.metrics,
+                    res.max_scroll,
+                    res.viewport_rows,
+                )
+            }
+        },
     };
 
     bars::render_footer(buf, inner, view, top_line_idx, palette, bg);
     Some(FilePreviewRender {
         area: geom.outer,
         body: body_rect,
+        image_area,
         cancel: close,
         scrollbar,
         audio_seek_bar,
@@ -317,6 +378,11 @@ fn render_header_title(
         FilePreviewViewStatus::Ready {
             truncated: true, ..
         } => " [partial]",
+        FilePreviewViewStatus::Html(ref doc)
+            if doc.mode == PreviewHtmlMode::Source && doc.truncated =>
+        {
+            " [partial]"
+        }
         _ => "",
     };
     let suffix_w =
@@ -414,6 +480,13 @@ fn render_sub_row(
             &meta,
             Style::default().fg(palette.overlay1).bg(bg),
         );
+        return None;
+    }
+    if let FilePreviewViewStatus::Html(ref doc) = view.status
+        && !view.search_focused
+        && view.query.as_str().is_empty()
+    {
+        html::render_html_sub_row(buf, x, y, width, doc, palette, bg);
         return None;
     }
     if view.search_focused {

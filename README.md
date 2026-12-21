@@ -109,6 +109,7 @@ See [docs/install.md](docs/install.md) for checksum tools, package-manager safeg
         <li><strong>Code &amp; text:</strong> async <code>file.read</code> / <code>machine.exec</code>, range highlighting, <code>/</code> search (<code>n</code>/<code>N</code>), <code>c</code> OSC 52 copy, <code>e</code> ephemeral <code>$EDITOR</code> on that host, and <code>o</code> custom <code>[ui] file_link_opener</code>.</li>
         <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, <code>.bmp</code> via full-res Kitty graphics or 24-bit TrueColor half-block fallback.</li>
         <li><strong>Audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, <code>.flac</code> decoded in pure Rust (<code>symphonia</code>, zero C deps) with waveform, clickable seek bar, <code>Space</code> play/pause, <code>←</code>/<code>→</code> seek, and chunked remote transfer.</li>
+        <li><strong>HTML:</strong> <code>.html</code>, <code>.htm</code> zero-config Gallery (embedded <code>data:image/*</code> &amp; local images with section captions via Kitty graphics or half-block), Reader (<code>t</code>, wrapped outline &amp; <code>/</code> search), Source (<code>s</code>), and host browser launch (<code>o</code>, local or private <code>0600</code> remote temp copy).</li>
       </ul>
     </td>
     <td width="50%" valign="top">

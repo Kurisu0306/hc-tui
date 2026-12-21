@@ -7,12 +7,13 @@ use hc_proto::watch::OpenRpc;
 use ratatui::layout::Rect;
 
 use super::App;
+use super::file_preview_html::{HtmlPreviewState, HtmlViewMode};
 use super::file_preview_image::LoadedImage;
 use super::file_preview_player::AudioPreviewState;
 use super::file_preview_worker::{self, PreviewContent, ReadRequest, ReadResponse};
 use crate::chrome::file_preview::{
-    FilePreviewView, FilePreviewViewStatus, PreviewAudioView, PreviewImageView, SearchMatch,
-    preview_body_size, wrap,
+    FilePreviewView, FilePreviewViewStatus, PreviewAudioView, PreviewHtmlMode, PreviewHtmlView,
+    PreviewImageView, SearchMatch, preview_body_size, wrap,
 };
 use crate::chrome::text_editor::TextEditor;
 use crate::config::FileLinkAction;
@@ -40,6 +41,7 @@ pub(super) enum FilePreviewStatus {
     },
     Image(LoadedImage),
     Audio(AudioPreviewState),
+    Html(Box<HtmlPreviewState>),
 }
 
 pub(super) struct FilePreviewModal {
@@ -67,6 +69,22 @@ impl FilePreviewModal {
         display_path_with_home(&self.resolved_path, self.home.as_deref())
     }
 
+    pub(super) fn text_window(&self) -> Option<(usize, usize, &[String])> {
+        match &self.status {
+            FilePreviewStatus::Ready {
+                first_line,
+                total_lines,
+                lines,
+                ..
+            } => Some((*first_line, *total_lines, lines)),
+            FilePreviewStatus::Html(html) => {
+                let (total_lines, lines, _) = html.active_text_lines()?;
+                Some((1, total_lines, lines))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn recompute_matches(&mut self) {
         self.matches.clear();
         self.active_match = None;
@@ -74,9 +92,10 @@ impl FilePreviewModal {
         if needle.is_empty() {
             return;
         }
-        let FilePreviewStatus::Ready { lines, .. } = &self.status else {
+        let Some((_, _, lines)) = self.text_window() else {
             return;
         };
+        let mut matches = Vec::new();
         for (line_idx, line) in lines.iter().enumerate() {
             let lower = line.to_lowercase();
             let mut from = 0usize;
@@ -87,7 +106,7 @@ impl FilePreviewModal {
                 let start = from + rel;
                 let end = start + needle.len();
                 if line.is_char_boundary(start) && line.is_char_boundary(end) {
-                    self.matches.push(SearchMatch {
+                    matches.push(SearchMatch {
                         line_idx,
                         byte_start: start,
                         byte_end: end,
@@ -96,6 +115,7 @@ impl FilePreviewModal {
                 from = end.max(start + 1);
             }
         }
+        self.matches = matches;
         if !self.matches.is_empty() {
             let idx = self
                 .matches
@@ -117,32 +137,27 @@ impl FilePreviewModal {
         body_width: u16,
         viewport_rows: usize,
     ) {
-        let FilePreviewStatus::Ready {
-            first_line,
-            total_lines,
-            lines,
-            ..
-        } = &self.status
-        else {
+        let Some((first_line, total_lines, lines)) = self.text_window() else {
             return;
         };
         let rows = viewport_rows.max(1);
-        if self.wrap {
+        let next_scroll = if self.wrap {
             let (target_row, total_rows) = wrap::visual_row_for_location(
                 lines,
-                *first_line,
-                *total_lines,
+                first_line,
+                total_lines,
                 line_idx,
                 byte_offset,
                 body_width,
                 rows,
             );
             let max_scroll = total_rows.saturating_sub(rows);
-            self.scroll = target_row.saturating_sub(rows / 3).min(max_scroll);
+            target_row.saturating_sub(rows / 3).min(max_scroll)
         } else {
             let max_scroll = lines.len().saturating_sub(rows);
-            self.scroll = line_idx.saturating_sub(rows / 3).min(max_scroll);
-        }
+            line_idx.saturating_sub(rows / 3).min(max_scroll)
+        };
+        self.scroll = next_scroll;
     }
 
     pub(super) fn toggle_wrap(
@@ -153,33 +168,28 @@ impl FilePreviewModal {
     ) {
         self.wrap = !self.wrap;
         self.horiz_scroll = 0;
-        let FilePreviewStatus::Ready {
-            first_line,
-            total_lines,
-            lines,
-            ..
-        } = &self.status
-        else {
+        let Some((first_line, total_lines, lines)) = self.text_window() else {
             self.scroll = 0;
             return;
         };
         let rows = viewport_rows.max(1);
-        if self.wrap {
+        let next_scroll = if self.wrap {
             let (target_row, total_rows) = wrap::visual_row_for_location(
                 lines,
-                *first_line,
-                *total_lines,
+                first_line,
+                total_lines,
                 top_line_idx,
                 None,
                 body_width,
                 rows,
             );
             let max_scroll = total_rows.saturating_sub(rows);
-            self.scroll = target_row.min(max_scroll);
+            target_row.min(max_scroll)
         } else {
             let max_scroll = lines.len().saturating_sub(rows);
-            self.scroll = top_line_idx.min(max_scroll);
-        }
+            top_line_idx.min(max_scroll)
+        };
+        self.scroll = next_scroll;
     }
 }
 
@@ -360,6 +370,17 @@ impl App {
                         modal.matches.clear();
                         modal.active_match = None;
                     }
+                    PreviewContent::Html(loaded) => {
+                        modal.status =
+                            FilePreviewStatus::Html(Box::new(HtmlPreviewState::new(*loaded)));
+                        modal.pending_center_target = false;
+                        modal.search_focused = false;
+                        modal.query.clear();
+                        modal.matches.clear();
+                        modal.active_match = None;
+                        modal.scroll = 0;
+                        modal.horiz_scroll = 0;
+                    }
                 }
             }
             Err(err) => {
@@ -462,6 +483,41 @@ impl App {
                     finished: track.is_finished(),
                     playback_error: track.playback_error.as_deref(),
                 })
+            }
+            FilePreviewStatus::Html(html) => {
+                let mode = match html.mode {
+                    HtmlViewMode::Gallery => PreviewHtmlMode::Gallery,
+                    HtmlViewMode::Reader => PreviewHtmlMode::Reader,
+                    HtmlViewMode::Source => PreviewHtmlMode::Source,
+                };
+                let fig = html.active_figure();
+                let active_image = html.active_image().map(|img| PreviewImageView {
+                    format_label: img.format_label,
+                    orig_width: img.orig_width,
+                    orig_height: img.orig_height,
+                    width: img.width,
+                    height: img.height,
+                    file_bytes: img.file_bytes,
+                    rgba: &img.rgba,
+                    use_kitty_graphics,
+                });
+                let (total_lines, lines, truncated) =
+                    html.active_text_lines().unwrap_or((0, &[], false));
+                FilePreviewViewStatus::Html(Box::new(PreviewHtmlView {
+                    title: &html.loaded.title,
+                    file_bytes: html.loaded.file_bytes,
+                    mode,
+                    image_idx: html.image_idx,
+                    image_count: html.loaded.figures.len(),
+                    section_heading: fig.map_or("", |f| f.section_heading.as_str()),
+                    section_note: fig.map_or("", |f| f.section_note.as_str()),
+                    caption: fig.map_or("", |f| f.caption.as_str()),
+                    active_image,
+                    decode_error: html.decode_error.as_deref(),
+                    lines,
+                    total_lines,
+                    truncated,
+                }))
             }
         };
         let target_start = modal.link.line.map(|n| n as usize);

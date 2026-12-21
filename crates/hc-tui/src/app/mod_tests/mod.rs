@@ -17,6 +17,7 @@ mod endpoint_nav_b;
 mod endpoint_reveal;
 mod file_preview;
 mod file_preview_audio;
+mod file_preview_html;
 mod float_draw;
 mod float_mouse;
 mod float_size;

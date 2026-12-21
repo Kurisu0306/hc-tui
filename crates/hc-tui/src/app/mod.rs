@@ -29,6 +29,11 @@ mod file_preview_actions;
 mod file_preview_audio;
 mod file_preview_audio_decode;
 mod file_preview_fallback;
+pub(crate) mod file_preview_html;
+mod file_preview_html_actions;
+mod file_preview_html_load;
+mod file_preview_html_parse;
+mod file_preview_html_tokens;
 pub(crate) mod file_preview_image;
 mod file_preview_input;
 pub(crate) mod file_preview_player;
@@ -193,6 +198,9 @@ pub struct App {
     open_external: crate::file_links::ExternalOpener,
     /// Injectable host audio playback spawner for audio Quick Preview (tests use stubs).
     audio_player_spawner: file_preview_player::AudioPlayerSpawner,
+    /// RAII temporary `.html` files materialized when opening remote HTML in
+    /// the local host browser; kept alive until `App` drops (bounded FIFO).
+    preview_temp_files: Vec<file_preview_html::TempHtmlFile>,
     /// Subtle bottom-row link hint shown only while holding `Ctrl`/`Super` over a link.
     link_hover: Option<file_preview::LinkHover>,
     /// The installer run in flight or finished, if any.

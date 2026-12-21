@@ -82,6 +82,54 @@ impl App {
             self.sched.mark_dirty(now);
             return;
         }
+        if let super::file_preview::FilePreviewStatus::Html(html) = &mut modal.status
+            && html.mode == super::file_preview_html::HtmlViewMode::Gallery
+        {
+            match code {
+                KeyCode::Esc => self.file_preview = None,
+                KeyCode::Char('q') if modifiers.is_empty() => self.file_preview = None,
+                KeyCode::Left
+                | KeyCode::Up
+                | KeyCode::PageUp
+                | KeyCode::Char('h')
+                | KeyCode::Char('k')
+                    if modifiers.is_empty() =>
+                {
+                    html.step_image(-1);
+                }
+                KeyCode::Right
+                | KeyCode::Down
+                | KeyCode::PageDown
+                | KeyCode::Char('l')
+                | KeyCode::Char('j')
+                | KeyCode::Char(' ')
+                    if modifiers.is_empty() =>
+                {
+                    html.step_image(1);
+                }
+                KeyCode::Home | KeyCode::Char('g') if modifiers.is_empty() => html.select_image(0),
+                KeyCode::End | KeyCode::Char('G') => {
+                    let last = html.loaded.figures.len().saturating_sub(1);
+                    html.select_image(last);
+                }
+                KeyCode::Char('t') | KeyCode::Tab if modifiers.is_empty() => {
+                    html.mode = super::file_preview_html::HtmlViewMode::Reader;
+                    modal.scroll = 0;
+                    modal.horiz_scroll = 0;
+                }
+                KeyCode::Char('s') if modifiers.is_empty() => {
+                    html.mode = super::file_preview_html::HtmlViewMode::Source;
+                    modal.scroll = 0;
+                    modal.horiz_scroll = 0;
+                }
+                KeyCode::Char('c') if modifiers.is_empty() => self.copy_preview_path(),
+                KeyCode::Char('e') if modifiers.is_empty() => self.edit_preview_in_popup(),
+                KeyCode::Char('o') if modifiers.is_empty() => self.open_html_in_browser(),
+                _ => {}
+            }
+            self.sched.mark_dirty(Instant::now());
+            return;
+        }
         if modal.search_focused {
             if let Some(changed) = modal.query.handle_key(key) {
                 if changed {
@@ -164,9 +212,56 @@ impl App {
             }
             KeyCode::Char('n') if modifiers.is_empty() => self.step_preview_match(true),
             KeyCode::Char('N') => self.step_preview_match(false),
+            KeyCode::Char('t') | KeyCode::Tab if modifiers.is_empty() => {
+                if let super::file_preview::FilePreviewStatus::Html(html) = &mut modal.status {
+                    let next = match html.mode {
+                        super::file_preview_html::HtmlViewMode::Source => {
+                            Some(super::file_preview_html::HtmlViewMode::Reader)
+                        }
+                        super::file_preview_html::HtmlViewMode::Reader
+                            if !html.loaded.figures.is_empty() =>
+                        {
+                            Some(super::file_preview_html::HtmlViewMode::Gallery)
+                        }
+                        _ => None,
+                    };
+                    if let Some(next) = next {
+                        html.mode = next;
+                        modal.scroll = 0;
+                        modal.horiz_scroll = 0;
+                        modal.search_focused = false;
+                        modal.query.clear();
+                        modal.matches.clear();
+                        modal.active_match = None;
+                    }
+                }
+            }
+            KeyCode::Char('s') if modifiers.is_empty() => {
+                if let super::file_preview::FilePreviewStatus::Html(html) = &mut modal.status {
+                    html.mode = match html.mode {
+                        super::file_preview_html::HtmlViewMode::Source => {
+                            if !html.loaded.figures.is_empty() {
+                                super::file_preview_html::HtmlViewMode::Gallery
+                            } else {
+                                super::file_preview_html::HtmlViewMode::Reader
+                            }
+                        }
+                        super::file_preview_html::HtmlViewMode::Reader
+                        | super::file_preview_html::HtmlViewMode::Gallery => {
+                            super::file_preview_html::HtmlViewMode::Source
+                        }
+                    };
+                    modal.scroll = 0;
+                    modal.horiz_scroll = 0;
+                    modal.search_focused = false;
+                    modal.query.clear();
+                    modal.matches.clear();
+                    modal.active_match = None;
+                }
+            }
             KeyCode::Char('c') if modifiers.is_empty() => self.copy_preview_path(),
             KeyCode::Char('e') if modifiers.is_empty() => self.edit_preview_in_popup(),
-            KeyCode::Char('o') if modifiers.is_empty() => self.open_preview_external(),
+            KeyCode::Char('o') if modifiers.is_empty() => self.open_html_in_browser(),
             _ if character == Some('/') => modal.search_focused = true,
             _ => {}
         }
@@ -196,12 +291,24 @@ impl App {
         match mouse.kind {
             MouseEventKind::ScrollUp => {
                 if let Some(modal) = self.file_preview.as_mut() {
-                    modal.scroll = modal.scroll.saturating_sub(3);
+                    if let super::file_preview::FilePreviewStatus::Html(html) = &mut modal.status
+                        && html.mode == super::file_preview_html::HtmlViewMode::Gallery
+                    {
+                        html.step_image(-1);
+                    } else {
+                        modal.scroll = modal.scroll.saturating_sub(3);
+                    }
                 }
             }
             MouseEventKind::ScrollDown => {
                 if let Some(modal) = self.file_preview.as_mut() {
-                    modal.scroll = (modal.scroll + 3).min(max_scroll);
+                    if let super::file_preview::FilePreviewStatus::Html(html) = &mut modal.status
+                        && html.mode == super::file_preview_html::HtmlViewMode::Gallery
+                    {
+                        html.step_image(1);
+                    } else {
+                        modal.scroll = (modal.scroll + 3).min(max_scroll);
+                    }
                 }
             }
             MouseEventKind::ScrollLeft => {

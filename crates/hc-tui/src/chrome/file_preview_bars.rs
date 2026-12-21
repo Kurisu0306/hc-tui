@@ -9,7 +9,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::super::dialogs::contrast;
 use super::super::palette::Palette;
 use super::super::render::{put_right_text, put_text};
-use super::{FilePreviewView, FilePreviewViewStatus};
+use super::{FilePreviewView, FilePreviewViewStatus, PreviewHtmlMode};
 
 pub(super) fn render_footer(
     buf: &mut Buffer,
@@ -22,27 +22,20 @@ pub(super) fn render_footer(
     let y = inner.bottom() - 1;
     let is_image = matches!(view.status, FilePreviewViewStatus::Image(_));
     let is_audio = matches!(view.status, FilePreviewViewStatus::Audio(_));
-    let hints = if view.search_focused {
-        "enter confirm \u{00b7} \u{2191}\u{2193} scroll \u{00b7} esc clear"
-    } else if is_audio && view.has_external_opener {
-        "space play/pause \u{00b7} \u{2190}/\u{2192} seek \u{00b1}5s \u{00b7} r replay \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
-    } else if is_audio {
-        "space play/pause \u{00b7} \u{2190}/\u{2192} seek \u{00b1}5s \u{00b7} r replay \u{00b7} c copy \u{00b7} esc close"
-    } else if is_image && view.has_external_opener {
-        "c copy path \u{00b7} o open \u{00b7} esc close"
-    } else if is_image {
-        "c copy path \u{00b7} esc close"
-    } else if view.wrap && view.has_external_opener {
-        "j/k scroll \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
-    } else if view.wrap {
-        "j/k scroll \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} esc close"
-    } else if view.has_external_opener {
-        "j/k scroll \u{00b7} h/l pan \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
-    } else {
-        "j/k scroll \u{00b7} h/l pan \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} esc close"
-    };
     let right_text = if view.copied_badge {
         "copied path".to_owned()
+    } else if let FilePreviewViewStatus::Html(ref doc) = view.status {
+        match doc.mode {
+            PreviewHtmlMode::Gallery => format!("{}/{}", doc.image_idx + 1, doc.image_count),
+            PreviewHtmlMode::Reader | PreviewHtmlMode::Source => {
+                if doc.lines.is_empty() {
+                    "0 lines".to_owned()
+                } else {
+                    let top = 1 + top_line_idx.min(doc.lines.len().saturating_sub(1));
+                    format!("L{top}/{}", doc.total_lines)
+                }
+            }
+        }
     } else if let FilePreviewViewStatus::Ready {
         first_line,
         total_lines,
@@ -61,12 +54,33 @@ pub(super) fn render_footer(
     };
     let right_w = u16::try_from(right_text.len()).unwrap_or(0);
     let left_w = inner.width.saturating_sub(right_w + 1);
+    let hints: std::borrow::Cow<'static, str> = if view.search_focused {
+        "enter confirm \u{00b7} \u{2191}\u{2193} scroll \u{00b7} esc clear".into()
+    } else if let FilePreviewViewStatus::Html(ref doc) = view.status {
+        html_footer_hints(doc, view.wrap, usize::from(left_w)).into()
+    } else if is_audio && view.has_external_opener {
+        "space play/pause \u{00b7} \u{2190}/\u{2192} seek \u{00b1}5s \u{00b7} r replay \u{00b7} c copy \u{00b7} o open \u{00b7} esc close".into()
+    } else if is_audio {
+        "space play/pause \u{00b7} \u{2190}/\u{2192} seek \u{00b1}5s \u{00b7} r replay \u{00b7} c copy \u{00b7} esc close".into()
+    } else if is_image && view.has_external_opener {
+        "c copy path \u{00b7} o open \u{00b7} esc close".into()
+    } else if is_image {
+        "c copy path \u{00b7} esc close".into()
+    } else if view.wrap && view.has_external_opener {
+        "j/k scroll \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close".into()
+    } else if view.wrap {
+        "j/k scroll \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} esc close".into()
+    } else if view.has_external_opener {
+        "j/k scroll \u{00b7} h/l pan \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close".into()
+    } else {
+        "j/k scroll \u{00b7} h/l pan \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} esc close".into()
+    };
     put_text(
         buf,
         inner.x,
         y,
         left_w,
-        hints,
+        &hints,
         Style::default().fg(palette.overlay0).bg(bg),
     );
     if !right_text.is_empty() {
@@ -86,6 +100,80 @@ pub(super) fn render_footer(
             right_style,
         );
     }
+}
+
+fn html_footer_hints(doc: &super::PreviewHtmlView<'_>, wrap: bool, budget: usize) -> String {
+    let mut full: Vec<&str> = Vec::new();
+    match doc.mode {
+        PreviewHtmlMode::Gallery => {
+            full.push("\u{2190}/\u{2192} image");
+            full.push("t reader");
+            full.push("s source");
+        }
+        PreviewHtmlMode::Reader => {
+            full.push("j/k scroll");
+            if !wrap {
+                full.push("h/l pan");
+            }
+            full.push("w wrap");
+            full.push("/ search");
+            if doc.image_count > 0 {
+                full.push("t gallery");
+            }
+            full.push("s source");
+        }
+        PreviewHtmlMode::Source => {
+            full.push("j/k scroll");
+            if !wrap {
+                full.push("h/l pan");
+            }
+            full.push("w wrap");
+            full.push("/ search");
+            full.push(if doc.image_count > 0 {
+                "s gallery"
+            } else {
+                "s reader"
+            });
+            full.push("e edit");
+        }
+    }
+    full.push("o browser");
+    full.push("c copy");
+    full.push("esc close");
+    let wide = full.join(" \u{00b7} ");
+    if UnicodeWidthStr::width(wide.as_str()) <= budget {
+        return wide;
+    }
+
+    // Compact fallback keeps mode switches and `o browser` visible even inside
+    // narrow (~80-column) terminals.
+    let mut compact: Vec<&str> = Vec::new();
+    match doc.mode {
+        PreviewHtmlMode::Gallery => {
+            compact.push("\u{2190}/\u{2192}");
+            compact.push("t reader");
+            compact.push("s src");
+        }
+        PreviewHtmlMode::Reader => {
+            compact.push("/");
+            if doc.image_count > 0 {
+                compact.push("t gallery");
+            }
+            compact.push("s src");
+        }
+        PreviewHtmlMode::Source => {
+            compact.push(if doc.image_count > 0 {
+                "s gallery"
+            } else {
+                "s reader"
+            });
+            compact.push("e edit");
+        }
+    }
+    compact.push("o browser");
+    compact.push("c copy");
+    compact.push("esc");
+    compact.join(" \u{00b7} ")
 }
 
 pub(super) fn left_truncate_path(path: &str, max_width: usize) -> String {

@@ -18,8 +18,10 @@ use tokio::sync::mpsc;
 
 use super::file_preview_audio::{LoadedAudio, load_audio};
 use super::file_preview_fallback::{build_loaded_preview, read_local_file, try_rpc_machine_exec};
+use super::file_preview_html::LoadedHtml;
+use super::file_preview_html_load::load_html;
 use super::file_preview_image::{LoadedImage, load_image};
-use crate::file_links::{is_audio_path, is_image_path, resolve_path};
+use crate::file_links::{is_audio_path, is_html_path, is_image_path, resolve_path};
 use crate::selection::base64_decode;
 
 /// Maximum number of lines requested per preview window.
@@ -50,6 +52,7 @@ pub(super) enum PreviewContent {
     },
     Image(LoadedImage),
     Audio(LoadedAudio),
+    Html(Box<LoadedHtml>),
 }
 
 #[derive(Debug, Clone)]
@@ -106,6 +109,7 @@ async fn execute_read(
 ) -> Result<LoadedPreview, ReadError> {
     let image_mode = is_image_path(&req.raw_path);
     let audio_mode = !image_mode && is_audio_path(&req.raw_path);
+    let html_mode = !image_mode && !audio_mode && is_html_path(&req.raw_path);
     if let Some(opener) = open {
         if client.as_ref().is_none_or(Client::is_closed) {
             homes.clear();
@@ -125,6 +129,9 @@ async fn execute_read(
             }
             if audio_mode {
                 return load_audio(Some(conn), req, resolved, home).await;
+            }
+            if html_mode {
+                return load_html(Some(conn), req, resolved, home).await;
             }
             match try_rpc_file_read(conn, req, &resolved, &home).await {
                 RpcOutcome::Done(res) => return res,
@@ -158,6 +165,9 @@ async fn execute_read(
     }
     if audio_mode {
         return load_audio(None, req, resolved, home).await;
+    }
+    if html_mode {
+        return load_html(None, req, resolved, home).await;
     }
     if !req.local_fallback {
         return Err(ReadError {

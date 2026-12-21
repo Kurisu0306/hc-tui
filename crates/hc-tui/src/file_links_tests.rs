@@ -286,3 +286,33 @@ fn detects_audio_paths_and_bare_filenames() {
     let mp3 = parse_plain_file_token("cue.mp3").expect("bare mp3");
     assert_eq!(mp3.path, "cue.mp3");
 }
+
+#[test]
+fn detects_html_paths_bare_names_and_sandbox_html_links() {
+    assert!(is_html_path("report.html"));
+    assert!(is_html_path("/mnt/data/INDEX.HTM"));
+    assert!(!is_html_path(".html"));
+    assert!(!is_html_path("notes.txt"));
+    assert!(!is_html_path("shot.png"));
+
+    let line = "see review report (sandbox:/mnt/data/review-1221.html) now";
+    let pos = line.find("sandbox:").unwrap() + 12;
+    assert_eq!(
+        file_link_at_byte(line, pos),
+        Some(FileLink {
+            raw: "sandbox:/mnt/data/review-1221.html".into(),
+            path: "/mnt/data/review-1221.html".into(),
+            line: None,
+            end_line: None,
+            column: None,
+        })
+    );
+    assert_eq!(
+        parse_plain_file_token("report.html").map(|l| l.path),
+        Some("report.html".into())
+    );
+    assert_eq!(
+        parse_plain_file_token("index.htm").map(|l| l.path),
+        Some("index.htm".into())
+    );
+}

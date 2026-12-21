@@ -70,12 +70,18 @@ impl App {
     }
 
     pub(super) fn edit_preview_in_popup(&mut self) {
+        let top_line_idx = self.file_preview_hits.top_line_idx;
         let Some(modal) = self.file_preview.take() else {
             return;
         };
         let line = modal.link.line.or_else(|| match &modal.status {
             FilePreviewStatus::Ready { first_line, .. } => {
                 u32::try_from(first_line.saturating_add(modal.scroll)).ok()
+            }
+            FilePreviewStatus::Html(html)
+                if html.mode == super::file_preview_html::HtmlViewMode::Source =>
+            {
+                u32::try_from(1usize.saturating_add(top_line_idx)).ok()
             }
             _ => None,
         });
@@ -298,8 +304,8 @@ impl App {
         }
     }
 
-    /// Returns the centered Kitty graphics placement for an open image preview
-    /// modal when `terminal.kitty_graphics` is enabled.
+    /// Returns the centered Kitty graphics placement for an open image or HTML
+    /// gallery preview modal when `terminal.kitty_graphics` is enabled.
     pub(super) fn preview_graphics_wanted(&self) -> Vec<crate::kitty_graphics::Wanted> {
         if !self.host_graphics_enabled() {
             return Vec::new();
@@ -307,10 +313,14 @@ impl App {
         let Some(modal) = self.file_preview.as_ref() else {
             return Vec::new();
         };
-        let FilePreviewStatus::Image(img) = &modal.status else {
+        let Some((img, image_id, generation)) = active_preview_kitty_image(modal) else {
             return Vec::new();
         };
-        let body = self.file_preview_hits.body;
+        let body = if !self.file_preview_hits.image_area.is_empty() {
+            self.file_preview_hits.image_area
+        } else {
+            self.file_preview_hits.body
+        };
         if body.is_empty() || img.width == 0 || img.height == 0 {
             return Vec::new();
         }
@@ -332,7 +342,6 @@ impl App {
             .clamp(1, u32::from(body.height));
         let col = (u32::from(body.width).saturating_sub(cols) / 2) as i32;
         let row = (u32::from(body.height).saturating_sub(rows) / 2) as i32;
-        let image_id = (modal.seq as u32).max(1);
         vec![crate::kitty_graphics::Wanted {
             pane: super::file_preview::PREVIEW_GRAPHICS_PANE.to_owned(),
             area: body,
@@ -342,7 +351,7 @@ impl App {
                 width: img.width,
                 height: img.height,
                 format: hc_vt::KittyFormat::Rgba,
-                generation: modal.seq,
+                generation,
             },
             placement: hc_vt::KittyPlacement {
                 image_id,
@@ -372,21 +381,42 @@ impl App {
         image_id: u32,
     ) -> Option<(hc_vt::KittyImageInfo, &[u8])> {
         let modal = self.file_preview.as_ref()?;
-        if (modal.seq as u32).max(1) != image_id {
+        let (img, active_id, generation) = active_preview_kitty_image(modal)?;
+        if active_id != image_id {
             return None;
         }
-        let FilePreviewStatus::Image(img) = &modal.status else {
-            return None;
-        };
         Some((
             hc_vt::KittyImageInfo {
                 id: image_id,
                 width: img.width,
                 height: img.height,
                 format: hc_vt::KittyFormat::Rgba,
-                generation: modal.seq,
+                generation,
             },
             img.rgba.as_slice(),
         ))
+    }
+}
+
+fn active_preview_kitty_image(
+    modal: &super::file_preview::FilePreviewModal,
+) -> Option<(&super::file_preview_image::LoadedImage, u32, u64)> {
+    match &modal.status {
+        FilePreviewStatus::Image(img) => Some((img, (modal.seq as u32).max(1), modal.seq)),
+        FilePreviewStatus::Html(html)
+            if html.mode == super::file_preview_html::HtmlViewMode::Gallery =>
+        {
+            let img = html.active_image()?;
+            let id = ((modal.seq as u32)
+                .wrapping_mul(128)
+                .wrapping_add(html.image_idx as u32 + 1))
+            .max(1);
+            let generation = modal
+                .seq
+                .wrapping_mul(1024)
+                .wrapping_add(html.image_idx as u64 + 1);
+            Some((img, id, generation))
+        }
+        _ => None,
     }
 }

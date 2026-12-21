@@ -20,6 +20,12 @@ pub(crate) fn is_audio_path(path: &str) -> bool {
     has_extension_in(path, &["mp3", "wav", "ogg", "flac"])
 }
 
+/// True when `path` carries an HTML file extension handled by the built-in
+/// HTML report previewer.
+pub(crate) fn is_html_path(path: &str) -> bool {
+    has_extension_in(path, &["html", "htm"])
+}
+
 fn has_extension_in(path: &str, exts: &[&str]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     let Some((stem, ext)) = name.rsplit_once('.') else {
@@ -280,10 +286,10 @@ fn has_known_bare_extension(name: &str) -> bool {
     const EXTS: &[&str] = &[
         "rs", "py", "md", "txt", "toml", "json", "jsonl", "yaml", "yml", "sh", "bash", "zsh",
         "fish", "js", "mjs", "cjs", "ts", "tsx", "jsx", "go", "c", "h", "cc", "cpp", "hpp", "java",
-        "kt", "swift", "rb", "php", "lua", "zig", "nix", "sql", "css", "scss", "html", "xml",
-        "svg", "png", "jpg", "jpeg", "gif", "webp", "bmp", "mp3", "wav", "ogg", "flac", "ini",
-        "cfg", "conf", "env", "lock", "log", "csv", "diff", "patch", "proto", "graphql", "vue",
-        "svelte",
+        "kt", "swift", "rb", "php", "lua", "zig", "nix", "sql", "css", "scss", "html", "htm",
+        "xml", "svg", "png", "jpg", "jpeg", "gif", "webp", "bmp", "mp3", "wav", "ogg", "flac",
+        "ini", "cfg", "conf", "env", "lock", "log", "csv", "diff", "patch", "proto", "graphql",
+        "vue", "svelte",
     ];
     EXTS.iter().any(|known| ext.eq_ignore_ascii_case(known))
 }

@@ -123,11 +123,11 @@ cursor (checking OSC 8 links first and falling back to plain text across soft-wr
 
 - **`http://` and `https://` URLs** open directly on the client host via `xdg-open` (Linux) or
   `open` (macOS).
-- **File links (hc-tui only)** — OSC 8 `file://` URIs (empty authority or `localhost`) and
-  plain-text paths (`~/...`, `./...`, `../...`, `$PWD/...`, `$HOME/...`, `/...`, or relative
-  paths with `:line`, `:line:col`, `:start-end`, or `#Lstart[-Lend]` suffixes) — open in the
-  built-in read-only **Quick Preview** modal by default. File links are never passed to
-  `xdg-open` or `open`.
+- **File links (hc-tui only)** — OSC 8 `file://` URIs (empty authority or `localhost`),
+  `sandbox:/...` paths, and plain-text paths (`~/...`, `./...`, `../...`, `$PWD/...`,
+  `$HOME/...`, `/...`, or relative paths with `:line`, `:line:col`, `:start-end`, or
+  `#Lstart[-Lend]` suffixes) — open in the built-in read-only **Quick Preview** modal by default.
+  Non-HTML file links are never passed to `xdg-open` or `open`.
 
 If there is no link under the cursor, the click keeps its normal pane behavior.
 
@@ -152,18 +152,38 @@ rate, channel layout, duration, size, a live waveform, and a clickable progress 
 the client host's available audio backend (`pw-play`, `paplay`, `ffplay`, `play`, or `aplay` on
 Linux; `afplay` on macOS) and stops immediately when the modal closes.
 
+HTML links (`.html`, `.htm`, up to 64 MiB locally or fetched in chunks up to 48 MiB via
+`machine.exec` on remote machines) open with zero configuration in a three-mode HTML preview:
+
+- **Gallery** (default when the page contains embedded `data:image/*` figures — in DOM `<img>`
+  tags or inline `<script>` data — or local relative images): renders each figure's section
+  heading, context note, and `<figcaption>`/`alt` caption above a centered Kitty graphics image
+  (or 24-bit half-block fallback), stepping across slides with
+  `Left`/`Right`/`h`/`l`/`j`/`k`/`PageUp`/`PageDown`/`Space` or the mouse wheel.
+- **Reader** (default when the page has no images, or toggled with `t`/`Tab`): renders an extracted
+  readable outline (headings, paragraphs, lists, tables, decoded entities, skipping scripts/styles)
+  with soft-wrap (`w`) and in-preview search (`/`).
+- **Source** (`s`): displays the HTML source (with long inline `data:*;base64,...` blobs collapsed
+  for readability) with line numbers, wrap, search, and `$EDITOR` jump (`e`).
+- **Host browser (`o`)**: opens the HTML file in `[ui] file_link_opener` when configured and
+  remote-compatible, otherwise falls back zero-config to the client host's system browser
+  (`xdg-open` on Linux, `open` on macOS), materializing remote HTML into a private `0600` local
+  temporary file cleaned up on exit.
+
 | Keys | Action |
 |---|---|
-| `j`, `k`, `Up`, `Down`, wheel | Scroll vertically (text preview) |
-| `PageUp`, `PageDown`, `Ctrl+U`, `Ctrl+D` | Page / half-page scroll (text preview) |
-| `g`, `Home`, `G`, `End` | Top or bottom of loaded window (text preview) |
-| `h`, `l`, `Left`, `Right`, `0` | Pan horizontally / reset column (text when unwrapped); seek ±5s / replay (audio) |
-| `w` | Toggle automatic soft line-wrapping (enabled by default in text preview) |
-| `Space`, `p` | Play / pause audio preview (`Shift+Left`/`Right` or `H`/`L` seeks ±15s, `r` replays) |
+| `j`, `k`, `Up`, `Down`, wheel | Scroll vertically (text / HTML Reader & Source); previous / next figure (HTML Gallery) |
+| `PageUp`, `PageDown`, `Ctrl+U`, `Ctrl+D` | Page / half-page scroll (text / HTML Reader & Source); previous / next figure (HTML Gallery) |
+| `g`, `Home`, `G`, `End` | Top or bottom of loaded window (text / Reader & Source); first / last figure (HTML Gallery) |
+| `h`, `l`, `Left`, `Right`, `0` | Pan horizontally / reset column (unwrapped text); seek ±5s / replay (audio); previous / next figure (HTML Gallery) |
+| `w` | Toggle automatic soft line-wrapping (enabled by default in text / HTML Reader & Source) |
+| `t`, `Tab` | Switch between HTML Gallery and Reader views |
+| `s` | Toggle HTML raw Source view |
+| `Space`, `p` | Play / pause audio preview (`Shift+Left`/`Right` or `H`/`L` seeks ±15s, `r` replays); `Space` advances HTML Gallery |
 | `/` | Search inside the preview (`Enter` confirms, `n` / `N` repeat, `Esc` clears) |
 | `e` | Open the file at the current/target line in an ephemeral `$EDITOR` popup on that machine |
 | `c` | Copy the resolved path (with `:line` / `:start-end` if present) via OSC 52 |
-| `o` | Run the configured `[ui] file_link_opener` command on the client host |
+| `o` | Run `[ui] file_link_opener` on the client host (for HTML, falls back zero-config to system browser) |
 | `Esc`, `q`, outside click | Close the preview modal (stops active audio playback) |
 
 Configure file-link behaviour in `~/.config/herdr/config.toml` (reloaded live with `Ctrl+B Shift+R`):
