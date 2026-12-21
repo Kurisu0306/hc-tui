@@ -74,7 +74,14 @@ impl Pane {
     /// never flushes under another: queued items are bound to the
     /// wire they were typed for.
     pub fn want(&mut self, spec: Option<Spec>) {
-        self.want_retained(spec, None);
+        self.want_retained_with_intent(spec, None, OpenIntent::LOCAL);
+    }
+
+    /// Sets the wanted target with an explicit attach intent (`OpenIntent::LOCAL`
+    /// vs `OpenIntent::PASSIVE`).
+    #[allow(dead_code)]
+    pub(crate) fn want_with_intent(&mut self, spec: Option<Spec>, intent: OpenIntent) {
+        self.want_retained_with_intent(spec, None, intent);
     }
 
     /// The same, carrying a screen handed over for the attach this call
@@ -82,12 +89,23 @@ impl Pane {
     /// core for the screen only, continuing it instead of replaying
     /// history.
     pub(crate) fn want_retained(&mut self, spec: Option<Spec>, retained: Option<Retained>) {
+        self.want_retained_with_intent(spec, retained, OpenIntent::LOCAL);
+    }
+
+    pub(crate) fn want_retained_with_intent(
+        &mut self,
+        spec: Option<Spec>,
+        retained: Option<Retained>,
+        intent: OpenIntent,
+    ) {
         let current = self.spec().cloned();
         if current == spec && retained.is_none() {
             return;
         }
         self.pending.clear();
         self.pending_bytes = 0;
+        self.allocation_changed_disconnected = false;
+        self.focus_changed_disconnected = false;
         // A spec change retires the retained screen only when a *different*
         // terminal follows — re-attaching the same one keeps its last
         // paint until fresh bytes land.
@@ -110,7 +128,7 @@ impl Pane {
         self.retained = retained;
         self.teardown(false);
         match spec {
-            Some(spec) => self.spawn(spec, false, 0),
+            Some(spec) => self.spawn(spec, intent, 0),
             None => {
                 self.retained = None;
                 self.warm_expect = None;
@@ -174,7 +192,7 @@ impl Pane {
             self.render_cache = None;
             self.initial = None;
             self.discard_pending_incarnation();
-            self.spawn(spec, true, 0);
+            self.spawn(spec, OpenIntent::RECOVERY, 0);
             return;
         }
         // The inventory's grid is the authoritative size record when
@@ -251,7 +269,7 @@ impl Pane {
                 // an unsupported core stays parked no matter how often
                 // the same-generation view republishes a live row.
                 if !permanent {
-                    self.spawn(spec, true, 0);
+                    self.spawn(spec, OpenIntent::RECOVERY, 0);
                 }
             }
             // A Down retry pending becomes Gone so the banner reflects
@@ -271,7 +289,7 @@ impl Pane {
             // pane that is up is not touched by a generation bump.
             (State::Down { attempts, .. }, None) if epoch_changed => {
                 let attempts = *attempts;
-                self.spawn(spec, true, attempts);
+                self.spawn(spec, OpenIntent::RECOVERY, attempts);
             }
             _ => {}
         }
@@ -308,7 +326,7 @@ impl Pane {
             && *retry_at <= now
         {
             let (spec, attempts) = (spec.clone(), *attempts);
-            self.spawn(spec, true, attempts);
+            self.spawn(spec, OpenIntent::RECOVERY, attempts);
             return true;
         }
         let released = self.fire_paint_fallback(now);

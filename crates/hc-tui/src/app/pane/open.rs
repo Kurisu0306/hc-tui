@@ -6,9 +6,9 @@ impl Pane {
     /// parked — the retained screen still shows until the first DATA
     /// builds a fresh VT at the reply's authoritative grid (input
     /// encodes under that fresh VT, not the old modes). A
-    /// *user-initiated* attach (`resumed: false`) claims the allocated
-    /// size when the core grid disagrees; a resumed attach never
-    /// synthesizes ownership activity — a differing grid is marked.
+    /// A claiming attach (`SizeIntent::Claim`) claims the allocated size when
+    /// the core grid disagrees; a passive attach (`SizeIntent::Passive`) never
+    /// synthesizes ownership activity — a differing grid is surfaced instead.
     pub(super) fn on_opened(&mut self, attach: Arc<Attach>) {
         let State::Opening {
             generation,
@@ -16,7 +16,7 @@ impl Pane {
             task,
             out,
             out_rx,
-            resumed,
+            intent,
             requested_grid,
             requested_history,
             ..
@@ -24,13 +24,14 @@ impl Pane {
         else {
             return;
         };
+        let passive = intent.size == SizeIntent::Passive;
         let term = attach.terminal();
         let incarnation = (term.created_ms, term.pid);
         // The cached screen must belong to the terminal this reply
         // describes. A restarted terminal has the same address and a new
         // incarnation: its predecessor's scrollback is not its own, so
         // the promised warmth is withdrawn and the attach reopens cold
-        // with history.
+        // with history while preserving the original sizing intent.
         let warm_mismatch = self
             .warm_expect
             .take()
@@ -41,10 +42,17 @@ impl Pane {
             self.render_cache = None;
             self.initial = None;
             drop(attach);
-            self.spawn(spec, false, 0);
+            self.spawn(
+                spec,
+                OpenIntent {
+                    wire: WireOpen::Recovery,
+                    size: intent.size,
+                },
+                0,
+            );
             return;
         }
-        if resumed && self.incarnation.is_some_and(|old| old != incarnation) {
+        if self.incarnation.is_some_and(|old| old != incarnation) {
             self.discard_pending_incarnation();
         }
         self.incarnation = Some(incarnation);
@@ -79,15 +87,14 @@ impl Pane {
             paint_started: false,
             staging: None,
             repaint: None,
-            // A reply can report another viewer's current grid. If our
-            // allocation changed while opening, that does not update the
-            // size registered by this attach's original request.
-            sent_size: (requested_grid != self.allocated).then_some(requested_grid),
+            registered_grid: requested_grid,
+            open_size: intent.size,
+            force_size_claim: false,
             resize_echoes: Default::default(),
             desired_size: None,
             desired_focus: if silent {
                 None
-            } else if resumed {
+            } else if passive {
                 self.outer_focus
                     .filter(|focused| !*focused || self.focus_changed_disconnected)
             } else {
@@ -100,10 +107,10 @@ impl Pane {
             vt_broken: None,
         }));
         // The inventory reports an attach's grid later than the reply does.
-        // A user-initiated attach claims its requested grid, which a relayed
-        // reply can predate. A resumed attach claims nothing, so expect the
-        // reply's grid. Until the report lands, the older inventory grid
-        // must not look like another viewer.
+        // A claiming attach expects its requested grid, which a relayed reply
+        // can predate. A passive attach claims nothing, so expect the reply's
+        // grid. Until the report lands, the older inventory grid must not look
+        // like another viewer.
         if let State::Live(live) = &mut self.state
             && live.spec.role == Role::Active
         {
@@ -114,22 +121,24 @@ impl Pane {
             } else {
                 self.inventory_grid.unwrap_or(live.core_grid)
             };
-            let expected = if resumed {
+            let expected = if passive {
                 live.core_grid
             } else {
                 requested_grid
             };
             live.resize_echoes.sent(expected, reported, Instant::now());
         }
-        // Only a user-initiated attach claims our allocation when the
-        // grid differs — a real change of ownership, not synthetic
-        // activity on a resumed wire.
-        if (!resumed || self.allocation_changed_disconnected)
+        // Only a claiming attach — or an authorized local resize that arrived
+        // while opening — claims our allocation when the grid differs.
+        if (!passive || self.allocation_changed_disconnected)
             && let State::Live(live) = &mut self.state
             && live.spec.role != Role::Observe
             && (live.core_grid != self.allocated || requested_grid != self.allocated)
         {
             live.desired_size = Some(self.allocated);
+            if requested_grid == self.allocated {
+                live.force_size_claim = true;
+            }
         }
         self.stage_initial_controls();
         self.focus_changed_disconnected = false;

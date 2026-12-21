@@ -4,11 +4,12 @@
 use super::*;
 impl Pane {
     /// Opens a fresh attach for `spec` at the next generation.
-    /// `resumed` marks wire recovery (no fresh ownership activity);
-    /// `attempts` carries the backoff count a Down retry accumulated.
+    /// `intent` separates wire recovery (cold history replay) from attach
+    /// size-claiming intent (`resumed` on the wire); `attempts` carries the
+    /// backoff count a Down retry accumulated.
     /// A new incarnation drops `Encoded` leftovers — bytes bound to a
     /// dead wire are never replayed; `Key`/`Paste` re-encode fresh.
-    pub(super) fn spawn(&mut self, spec: Spec, resumed: bool, attempts: u32) {
+    pub(super) fn spawn(&mut self, spec: Spec, intent: OpenIntent, attempts: u32) {
         // A fresh attach starts a fresh wire: any held synchronized frame
         // belonged to the previous wire and must never paint here.
         self.sync_output.clear();
@@ -18,10 +19,11 @@ impl Pane {
         if let Some(retained) = self.retained.take() {
             self.install_retained(retained);
         }
-        // A resumed wire may have missed bytes: never continue a cached
-        // VT across one.
-        let expected = self.warm_expect.take().filter(|_| !resumed);
-        let installed = !resumed && self.vt_current && self.vt.is_some();
+        // Only wire recovery may have missed bytes: passive fresh attaches
+        // continue a live cached VT just like claiming fresh attaches.
+        let allow_warm = intent.wire == WireOpen::Fresh;
+        let expected = self.warm_expect.take().filter(|_| allow_warm);
+        let installed = allow_warm && self.vt_current && self.vt.is_some();
         self.await_warm = installed || expected.is_some();
         self.warm_expect = expected;
         // All visible panes share an event channel; a wire identity is
@@ -60,7 +62,7 @@ impl Pane {
             } else {
                 None
             },
-            resumed,
+            resumed: intent.size == SizeIntent::Passive,
             caller: None,
         };
         let generation = self.generation;
@@ -80,7 +82,7 @@ impl Pane {
             out,
             out_rx,
             attempts,
-            resumed,
+            intent,
             requested_grid: (cols, rows),
             requested_history,
         };
@@ -139,6 +141,9 @@ impl Pane {
                     self.record_dispatch(id);
                 }
                 if let Pending::Control(out) = item {
+                    if let Out::Resize(cols, rows) = out {
+                        live.registered_grid = (cols, rows);
+                    }
                     pending_input.push_back(out);
                     continue;
                 }
@@ -146,6 +151,11 @@ impl Pane {
                 live.held.track(&item);
                 match input::encode_pending(&vt, &item) {
                     Ok(bytes) if !bytes.is_empty() => {
+                        if !Out::is_release(&item) && live.registered_grid != self.allocated {
+                            pending_input
+                                .push_back(Out::Resize(self.allocated.0, self.allocated.1));
+                            live.registered_grid = self.allocated;
+                        }
                         pending_input.push_back(Out::human(&item, bytes))
                     }
                     Ok(_) => {}
@@ -300,32 +310,6 @@ impl Pane {
         pending_queue::record_dispatch(&mut self.dispatched, id, self.generation);
     }
 
-    /// The pane's allocated inner area changed (window resize, sidebar
-    /// toggle). Active input and silent size holders may ask the core to match; a
-    /// dropped send stays pending — never marked, never applied locally.
-    pub fn allocated(&mut self, cols: u16, rows: u16) {
-        if self.allocated == (cols, rows) {
-            return;
-        }
-        if !matches!(self.state, State::Live(_)) {
-            self.allocation_changed_disconnected = true;
-        }
-        self.allocated = (cols, rows);
-        let State::Live(live) = &mut self.state else {
-            return; // the spec change lands in the next attach's params
-        };
-        if live.spec.role == Role::Observe {
-            return;
-        }
-        live.desired_size = Some((cols, rows));
-        self.push_controls();
-    }
-
-    /// The last layout allocation reported to this pane.
-    pub(crate) fn allocated_size(&self) -> (u16, u16) {
-        self.allocated
-    }
-
     /// Test-only: a semantic paste is queued for the wire — controls
     /// may sit ahead of it, so the whole queue is scanned.
     #[cfg(test)]
@@ -423,20 +407,5 @@ impl Pane {
         self.pending.push_back(item);
         self.flush_pending();
         true
-    }
-
-    /// Outer-terminal focus changed — a real event, never synthetic.
-    /// Only the focused (active) attach reports it; observers can't.
-    pub fn focused(&mut self, focused: bool) {
-        self.outer_focus = Some(focused);
-        if !matches!(self.state, State::Live(_)) {
-            self.focus_changed_disconnected = true;
-        }
-        if let State::Live(live) = &mut self.state
-            && live.spec.role == Role::Active
-        {
-            live.desired_focus = Some(focused);
-            self.push_controls();
-        }
     }
 }

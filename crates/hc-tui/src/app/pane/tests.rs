@@ -247,3 +247,6 @@ mod quiet_tests;
 
 #[path = "role_switch_tests.rs"]
 mod role_switch_tests;
+
+#[path = "intent_tests.rs"]
+mod intent_tests;

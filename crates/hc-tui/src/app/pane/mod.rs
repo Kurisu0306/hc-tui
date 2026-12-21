@@ -6,8 +6,10 @@
 //! Wire truths this encodes (see the attach docs in `hc-proto` and
 //! `docs/runtime.md`):
 //! - `observe` is fixed at attach time; a role change is a fresh attach.
-//! - `resumed` marks recovery attaches so they don't stamp fresh
-//!   ownership activity; a user-initiated switch is `resumed: false`.
+//! - `resumed` marks passive attaches (wire recovery, shared-focus follows,
+//!   or `size_claim = "on-input"`) so they don't stamp fresh ownership
+//!   activity; a claiming local switch is `resumed: false`. Warm VT reuse
+//!   depends on unbroken wire continuity (`WireOpen::Fresh`), not `resumed`.
 //! - RESIZE-before-paint is only guaranteed when the reply confirms
 //!   `resize_notifications`; otherwise the core grid comes from
 //!   inventory sizes (a documented legacy path — cross-connection
@@ -32,6 +34,7 @@ mod pending_queue;
 mod render_cache;
 mod repaint;
 mod resize_echo;
+mod sizing;
 mod staging;
 mod tasks;
 mod warm_images;
@@ -56,109 +59,9 @@ use crate::sidebar::{Life, classify};
 
 pub(crate) use tasks::{Out, writer_task};
 
-pub use state::*;
-
-/// Human input queued while a pane attaches or its writer is full.
-enum Pending {
-    /// Ordered viewer control, including state sync before initial input.
-    Control(Out),
-    /// A key needing the live VT for encoding — the TerminalKey's
-    /// text/shifted metadata travels with it until the fresh post-paint
-    /// VT does the encode (one route, never a key-plus-text double send).
-    Key(crate::app::input::TerminalKey),
-    /// Paste text needing the VT's bracketed-paste mode.
-    Paste(Vec<u8>),
-    /// Mouse event encoded only after the selected wire's fresh paint lands.
-    Mouse(u64, hc_vt::MouseInput),
-    /// Already-encoded input bytes (a writer queue retry) — bound to
-    /// the attach generation that encoded them; never replayed.
-    Encoded(Vec<u8>, Option<u64>, bool),
-    /// Frozen key encoding retains semantic teardown tracking on writer retry.
-    Prepared(Vec<u8>, crate::app::input::TerminalKey),
-}
-
-/// A negotiated attach being used.
-struct Live {
-    held: held::Held,
-    spec: Spec,
-    attach: Arc<Attach>,
-    out: mpsc::Sender<Out>,
-    reader: JoinHandle<()>,
-    writer: JoinHandle<Result<(), String>>,
-    /// Core grid (attach reply → RESIZE events → inventory).
-    core_grid: (u16, u16),
-    /// The reply's `resize_notifications` — the whole path sends
-    /// ordered RESIZE-before-paint. Without it the core grid comes
-    /// from inventory sizes (legacy: no cross-connection ordering).
-    negotiated: bool,
-    /// First-paint gate: the retained screen still shows and input
-    /// waits until `?9001` or the bounded fallback releases it —
-    /// encoding under the old VT's modes would be wrong.
-    paint_gate: paint_gate::PaintGate,
-    /// Why a paint wait released without `?9001`, when it did — a
-    /// status-line diagnostic, never the red error card.
-    paint_fallback: Option<&'static str>,
-    paint_started: bool,
-    /// Offscreen initial-paint buffer held until `paint_gate` releases.
-    staging: Option<staging::Staging>,
-    repaint: Option<repaint::Repaint>,
-    /// The size we last successfully asked the core for.
-    sent_size: Option<(u16, u16)>,
-    /// Our resize requests the core grid has not reported back yet.
-    resize_echoes: resize_echo::ResizeEchoes,
-    /// Latest allocated size awaiting a send (coalesced on Full).
-    desired_size: Option<(u16, u16)>,
-    /// Focus awaiting a send (coalesced on Full).
-    desired_focus: Option<bool>,
-    /// Measured display facts coalesce independently of size ownership.
-    desired_facts: Option<hc_proto::terminal::Display>,
-    sent_facts: Option<hc_proto::terminal::Display>,
-    /// Automatic replies the writer queue couldn't take yet.
-    pending_reply: VecDeque<Vec<u8>>,
-    /// Coalesces `WriterProgress` wakes so at most one is in flight on `ev`.
-    writer_progress: Arc<std::sync::atomic::AtomicBool>,
-    /// A VT failure worth surfacing (never fatal).
-    vt_broken: Option<String>,
-}
-
-/// The pane's attach state.
-enum State {
-    /// Nothing selected.
-    Idle,
-    /// Open in flight; input already buffers. The `out` channel waits
-    /// here for the writer task that `Opened` spawns. `attempts` keeps
-    /// the backoff count across the attempt itself; `resumed` tells
-    /// `Opened` this is wire recovery, not user-initiated ownership.
-    Opening {
-        generation: u64,
-        spec: Spec,
-        task: JoinHandle<()>,
-        out: mpsc::Sender<Out>,
-        out_rx: mpsc::Receiver<Out>,
-        attempts: u32,
-        resumed: bool,
-        requested_grid: (u16, u16),
-        requested_history: u64,
-    },
-    /// Attached.
-    Live(Box<Live>),
-    /// Attach/stream failed; a retry is armed at `retry_at`.
-    Down {
-        spec: Spec,
-        reason: String,
-        retry_at: Instant,
-        attempts: u32,
-    },
-    /// The target is not attachable (lost, finished, removed): waiting
-    /// on the inventory, no retry.
-    Gone {
-        spec: Spec,
-        reason: String,
-        /// `true` when nothing on the wire can fix this (the core has
-        /// no `terminal.attach`): view publishes must not reattach.
-        permanent: bool,
-    },
-}
+use state::{Closing, Live, Parked, Pending, State};
+pub use state::{OpenAttach, PaneEv, Role, Spec};
+pub(crate) use state::{OpenIntent, SizeIntent, WireOpen};
 
 /// First attach retry delay; doubles to the cap.
 const RETRY_MIN: Duration = Duration::from_millis(250);
@@ -168,62 +71,6 @@ const OUT_QUEUE: usize = 64;
 /// Pending human input bound, in items and bytes.
 const PENDING_MAX_ITEMS: usize = 128;
 const PENDING_MAX_BYTES: usize = crate::app::input::MAX_INPUT_BYTES;
-
-/// A swapped-out attach parked to drain forwarded input leases: the
-/// program saw presses on this wire, so physical key-up releases must
-/// return to it. Its tasks keep running — output events stay routed to
-/// this struct by generation so its VT tracks live modes (a post-switch
-/// `CSI =0u` resets what a release encodes) and credit keeps flowing —
-/// while paint, cursor, focus and replies stay isolated to this wire.
-struct Parked {
-    held: held::Held,
-    /// The attach generation this route binds — a terminal reincarnation
-    /// gets a new generation, so an old wire is never confused with a
-    /// replacement for the same address.
-    route: u64,
-    /// The terminal this wire served — its failures surface only while
-    /// the pane still targets that terminal.
-    terminal: String,
-    attach: Arc<Attach>,
-    out: mpsc::Sender<Out>,
-    /// The live VT for this wire — fed parked DATA so releases encode
-    /// under the program's current modes.
-    vt: Vt,
-    /// Input accepted but held behind a Full writer — close drains it
-    /// in order before the wire drops; bounded like a live queue.
-    pending_input: VecDeque<Out>,
-    pending_reply: VecDeque<Vec<u8>>,
-    writer_progress: Arc<std::sync::atomic::AtomicBool>,
-    reader: JoinHandle<()>,
-    writer: JoinHandle<Result<(), String>>,
-}
-
-/// A parked route mid-close, owned whole: the `done` task performs the
-/// ordered shutdown — pending input through the writer's channel in
-/// order, `out` dropped, writer awaited, the transport-write fence
-/// crossed, the wire detached, and a `RouteClosed` wake sent. The
-/// writer's `AbortHandle` stays here — `done` owns the JoinHandle it
-/// awaits, so aborting `done` mid-await would only detach a blocked
-/// writer; `writer_abort` cancels it for real.
-struct Closing {
-    /// The parked generation being closed — `RouteClosed` retires
-    /// exactly this entry while idle.
-    route: u64,
-    /// The terminal this drain served — its failure reports only while
-    /// the pane still targets that terminal, never onto a retarget.
-    terminal: String,
-    done: JoinHandle<Result<(), String>>,
-    writer_abort: tokio::task::AbortHandle,
-    reader_abort: tokio::task::AbortHandle,
-}
-
-impl Drop for Closing {
-    fn drop(&mut self) {
-        self.writer_abort.abort();
-        self.reader_abort.abort();
-        self.done.abort();
-    }
-}
 
 /// The displayed terminal's whole state. `vt` lives outside the state:
 /// the last screen stays painted (marked offline/down) until a fresh

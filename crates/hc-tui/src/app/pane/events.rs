@@ -185,14 +185,21 @@ impl Pane {
         if matches!(out, Output::Data(_))
             && self.await_warm
             && self.vt.is_none()
-            && matches!(&self.state, State::Live(live) if !live.paint_started)
+            && let State::Live(live) = &self.state
+            && !live.paint_started
         {
-            let Some(spec) = self.spec().cloned() else {
-                return false;
-            };
+            let spec = live.spec.clone();
+            let open_size = live.open_size;
             self.wire_lost();
             self.teardown(false);
-            self.spawn(spec, false, 0);
+            self.spawn(
+                spec,
+                OpenIntent {
+                    wire: WireOpen::Recovery,
+                    size: open_size,
+                },
+                0,
+            );
             return true;
         }
         if let Output::Data(bytes) = out {

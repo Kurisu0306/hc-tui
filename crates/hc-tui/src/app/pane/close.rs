@@ -140,6 +140,9 @@ impl Pane {
                     pending.extend(live.pending_reply.into_iter().map(Out::Reply));
                     for item in self.pending.drain(..) {
                         if let Pending::Control(out) = item {
+                            if let Out::Resize(cols, rows) = out {
+                                live.registered_grid = (cols, rows);
+                            }
                             pending.push_back(out);
                             continue;
                         }
@@ -147,6 +150,12 @@ impl Pane {
                         live.held.track(&item);
                         match input::encode_pending(vt, &item) {
                             Ok(bytes) if !bytes.is_empty() => {
+                                if !Out::is_release(&item) && live.registered_grid != self.allocated
+                                {
+                                    pending
+                                        .push_back(Out::Resize(self.allocated.0, self.allocated.1));
+                                    live.registered_grid = self.allocated;
+                                }
                                 pending.push_back(Out::human(&item, bytes))
                             }
                             Ok(_) => {}

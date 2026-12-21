@@ -8,13 +8,16 @@ pub(crate) struct PaneNotice {
 }
 
 impl Pane {
-    // Derive this from the latest request and report. A cached flag can stay
-    // stale when another viewer reaches our new allocation before we send it.
+    // Derive this from the authoritative core grid and our current local
+    // allocation. Comparing against `allocated` (rather than `registered_grid`)
+    // surfaces mismatches even when local geometry updated passively, while
+    // suppressing transient warnings while an authorized resize is queued.
     pub(super) fn has_size_mismatch(&self) -> bool {
         matches!(&self.state, State::Live(live)
             if live.spec.role == Role::Active
                 && !live.resize_echoes.waiting()
-                && live.core_grid != live.sent_size.unwrap_or(self.allocated))
+                && !self.has_pending_resize()
+                && live.core_grid != self.allocated)
     }
 
     /// Seeds the target's inventory grid right after a retarget. The
@@ -87,7 +90,7 @@ impl Pane {
             if live.spec.role != Role::Active {
                 return;
             }
-            live.sent_size = None;
+            live.force_size_claim = true;
             live.desired_size = Some(self.allocated);
             self.push_controls();
         }
