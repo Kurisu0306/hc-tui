@@ -140,8 +140,13 @@ impl Pane {
                     pending.extend(live.pending_reply.into_iter().map(Out::Reply));
                     for item in self.pending.drain(..) {
                         if let Pending::Control(out) = item {
-                            if let Out::Resize(cols, rows) = out {
-                                live.registered_grid = (cols, rows);
+                            match out {
+                                Out::Resize(cols, rows) => {
+                                    live.registered_grid = (cols, rows);
+                                    live.size_owned = true;
+                                }
+                                Out::Focus(focused) => live.positive_focus_sent = focused,
+                                _ => {}
                             }
                             pending.push_back(out);
                             continue;
@@ -150,11 +155,18 @@ impl Pane {
                         live.held.track(&item);
                         match input::encode_pending(vt, &item) {
                             Ok(bytes) if !bytes.is_empty() => {
-                                if !Out::is_release(&item) && live.registered_grid != self.allocated
+                                let claiming = !Out::is_release(&item);
+                                if claiming
+                                    && (live.registered_grid != self.allocated
+                                        || (!live.size_owned && live.core_grid != self.allocated))
                                 {
                                     pending
                                         .push_back(Out::Resize(self.allocated.0, self.allocated.1));
                                     live.registered_grid = self.allocated;
+                                    live.size_owned = true;
+                                }
+                                if claiming {
+                                    live.size_owned = true;
                                 }
                                 pending.push_back(Out::human(&item, bytes))
                             }
@@ -177,7 +189,7 @@ impl Pane {
                     live.held
                         .release_into(vt, &mut pending, &mut self.close_error);
                 }
-                if live.spec.role == Role::Active {
+                if live.spec.role == Role::Active && (live.size_owned || live.positive_focus_sent) {
                     pending.push_back(Out::Focus(false));
                 }
                 self.start_drain(Drain {

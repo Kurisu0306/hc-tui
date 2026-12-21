@@ -145,6 +145,8 @@ impl App {
         self.mark_active_seen();
         self.sync_target();
         self.pane.on_view(&self.view);
+        self.sizing
+            .sync_ownership(&self.pane, &self.size_leases, &self.view);
         if let Some(popup) = self.popup.as_mut() {
             popup.pane.on_view(&self.view);
         }

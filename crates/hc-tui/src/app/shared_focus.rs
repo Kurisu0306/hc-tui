@@ -1,11 +1,14 @@
-//! Shared layout-document focus consumption and pending local mutation effects.
+//! Per-client focus reconciliation, zoom visibility, and pending local effects.
 use super::*;
 
 impl App {
     /// Applies a confirmed local layout mutation's focus/close/geometry effect
-    /// before generic shared-document focus consumption runs. Keeps the effect
-    /// armed while a newly created terminal has not yet appeared in inventory.
+    /// before shared-document consumption runs. Keeps the effect armed while a
+    /// newly created terminal has not yet appeared in inventory.
     pub(super) fn apply_pending_local_effect(&mut self) {
+        if self.pending_actions > 0 {
+            return;
+        }
         let current_core = self
             .view
             .core
@@ -20,12 +23,15 @@ impl App {
             return;
         }
         if effect.geometry_changed {
-            self.sizing.authorize_local_geometry();
+            self.sizing.authorize_local_layout_geometry();
         }
         if let Some(target) = &effect.focus {
             if self.terminal_focusable(target) {
                 if self.focused.as_deref() != Some(target.as_str()) {
                     self.focused = Some(target.clone());
+                }
+                if effect.claim_focus {
+                    self.sizing.authorize_claim_terminal(target);
                 }
                 self.sizing.authorize_local_focus();
                 self.sizing.pending_effect = None;
@@ -58,8 +64,10 @@ impl App {
         own.closed.get(terminal) != Some(&record.created_ms)
     }
 
-    /// Reads the latest `hc-tui` shared layout document revision and follows
-    /// remote focus changes passively so an idle client never steals PTY size.
+    /// Restores the last shared `document.focus` once during initial startup
+    /// when this client has no focused pane yet. Once focused, each client
+    /// keeps its own independent focus while still synchronizing shared
+    /// workspace, tab, split, order, and zoom structure.
     pub(super) fn follow_shared_focus(&mut self) {
         if self.pending_actions > 0 {
             return;
@@ -83,18 +91,17 @@ impl App {
             return;
         }
         if let Ok(document) = crate::structure::Document::decode_ref(&stored.value) {
+            if self.focused.is_some() {
+                self.layout_seen = Some(stamp);
+                return;
+            }
             if let Some(focus) = document.focus {
                 if self.view.inventory.get(&focus).is_none() {
                     return;
                 }
-                if self.focused.as_ref() != Some(&focus) {
-                    if self.focused.is_some() || self.sizing.is_bootstrapped() {
-                        self.sizing.mark_passive_focus();
-                    } else {
-                        self.sizing.mark_bootstrapped();
-                    }
-                    self.focused = Some(focus);
-                }
+                self.sizing.mark_passive_focus();
+                self.sizing.mark_bootstrapped();
+                self.focused = Some(focus);
             }
             self.layout_seen = Some(stamp);
         }

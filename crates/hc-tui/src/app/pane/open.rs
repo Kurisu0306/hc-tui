@@ -73,6 +73,7 @@ impl Pane {
             writer_progress.clone(),
         ));
         let silent = spec.role != Role::Active;
+        let size_owned = !passive || self.allocation_changed_disconnected;
         self.state = State::Live(Box::new(Live {
             held: held::Held::default(),
             spec,
@@ -89,17 +90,16 @@ impl Pane {
             repaint: None,
             registered_grid: requested_grid,
             open_size: intent.size,
+            size_owned,
             force_size_claim: false,
             resize_echoes: Default::default(),
             desired_size: None,
-            desired_focus: if silent {
+            desired_focus: if silent || !size_owned {
                 None
-            } else if passive {
-                self.outer_focus
-                    .filter(|focused| !*focused || self.focus_changed_disconnected)
             } else {
                 Some(self.outer_focus.unwrap_or(true))
             },
+            positive_focus_sent: false,
             desired_facts,
             sent_facts: None,
             pending_reply: VecDeque::new(),
@@ -130,7 +130,7 @@ impl Pane {
         }
         // Only a claiming attach — or an authorized local resize that arrived
         // while opening — claims our allocation when the grid differs.
-        if (!passive || self.allocation_changed_disconnected)
+        if size_owned
             && let State::Live(live) = &mut self.state
             && live.spec.role != Role::Observe
             && (live.core_grid != self.allocated || requested_grid != self.allocated)

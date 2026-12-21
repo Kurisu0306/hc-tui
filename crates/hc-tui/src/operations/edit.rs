@@ -12,6 +12,10 @@ pub struct LocalLayoutEffect {
     /// Terminal this local action deliberately chose to focus (e.g. a newly
     /// created tab/split/workspace, adopted worker, or zoom target).
     pub focus: Option<String>,
+    /// Whether `focus` should claim PTY size immediately on its initial open
+    /// (true for local creations, kept workers, and zoom targets; false for
+    /// switching focus to an already-existing terminal).
+    pub claim_focus: bool,
     /// Preferred surviving focus when a local Close removed the focused pane.
     pub close_next: Option<String>,
     /// Terminals removed by a local Close/Forget action.
@@ -79,11 +83,13 @@ impl Edit {
             },
             Change::Split { terminal, .. } | Change::NewTab { terminal, .. } => LocalLayoutEffect {
                 focus: Some(terminal.clone()),
+                claim_focus: true,
                 geometry_changed: true,
                 ..Default::default()
             },
             Change::Zoom(terminal) => LocalLayoutEffect {
                 focus: Some(terminal.clone()),
+                claim_focus: true,
                 geometry_changed: true,
                 ..Default::default()
             },

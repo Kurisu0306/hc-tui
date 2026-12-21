@@ -267,6 +267,7 @@ pub(super) async fn run(
             .map(|mut written| {
                 written.local_effect = LocalLayoutEffect {
                     focus: Some(address.clone()),
+                    claim_focus: true,
                     geometry_changed: true,
                     ..Default::default()
                 };
@@ -370,6 +371,7 @@ pub(super) async fn run(
             Ok(last.map_or(Outcome::Done, |mut written| {
                 written.local_effect = LocalLayoutEffect {
                     focus: None,
+                    claim_focus: false,
                     close_next: next,
                     closed,
                     geometry_changed: true,

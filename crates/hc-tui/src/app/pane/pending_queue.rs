@@ -110,8 +110,10 @@ impl Pane {
                 Pending::Control(out) => match live.out.try_send(out.clone()) {
                     Ok(()) => match out {
                         Out::Facts(facts) => live.sent_facts = Some(facts),
+                        Out::Focus(focused) => live.positive_focus_sent = focused,
                         Out::Resize(cols, rows) => {
                             live.registered_grid = (cols, rows);
+                            live.size_owned = true;
                             if live.spec.role == Role::Active {
                                 live.resize_echoes.sent(
                                     (cols, rows),
@@ -149,11 +151,14 @@ impl Pane {
                         }
                         Ok(bytes) => {
                             let claiming = !Out::is_release(&item);
-                            if claiming && live.registered_grid != self.allocated {
+                            let needs_resize = live.registered_grid != self.allocated
+                                || (!live.size_owned && live.core_grid != self.allocated);
+                            if claiming && needs_resize {
                                 let (cols, rows) = self.allocated;
                                 match live.out.try_send(Out::Resize(cols, rows)) {
                                     Ok(()) => {
                                         live.registered_grid = (cols, rows);
+                                        live.size_owned = true;
                                         if live.spec.role == Role::Active {
                                             live.resize_echoes.sent(
                                                 (cols, rows),
@@ -176,8 +181,25 @@ impl Pane {
                                     }
                                 }
                             }
+                            if claiming
+                                && !live.positive_focus_sent
+                                && self.outer_focus == Some(true)
+                            {
+                                match live.out.try_send(Out::Focus(true)) {
+                                    Ok(()) => live.positive_focus_sent = true,
+                                    Err(_) => {
+                                        let frozen = freeze_pending(item, bytes);
+                                        self.pending_bytes += charge(&frozen);
+                                        self.pending.push_front(frozen);
+                                        break;
+                                    }
+                                }
+                            }
                             match live.out.try_send(Out::human(&item, bytes)) {
                                 Ok(()) => {
+                                    if claiming {
+                                        live.size_owned = true;
+                                    }
                                     held::Held::forget_parked(
                                         &mut self.parked,
                                         &item,

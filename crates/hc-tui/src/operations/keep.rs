@@ -57,6 +57,7 @@ pub(super) async fn run(
         .map_err(|e| e.to_string())?;
     written.local_effect = LocalLayoutEffect {
         focus: Some(terminal),
+        claim_focus: true,
         geometry_changed: true,
         ..Default::default()
     };

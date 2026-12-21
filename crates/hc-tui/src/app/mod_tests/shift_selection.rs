@@ -80,8 +80,11 @@ async fn shift_drag_selects_inside_a_mouse_tracking_pane() {
 
     let (core, params) = super::pane_cache::next_attach(&mut app, &mut requests).await;
     let mut core = super::pane_cache::serve(core, &params, 1).await;
-    // Acknowledge initial client resize so `live.core_grid` matches `allocated`
-    // and no "take control" toast covers the pane's top-right cells.
+    // Claim ownership of pre-existing `t1` and acknowledge its resize so
+    // `live.core_grid` matches `allocated` and no "take control" toast covers
+    // the pane's top-right cells.
+    super::pane_cache::drive_until(&mut app, |app| app.pane.is_passive_size().is_some()).await;
+    app.pane.take_control();
     let resize_payload = tokio::time::timeout(testcore::DEADLINE, async {
         loop {
             tokio::select! {

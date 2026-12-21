@@ -75,11 +75,16 @@ close or an ambiguous transport failure is reported; mutation requests are
 never automatically replayed on a replacement connection.
 
 Current-tab VTs stay attached; 32 off-tab VTs form an LRU. Every geometrically
-visible pane also holds a silent size lease. Hidden zoom panes and off-tab LRU
-panes retain only their observe connection. Observers and silent size holders
-never send human input or focus. Size holders and active input connections both
-recover with passive `resumed` attaches. Real local allocation changes, tab
-entry or focus can reclaim size; transport recovery alone cannot displace
-another viewer. Already forwarded held-key releases can still drain on their
-original parked input wire. See [parity](parity.md) for appearance limitations
-and the client-local acknowledgement/older-stream stall race.
+visible pane also holds a silent size lease, and covered zoom panes plus
+cached off-tab LRU panes retain their existing size lease so returning does
+not resize the program. Observers and silent size holders never send human
+input or focus. Each client restores the last shared `document.focus` once at
+startup when unfocused, then keeps its own independent focus while sharing
+workspace, tab, split, order, and zoom structure. Size ownership is tracked
+per terminal automatically: locally created or claimed terminals resize
+seamlessly, while unowned terminals, transport recoveries, and remote layout
+updates stay passive (`resumed: true`, suppressing standalone `FOCUS(true)`)
+until the user types or clicks to take control. Already forwarded held-key
+releases can still drain on their original parked input wire. See
+[parity](parity.md) for appearance limitations and the client-local
+acknowledgement/older-stream stall race.

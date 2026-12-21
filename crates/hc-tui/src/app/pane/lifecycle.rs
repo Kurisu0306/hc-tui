@@ -141,8 +141,13 @@ impl Pane {
                     self.record_dispatch(id);
                 }
                 if let Pending::Control(out) = item {
-                    if let Out::Resize(cols, rows) = out {
-                        live.registered_grid = (cols, rows);
+                    match out {
+                        Out::Resize(cols, rows) => {
+                            live.registered_grid = (cols, rows);
+                            live.size_owned = true;
+                        }
+                        Out::Focus(focused) => live.positive_focus_sent = focused,
+                        _ => {}
                     }
                     pending_input.push_back(out);
                     continue;
@@ -151,10 +156,18 @@ impl Pane {
                 live.held.track(&item);
                 match input::encode_pending(&vt, &item) {
                     Ok(bytes) if !bytes.is_empty() => {
-                        if !Out::is_release(&item) && live.registered_grid != self.allocated {
+                        let claiming = !Out::is_release(&item);
+                        if claiming
+                            && (live.registered_grid != self.allocated
+                                || (!live.size_owned && live.core_grid != self.allocated))
+                        {
                             pending_input
                                 .push_back(Out::Resize(self.allocated.0, self.allocated.1));
                             live.registered_grid = self.allocated;
+                            live.size_owned = true;
+                        }
+                        if claiming {
+                            live.size_owned = true;
                         }
                         pending_input.push_back(Out::human(&item, bytes))
                     }
@@ -163,7 +176,7 @@ impl Pane {
                 }
             }
             self.pending_bytes = 0;
-            if live.spec.role == Role::Active {
+            if live.spec.role == Role::Active && (live.size_owned || live.positive_focus_sent) {
                 pending_input.push_back(Out::Focus(false));
             }
             let route = self.generation;

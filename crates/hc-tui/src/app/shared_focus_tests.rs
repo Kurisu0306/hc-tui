@@ -1,4 +1,4 @@
-//! Multi-client shared-layout and shared-focus sizing regression tests.
+//! Zero-config independent per-client focus and smart PTY size ownership tests.
 use super::*;
 use crate::operations::{LocalLayoutEffect, Outcome, Written};
 use crate::testcore;
@@ -6,6 +6,7 @@ use hc_proto::client::Attach;
 use hc_proto::frame::Kind;
 use hc_proto::terminal::AttachParams;
 use hc_proto::watch::{DocKey, Document};
+use hc_vt::{Action, Key, KeyInput, Mods};
 use ratatui::backend::TestBackend;
 use serde_json::json;
 use tokio::time::timeout;
@@ -93,6 +94,20 @@ async fn serve_next(
     (core, params)
 }
 
+async fn serve_until(
+    requests: &mut mpsc::Receiver<(testcore::FakeCore, AttachParams)>,
+    app: &App,
+    terminal_id: &str,
+    observe: bool,
+) -> (testcore::FakeCore, AttachParams) {
+    loop {
+        let (core, params) = serve_next(requests, app).await;
+        if params.terminal == terminal_id && params.observe == observe {
+            return (core, params);
+        }
+    }
+}
+
 async fn drain_events(app: &mut App) {
     tokio::task::yield_now().await;
     while let Ok(ev) = app.pane_rx.try_recv() {
@@ -108,7 +123,7 @@ async fn drive_one(app: &mut App) {
     app.pane_event(ev, Instant::now());
 }
 
-async fn assert_no_claiming_frames(core: &mut testcore::FakeCore, ms: u64) {
+async fn assert_no_claiming_or_focus_frames(core: &mut testcore::FakeCore, ms: u64) {
     let deadline = Instant::now() + std::time::Duration::from_millis(ms);
     loop {
         let remain = deadline.saturating_duration_since(Instant::now());
@@ -118,17 +133,30 @@ async fn assert_no_claiming_frames(core: &mut testcore::FakeCore, ms: u64) {
         match timeout(remain, core.try_read_frame()).await {
             Ok(Some(frame)) => {
                 assert!(
-                    frame.kind != Kind::Resize && frame.kind != Kind::Data,
-                    "unexpected claiming frame: {:?}",
-                    frame.kind
+                    frame.kind != Kind::Resize
+                        && frame.kind != Kind::Data
+                        && frame.kind != Kind::Focus,
+                    "unexpected claiming or focus frame: {:?} payload={:?}",
+                    frame.kind,
+                    frame.payload
                 );
-                if frame.kind == Kind::Focus {
-                    assert_eq!(frame.payload.as_slice(), &[0], "unexpected positive FOCUS");
-                }
             }
             _ => return,
         }
     }
+}
+
+async fn read_kind(core: &mut testcore::FakeCore, want: Kind) -> hc_proto::frame::Frame {
+    timeout(testcore::DEADLINE, async {
+        loop {
+            let frame = core.read_stream(CH).await;
+            if frame.kind == want {
+                return frame;
+            }
+        }
+    })
+    .await
+    .expect("frame kind deadline")
 }
 
 fn set_layout_doc(app: &mut App, version: u64, value: serde_json::Value) {
@@ -147,346 +175,442 @@ fn set_layout_doc(app: &mut App, version: u64, value: serde_json::Value) {
 
 fn draw_now(app: &mut App, term: &mut Terminal<TestBackend>) {
     let now = Instant::now();
+    app.sched.mark_dirty(now);
     app.sched.force_due(now);
     app.maybe_draw(term, now).unwrap();
 }
 
+fn char_key(ch: char) -> input::TerminalKey {
+    input::TerminalKey::new(KeyInput {
+        key: Key::Char(ch),
+        mods: Mods::NONE,
+        action: Action::Press,
+    })
+}
+
 #[tokio::test]
-async fn shared_focus_follow_opens_passive_active_and_lease_while_keeping_warm_vt() {
+async fn per_client_focus_bootstraps_once_passively_then_ignores_remote_focus() {
     let (mut app, mut requests) = test_app(vec![
         make_term("t1", "tab1", 1, 150, 45),
         make_term("t2", "tab2", 2, 150, 45),
     ]);
     let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
 
-    // Startup bootstrap onto t1 + initial draw settles startup geometry.
+    // Unfocused startup restores the shared focus once, opening passively.
+    set_layout_doc(&mut app, 1, json!({"schema": 1, "focus": "t1"}));
     app.reconcile_published_view();
     assert_eq!(app.focused.as_deref(), Some("t1"));
-    draw_now(&mut app, &mut term);
+    assert!(!app.sizing.owns("t1"));
 
-    // Serve t1 Active + t1 SizeLease (startup claims under default "auto").
-    let mut initial = Vec::new();
-    for _ in 0..2 {
-        let (core, params) = serve_next(&mut requests, &app).await;
-        assert!(!params.resumed, "startup attach claims under auto");
-        initial.push((core, params));
+    let (mut active, params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(params.resumed, "startup bootstrap must be passive");
+    active
+        .send_stream(CH, Kind::Data, b"\x1b[?9001lhello")
+        .await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
     }
-    timeout(testcore::DEADLINE, async {
-        while app.pane.status_label(Instant::now()).contains("attaching") {
-            drive_one(&mut app).await;
-        }
-    })
-    .await
-    .unwrap();
+    draw_now(&mut app, &mut term);
+    let (mut lease, lease_params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(lease_params.resumed, "bootstrap lease must stay passive");
     drain_events(&mut app).await;
+    assert_no_claiming_or_focus_frames(&mut active, 40).await;
+    assert_no_claiming_or_focus_frames(&mut lease, 40).await;
 
-    // Warm observer for t2 (as if client previously visited t2).
+    let notice = app.pane.notice().expect("size mismatch notice visible");
+    assert!(notice.take_control);
+    assert!(
+        notice.body.contains("Type or click to take control"),
+        "{}",
+        notice.body
+    );
+
+    // A remote peer switches shared `document.focus` to `t2`: this client
+    // keeps its own focus on `t1` and does not reattach.
+    let generation_before = app.pane.generation();
+    set_layout_doc(&mut app, 2, json!({"schema": 1, "focus": "t2"}));
+    app.reconcile_published_view();
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    assert_eq!(app.pane.generation(), generation_before);
+    assert_no_claiming_or_focus_frames(&mut active, 40).await;
+
+    // Establish the `hc-tui-focus` startup baseline before populating the
+    // warm observer cache for `t2`.
+    app.view.documents_mut().insert(
+        DocKey {
+            machine: None,
+            name: focus_request::FOCUS_DOC_NAME.into(),
+        },
+        Arc::new(Document {
+            value: serde_json::Value::Null,
+            version: 1,
+            read: true,
+            ..Default::default()
+        }),
+    );
+    app.reconcile_published_view();
+
+    // External `hc-tui-focus` requests still focus locally, and keep warm VT
+    // reuse (`history: 0`) while opening unowned `t2` passively.
     let mut obs = app.new_tiled_pane();
     obs.want(Some(Spec {
         terminal: "t2".into(),
         role: Role::Observe,
     }));
-    app.observers.insert("t2".into(), obs);
-    let (mut obs_core, obs_params) = serve_next(&mut requests, &app).await;
+    let (mut obs_core, obs_params) = serve_until(&mut requests, &app, "t2", true).await;
     assert!(obs_params.observe);
-    timeout(testcore::DEADLINE, async {
-        while app.observers["t2"]
-            .status_label(Instant::now())
-            .contains("attaching")
-        {
-            drive_one(&mut app).await;
-        }
-    })
-    .await
-    .unwrap();
     obs_core
-        .send_stream(CH, Kind::Data, b"\x1b[?9001lwarm observer content")
+        .send_stream(CH, Kind::Data, b"\x1b[?9001lwarm-t2")
         .await;
-    timeout(testcore::DEADLINE, async {
-        while !app.observers["t2"].has_fresh_paint() {
-            drive_one(&mut app).await;
-        }
-    })
-    .await
-    .unwrap();
-    let warm_vt_id = app.observers["t2"].vt_ref().unwrap().id();
-
-    // Another client publishes shared focus -> t2.
-    set_layout_doc(&mut app, 2, json!({"schema": 1, "focus": "t2"}));
-    app.reconcile_published_view();
-    assert_eq!(app.focused.as_deref(), Some("t2"));
-    draw_now(&mut app, &mut term);
-    let mut need_pane_sync = false;
-    app.post_draw_sync(wake::WakeKind::View, &mut need_pane_sync);
-
-    // Collect the new attaches triggered by following t2:
-    // t2 Active (warm + passive), t2 SizeLease (passive), and optional t1 Observe.
-    let mut t2_active: Option<(testcore::FakeCore, AttachParams)> = None;
-    let mut t2_lease: Option<(testcore::FakeCore, AttachParams)> = None;
-    while t2_active.is_none() || t2_lease.is_none() {
-        let (core, params) = serve_next(&mut requests, &app).await;
-        if params.terminal == "t2" && !params.observe {
-            if t2_active.is_none() {
-                t2_active = Some((core, params));
-            } else {
-                t2_lease = Some((core, params));
-            }
+    while !obs.has_fresh_paint() {
+        let ev = timeout(testcore::DEADLINE, app.pane_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if obs.owns_route(ev.route()) {
+            obs.on_event(ev, Instant::now());
+        } else {
+            app.pane_event(ev, Instant::now());
         }
     }
-    let (mut active_core, active_params) = t2_active.unwrap();
-    let (mut lease_core, lease_params) = t2_lease.unwrap();
-    assert!(active_params.resumed, "shared focus Active must be passive");
-    assert_eq!(
-        active_params.history, 0,
-        "shared focus Active must keep warm VT reuse"
-    );
-    assert!(
-        lease_params.resumed,
-        "shared focus SizeLease must be passive"
-    );
-    assert_eq!(lease_params.history, 0);
+    app.observers.insert("t2".into(), obs);
+    app.observer_mru.push_back("t2".into());
 
-    // Reach Live on both wires and verify zero claiming frames.
-    timeout(testcore::DEADLINE, async {
-        while app.pane.status_label(Instant::now()).contains("attaching") {
-            drive_one(&mut app).await;
-        }
-    })
-    .await
-    .unwrap();
-    drain_events(&mut app).await;
-    assert_no_claiming_frames(&mut active_core, 50).await;
-    assert_no_claiming_frames(&mut lease_core, 50).await;
+    app.view.documents_mut().insert(
+        DocKey {
+            machine: None,
+            name: focus_request::FOCUS_DOC_NAME.into(),
+        },
+        Arc::new(Document {
+            value: json!({
+                "schema": 1,
+                "id": "ext-focus-t2",
+                "target": { "terminal": "t2" }
+            }),
+            version: 2,
+            read: true,
+            ..Default::default()
+        }),
+    );
+    app.reconcile_published_view();
+    assert_eq!(app.focused.as_deref(), Some("t2"));
 
-    // First paint adopts the warm observer VT (same VT id, no cold history drop).
-    active_core
-        .send_stream(
-            CH,
-            Kind::Data,
-            b"\x18\x1b[!p\x1b[H\x1b[2Jwarm live\x1b[?9001l",
-        )
-        .await;
-    timeout(testcore::DEADLINE, async {
-        while !app.pane.has_fresh_paint() {
-            drive_one(&mut app).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(app.pane.vt_ref().unwrap().id(), warm_vt_id);
+    // Leaving passive `t1` never sends unmatched FOCUS(false).
+    assert_no_claiming_or_focus_frames(&mut active, 40).await;
+
+    let (mut t2_active, t2_params) = serve_until(&mut requests, &app, "t2", false).await;
+    assert!(t2_params.resumed, "unowned t2 opens passively");
+    assert_eq!(t2_params.history, 0, "warm VT reuse preserved");
+    t2_active.send_stream(CH, Kind::Data, b"\x1b[?9001l").await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    assert_no_claiming_or_focus_frames(&mut t2_active, 40).await;
 }
 
 #[tokio::test]
-async fn shared_split_and_ratio_keep_existing_live_active_and_leases_passive() {
+async fn passive_pane_stays_silent_on_resize_and_focus_until_input_then_claims_and_loses_on_foreign_resize()
+ {
     let (mut app, mut requests) = test_app(vec![make_term("t1", "tab1", 1, 150, 45)]);
     let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
 
-    // Start with only t1 in the tab layout.
+    // Start passively on an unowned terminal sized by another client.
     app.focused = Some("t1".into());
     app.refresh_projection();
-    let tab_id = app.projection.snapshot.focused_tab_id.clone().unwrap();
-    let tab_key = crate::project::layout_key(None, &tab_id);
-    set_layout_doc(
-        &mut app,
-        1,
-        json!({"schema":1,"focus":"t1","tabs":{tab_key.clone():{"root":{"type":"pane","terminal":"t1"}}}}),
-    );
-    app.reconcile_published_view();
-    draw_now(&mut app, &mut term);
-
-    // Serve t1 Active and t1 SizeLease and drain initial startup claims.
-    let mut t1_cores = Vec::new();
-    for _ in 0..2 {
-        let (core, params) = serve_next(&mut requests, &app).await;
-        assert_eq!(params.terminal, "t1");
-        assert!(!params.observe);
-        t1_cores.push(core);
-    }
-    timeout(testcore::DEADLINE, async {
-        while app.pane.status_label(Instant::now()).contains("attaching") {
-            drive_one(&mut app).await;
-        }
-    })
-    .await
-    .unwrap();
-    drain_events(&mut app).await;
-    // Paint t1 Active (first attach is Active because sync_target runs before maybe_draw).
-    t1_cores[0]
+    app.sync_target();
+    let (mut active, params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(params.resumed);
+    active
         .send_stream(CH, Kind::Data, b"\x1b[?9001lready")
         .await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    drain_events(&mut app).await;
+    assert!(!app.sizing.owns("t1"));
+
+    // Outer focus gain and outer window resize stay silent while unowned.
+    app.on_input(UiEvent::Focus(true), 120);
+    app.sizing.authorize_local_geometry();
+    term.backend_mut().resize(100, 32);
+    draw_now(&mut app, &mut term);
+    drain_events(&mut app).await;
+    assert_no_claiming_or_focus_frames(&mut active, 40).await;
+    assert!(!app.sizing.owns("t1"));
+
+    // Typing human input sends RESIZE -> deferred FOCUS(true) -> DATA and
+    // transfers ownership to this client.
+    let expected_alloc = app.pane.allocated_size();
+    app.on_input(UiEvent::Key(char_key('x')), 100);
+    let mut kinds = Vec::new();
+    let mut resize_grid = None;
     timeout(testcore::DEADLINE, async {
-        while !app.pane.has_fresh_paint() {
-            drive_one(&mut app).await;
+        while kinds.len() < 3 {
+            let frame = active.read_stream(CH).await;
+            if matches!(frame.kind, Kind::Resize | Kind::Focus | Kind::Data) {
+                if frame.kind == Kind::Resize {
+                    let cols = u16::from_le_bytes([frame.payload[0], frame.payload[1]]);
+                    let rows = u16::from_le_bytes([frame.payload[2], frame.payload[3]]);
+                    resize_grid = Some((cols, rows));
+                }
+                if frame.kind == Kind::Focus {
+                    assert_eq!(frame.payload.as_slice(), &[1]);
+                }
+                if frame.kind == Kind::Data {
+                    assert_eq!(frame.payload.as_slice(), b"x");
+                }
+                kinds.push(frame.kind);
+            }
         }
     })
     .await
-    .unwrap();
-    // Drain startup RESIZE/FOCUS frames on both t1 wires.
-    for core in &mut t1_cores {
-        while timeout(std::time::Duration::from_millis(30), core.try_read_frame())
-            .await
-            .ok()
-            .flatten()
-            .is_some()
-        {}
-    }
-    let before_t1_size = app.pane.allocated_size();
+    .expect("resize + focus + data sequence");
+    assert_eq!(kinds, vec![Kind::Resize, Kind::Focus, Kind::Data]);
+    assert_eq!(resize_grid, Some(expected_alloc));
 
-    // Another client creates t2 and splits t1 with t2 (same focus t1, smaller geometry for t1).
+    // Echo our resize back from core, then verify subsequent outer window
+    // resizes seamlessly claim because this client now owns `t1`.
+    let mut payload = Vec::with_capacity(4);
+    payload.extend_from_slice(&expected_alloc.0.to_le_bytes());
+    payload.extend_from_slice(&expected_alloc.1.to_le_bytes());
+    active.send_stream(CH, Kind::Resize, &payload).await;
+    while app.pane.notice().is_some() {
+        drive_one(&mut app).await;
+    }
+    app.sizing
+        .sync_ownership(&app.pane, &app.size_leases, &app.view);
+    assert!(app.sizing.owns("t1"));
+
+    app.sizing.authorize_local_geometry();
+    term.backend_mut().resize(110, 35);
+    draw_now(&mut app, &mut term);
+    let resize = read_kind(&mut active, Kind::Resize).await;
+    let new_alloc = app.pane.allocated_size();
+    assert_eq!(
+        (
+            u16::from_le_bytes([resize.payload[0], resize.payload[1]]),
+            u16::from_le_bytes([resize.payload[2], resize.payload[3]])
+        ),
+        new_alloc
+    );
+    let mut echo = Vec::with_capacity(4);
+    echo.extend_from_slice(&new_alloc.0.to_le_bytes());
+    echo.extend_from_slice(&new_alloc.1.to_le_bytes());
+    active.send_stream(CH, Kind::Resize, &echo).await;
+    while app.pane.notice().is_some() {
+        drive_one(&mut app).await;
+    }
+
+    // Now another client takes over `t1` at 90x28: foreign Resize clears
+    // ownership so subsequent outer Focus(true) and resize do not fight back.
+    let mut foreign = Vec::with_capacity(4);
+    foreign.extend_from_slice(&90u16.to_le_bytes());
+    foreign.extend_from_slice(&28u16.to_le_bytes());
+    active.send_stream(CH, Kind::Resize, &foreign).await;
+    while app.pane.notice().is_none() {
+        drive_one(&mut app).await;
+    }
+    app.sizing
+        .sync_ownership(&app.pane, &app.size_leases, &app.view);
+    assert!(!app.sizing.owns("t1"));
+
+    // Focus loss (since positive focus was previously sent) still forwards,
+    // while a later Focus(true) and outer resize stay silent.
+    app.on_input(UiEvent::Focus(false), 110);
+    let focus_out = read_kind(&mut active, Kind::Focus).await;
+    assert_eq!(focus_out.payload.as_slice(), &[0]);
+
+    app.on_input(UiEvent::Focus(true), 110);
+    app.sizing.authorize_local_geometry();
+    term.backend_mut().resize(115, 36);
+    draw_now(&mut app, &mut term);
+    assert_no_claiming_or_focus_frames(&mut active, 40).await;
+
+    // Explicit take_control reclaims both size and deferred FOCUS(true).
+    app.pane.take_control();
+    let mut reclaim = Vec::new();
+    timeout(testcore::DEADLINE, async {
+        while reclaim.len() < 2 {
+            let frame = active.read_stream(CH).await;
+            if matches!(frame.kind, Kind::Resize | Kind::Focus) {
+                reclaim.push(frame.kind);
+            }
+        }
+    })
+    .await
+    .expect("take_control resize + focus");
+    assert_eq!(reclaim, vec![Kind::Resize, Kind::Focus]);
+}
+
+#[tokio::test]
+async fn single_client_owned_tab_resizes_after_switch_while_foreign_offtab_change_drops_ownership()
+{
+    let (mut app, mut requests) = test_app(vec![
+        make_term("t1", "tab1", 1, 94, 38),
+        make_term("t2", "tab2", 2, 150, 45),
+    ]);
+    let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+
+    // Local creation claims `t1` immediately and records ownership.
+    app.sizing.record_written(
+        1,
+        "id-host-a".into(),
+        LocalLayoutEffect {
+            focus: Some("t1".into()),
+            claim_focus: true,
+            geometry_changed: true,
+            ..Default::default()
+        },
+    );
+    app.reconcile_published_view();
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    let (mut t1_core, t1_params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(!t1_params.resumed, "locally created terminal claims size");
+    t1_core.send_stream(CH, Kind::Data, b"\x1b[?9001l").await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    let (mut t1_lease, t1_lease_params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(
+        !t1_lease_params.resumed,
+        "locally created lease claims size"
+    );
+    drain_events(&mut app).await;
+    let owned_grid = app.pane.allocated_size();
+    let mut t1_term = make_term("t1", "tab1", 1, owned_grid.0, owned_grid.1);
+    app.view.inventory_mut().replace(
+        2,
+        vec![t1_term.clone(), make_term("t2", "tab2", 2, 150, 45)],
+    );
+    app.reconcile_published_view();
+    assert!(app.sizing.owns("t1"));
+
+    // Switch to unowned `t2` (passive), resize outer window, switch back to
+    // owned `t1`: `t1` claims seamlessly at the new window size!
+    app.sizing.authorize_local_focus();
+    app.focused = Some("t2".into());
+    app.refresh_projection();
+    app.sync_target();
+    let (_t2_core, t2_params) = serve_until(&mut requests, &app, "t2", false).await;
+    assert!(t2_params.resumed, "unowned t2 stays passive");
+
+    app.area = (140, 44);
+    app.sizing.authorize_local_focus();
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    app.sync_target();
+    let (_t1_back, t1_back_params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(
+        !t1_back_params.resumed,
+        "returning to an owned terminal with unchanged core grid claims seamlessly"
+    );
+    assert_ne!((t1_back_params.cols, t1_back_params.rows), owned_grid);
+
+    // Switch away again; this time another client resizes `t1` while `t1` is
+    // off-tab (notifying its live size lease and updating inventory) ->
+    // returning to `t1` must now open passively!
+    app.sizing.authorize_local_focus();
+    app.focused = Some("t2".into());
+    app.refresh_projection();
+    app.sync_target();
+    let _ = serve_until(&mut requests, &app, "t2", false).await;
+
+    let mut foreign = Vec::with_capacity(4);
+    foreign.extend_from_slice(&77u16.to_le_bytes());
+    foreign.extend_from_slice(&22u16.to_le_bytes());
+    t1_lease.send_stream(CH, Kind::Resize, &foreign).await;
+    while app
+        .size_leases
+        .get("t1")
+        .is_some_and(|lease| lease.is_passive_size().is_none())
+    {
+        drive_one(&mut app).await;
+    }
+
+    t1_term.cols = 77;
+    t1_term.rows = 22;
+    app.view
+        .inventory_mut()
+        .replace(3, vec![t1_term, make_term("t2", "tab2", 2, 150, 45)]);
+    app.reconcile_published_view();
+    assert!(
+        !app.sizing.owns("t1"),
+        "foreign off-tab resize evicts ownership"
+    );
+
+    app.sizing.authorize_local_focus();
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    app.sync_target();
+    let (_t1_passive, t1_passive_params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(
+        t1_passive_params.resumed,
+        "after foreign off-tab resize, returning to t1 must stay passive"
+    );
+}
+
+#[tokio::test]
+async fn shared_split_opens_new_lease_passively_and_preserves_existing_live_leases() {
+    let (mut app, mut requests) = test_app(vec![make_term("t1", "tab1", 1, 150, 45)]);
+    let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    app.sync_target();
+    let (mut active, _) = serve_until(&mut requests, &app, "t1", false).await;
+    active.send_stream(CH, Kind::Data, b"\x1b[?9001l").await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    let (mut lease_t1, _) = serve_until(&mut requests, &app, "t1", false).await;
+    drain_events(&mut app).await;
+
+    // Remote peer adds `t2` in a split on the same tab: both `t1` and new
+    // `t2` lease stay passive.
+    let tab_id = app.projection.snapshot.focused_tab_id.clone().unwrap();
+    let key = crate::project::layout_key(None, &tab_id);
     app.view.inventory_mut().replace(
         2,
         vec![
             make_term("t1", "tab1", 1, 150, 45),
-            make_term("t2", "tab1", 2, 150, 45),
+            make_term("t2", "tab1", 2, 74, 45),
         ],
     );
     set_layout_doc(
         &mut app,
         2,
-        json!({"schema":1,"focus":"t1","tabs":{tab_key.clone():{"root":{
-            "type":"split","vertical":false,"ratio":0.5,
-            "first":{"type":"pane","terminal":"t1"},
-            "second":{"type":"pane","terminal":"t2"}
-        }}}}),
-    );
-    app.reconcile_published_view();
-    draw_now(&mut app, &mut term);
-
-    let after_t1_size = app.pane.allocated_size();
-    assert_ne!(
-        before_t1_size, after_t1_size,
-        "split must shrink t1 locally"
-    );
-
-    // Serve newly opened t2 observer + t2 SizeLease; t2 SizeLease MUST be passive.
-    let mut t2_lease = None;
-    for _ in 0..2 {
-        let (core, params) = serve_next(&mut requests, &app).await;
-        assert_eq!(params.terminal, "t2");
-        if !params.observe {
-            assert!(params.resumed, "shared split SizeLease must be passive");
-            t2_lease = Some(core);
-        }
-    }
-    drain_events(&mut app).await;
-
-    // Neither existing live t1 wire (Active or SizeLease) nor new t2 SizeLease may send RESIZE.
-    for core in &mut t1_cores {
-        assert_no_claiming_frames(core, 50).await;
-    }
-    assert_no_claiming_frames(t2_lease.as_mut().unwrap(), 50).await;
-
-    // Another client changes split ratio to 0.7 -> still zero RESIZE frames.
-    set_layout_doc(
-        &mut app,
-        3,
-        json!({"schema":1,"focus":"t1","tabs":{tab_key:{"root":{
-            "type":"split","vertical":false,"ratio":0.7,
-            "first":{"type":"pane","terminal":"t1"},
-            "second":{"type":"pane","terminal":"t2"}
-        }}}}),
-    );
-    app.reconcile_published_view();
-    draw_now(&mut app, &mut term);
-    drain_events(&mut app).await;
-    let ratio_t1_size = app.pane.allocated_size();
-    assert_ne!(ratio_t1_size, after_t1_size);
-    for core in &mut t1_cores {
-        assert_no_claiming_frames(core, 50).await;
-    }
-    assert_no_claiming_frames(t2_lease.as_mut().unwrap(), 50).await;
-
-    // Now the local user types into t1: Active wire syncs the updated local allocation BEFORE DATA.
-    app.pane
-        .key(&crate::app::input::TerminalKey::new(hc_vt::KeyInput {
-            key: hc_vt::Key::Char('z'),
-            mods: hc_vt::Mods::NONE,
-            action: hc_vt::Action::Press,
-        }));
-    let first = timeout(testcore::DEADLINE, t1_cores[0].read_stream(CH))
-        .await
-        .unwrap();
-    let second = timeout(testcore::DEADLINE, t1_cores[0].read_stream(CH))
-        .await
-        .unwrap();
-    assert_eq!(first.kind, Kind::Resize);
-    assert_eq!(
-        first.payload.as_slice(),
-        &[
-            ratio_t1_size.0.to_le_bytes()[0],
-            ratio_t1_size.0.to_le_bytes()[1],
-            ratio_t1_size.1.to_le_bytes()[0],
-            ratio_t1_size.1.to_le_bytes()[1],
-        ]
-    );
-    assert_eq!(second.kind, Kind::Data);
-    assert_eq!(second.payload.as_slice(), b"z");
-}
-
-#[tokio::test]
-async fn remote_close_fallback_opens_passively_while_local_switch_and_resize_claim() {
-    let (mut app, mut requests) = test_app(vec![
-        make_term("t1", "tab1", 1, 150, 45),
-        make_term("t2", "tab2", 2, 150, 45),
-    ]);
-    let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
-
-    // Startup bootstrap onto t1.
-    app.reconcile_published_view();
-    draw_now(&mut app, &mut term);
-    for _ in 0..2 {
-        let (_core, _params) = serve_next(&mut requests, &app).await;
-    }
-    drain_events(&mut app).await;
-
-    // Remote client closes t1 (t1 disappears from inventory): fallback to t2 must be passive.
-    app.view
-        .inventory_mut()
-        .replace(2, vec![make_term("t2", "tab2", 2, 150, 45)]);
-    app.reconcile_published_view();
-    assert_eq!(app.focused.as_deref(), Some("t2"));
-    let (mut t2_active, p_fallback) = serve_next(&mut requests, &app).await;
-    assert_eq!(p_fallback.terminal, "t2");
-    assert!(p_fallback.resumed, "remote close fallback must be passive");
-    timeout(testcore::DEADLINE, async {
-        while app.pane.status_label(Instant::now()).contains("attaching") {
-            drive_one(&mut app).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert_no_claiming_frames(&mut t2_active, 40).await;
-
-    // Local window resize STILL claims under default "auto".
-    app.on_input(
-        UiEvent::Resize {
-            cols: 100,
-            rows: 35,
-        },
-        100,
-    );
-    let mut resized_term = Terminal::new(TestBackend::new(100, 35)).unwrap();
-    draw_now(&mut app, &mut resized_term);
-    let frame = timeout(testcore::DEADLINE, async {
-        loop {
-            let f = t2_active.read_stream(CH).await;
-            if f.kind == Kind::Resize {
-                return f;
+        json!({
+            "schema": 1,
+            "focus": "t2",
+            "tabs": {
+                key: {
+                    "root": {
+                        "type": "split",
+                        "vertical": true,
+                        "ratio": 0.5,
+                        "first": {"type": "pane", "terminal": "t1"},
+                        "second": {"type": "pane", "terminal": "t2"}
+                    }
+                }
             }
-        }
-    })
-    .await
-    .expect("local resize must claim under auto");
-    let expected = app.pane.allocated_size();
-    assert_eq!(
-        frame.payload.as_slice(),
-        &[
-            expected.0.to_le_bytes()[0],
-            expected.0.to_le_bytes()[1],
-            expected.1.to_le_bytes()[0],
-            expected.1.to_le_bytes()[1],
-        ]
+        }),
     );
+    app.reconcile_published_view();
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    draw_now(&mut app, &mut term);
+
+    let (mut lease_t2, lease_t2_params) = serve_until(&mut requests, &app, "t2", false).await;
+    assert!(
+        lease_t2_params.resumed,
+        "remote split lease must open passively"
+    );
+    drain_events(&mut app).await;
+    assert_no_claiming_or_focus_frames(&mut active, 40).await;
+    assert_no_claiming_or_focus_frames(&mut lease_t1, 40).await;
+    assert_no_claiming_or_focus_frames(&mut lease_t2, 40).await;
 }
 
 #[tokio::test]
@@ -495,91 +619,72 @@ async fn pending_local_creation_claims_when_inventory_arrives_unless_superseded(
         make_term("t1", "tab1", 1, 150, 45),
         make_term("t2", "tab2", 2, 150, 45),
     ]);
-    let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
 
-    app.reconcile_published_view();
-    app.sched.mark_dirty(Instant::now());
-    app.maybe_draw(&mut term, Instant::now()).unwrap();
-    for _ in 0..2 {
-        let (_core, _params) = serve_next(&mut requests, &app).await;
-    }
-    drain_events(&mut app).await;
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    app.sync_target();
+    let _ = serve_until(&mut requests, &app, "t1", false).await;
 
-    // Simulate a submitted Create("t3") whose Written reply lands BEFORE t3 enters inventory.
-    app.pending_actions = 1;
-    app.actions_submitted = 1;
+    // Submit local creation for `t3` before it enters inventory.
     app.sizing.record_submit(1);
-    let written = Written {
+    app.on_operation(Some(Ok(Outcome::Written(Box::new(Written {
         core: "id-host-a".into(),
-        document: crate::structure::Document {
-            schema: 1,
-            focus: Some("t3".into()),
-            ..Default::default()
-        },
+        document: crate::structure::Document::decode(json!({"schema": 1, "focus": "t3"})).unwrap(),
         version: 2,
-        created: None,
+        created: Some("t3".into()),
         local_effect: LocalLayoutEffect {
             focus: Some("t3".into()),
+            claim_focus: true,
             geometry_changed: true,
             ..Default::default()
         },
-    };
-    app.on_operation(Some(Ok(Outcome::Written(Box::new(written)))));
-    assert_eq!(
-        app.focused.as_deref(),
-        Some("t1"),
-        "waiting for t3 in inventory"
-    );
+    })))));
+    assert_eq!(app.focused.as_deref(), Some("t1"));
 
-    // Inventory now publishes t3: pending local effect focuses t3 with a claiming attach.
+    // Inventory arrives with `t3`: local creation focuses and claims `t3`.
     app.view.inventory_mut().replace(
         2,
         vec![
             make_term("t1", "tab1", 1, 150, 45),
             make_term("t2", "tab2", 2, 150, 45),
-            make_term("t3", "tab3", 3, 150, 45),
+            make_term("t3", "tab3", 3, 80, 24),
         ],
     );
     app.reconcile_published_view();
     assert_eq!(app.focused.as_deref(), Some("t3"));
-    let (_core, params) = serve_next(&mut requests, &app).await;
-    assert_eq!(params.terminal, "t3");
-    assert!(!params.resumed, "local creation must claim under auto");
+    let (_t3_core, t3_params) = serve_until(&mut requests, &app, "t3", false).await;
+    assert!(
+        !t3_params.resumed,
+        "local creation claims size on first open"
+    );
 
-    // Now test superseding: submit Create("t4"), user clicks t2 locally before Written lands.
-    app.pending_actions = 1;
-    app.actions_submitted = 2;
+    // A second creation superseded by a newer local switch must not steal focus.
     app.sizing.record_submit(2);
-    app.focus_pane("t2".into());
-    assert_eq!(app.focused.as_deref(), Some("t2"));
-    let written_late = Written {
-        core: "id-host-a".into(),
-        document: crate::structure::Document {
-            schema: 1,
-            focus: Some("t2".into()),
-            ..Default::default()
-        },
-        version: 3,
-        created: None,
-        local_effect: LocalLayoutEffect {
+    app.sizing.authorize_local_focus();
+    app.focused = Some("t2".into());
+    app.refresh_projection();
+    app.sync_target();
+    let _ = serve_until(&mut requests, &app, "t2", false).await;
+
+    app.sizing.record_written(
+        2,
+        "id-host-a".into(),
+        LocalLayoutEffect {
             focus: Some("t4".into()),
+            claim_focus: true,
             geometry_changed: true,
             ..Default::default()
         },
-    };
+    );
     app.view.inventory_mut().replace(
         3,
         vec![
             make_term("t1", "tab1", 1, 150, 45),
             make_term("t2", "tab2", 2, 150, 45),
-            make_term("t3", "tab3", 3, 150, 45),
-            make_term("t4", "tab4", 4, 150, 45),
+            make_term("t3", "tab3", 3, 80, 24),
+            make_term("t4", "tab4", 4, 80, 24),
         ],
     );
-    app.on_operation(Some(Ok(Outcome::Written(Box::new(written_late)))));
-    assert_eq!(
-        app.focused.as_deref(),
-        Some("t2"),
-        "newer local selection must supersede older creation focus"
-    );
+    app.reconcile_published_view();
+    assert_eq!(app.focused.as_deref(), Some("t2"));
 }

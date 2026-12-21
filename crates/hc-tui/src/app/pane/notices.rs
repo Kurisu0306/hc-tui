@@ -39,6 +39,12 @@ impl Pane {
         if let State::Live(live) = &mut self.state
             && live.resize_echoes.expire(now)
         {
+            if live.core_grid != live.registered_grid {
+                live.size_owned = false;
+                if live.desired_focus == Some(true) {
+                    live.desired_focus = None;
+                }
+            }
             return self.has_size_mismatch();
         }
         false
@@ -63,7 +69,7 @@ impl Pane {
                 ),
                 State::Live(_) if self.has_size_mismatch() => (
                     "Terminal size",
-                    "Another viewer may own the size. Click to take control.".into(),
+                    "Terminal uses a different size. Type or click to take control.".into(),
                     true,
                 ),
                 State::Down { reason, .. } => ("Terminal disconnected", reason.clone(), false),
@@ -90,8 +96,12 @@ impl Pane {
             if live.spec.role != Role::Active {
                 return;
             }
+            live.size_owned = true;
             live.force_size_claim = true;
             live.desired_size = Some(self.allocated);
+            if self.outer_focus == Some(true) && !live.positive_focus_sent {
+                live.desired_focus = Some(true);
+            }
             self.push_controls();
         }
     }

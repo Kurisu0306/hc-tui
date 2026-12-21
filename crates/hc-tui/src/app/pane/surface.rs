@@ -206,8 +206,20 @@ impl Pane {
             // Every new inventory grid is a report, even one the attach
             // reply already gave us. A repeated publish is not: during an
             // 81 → 82 → 81 drag it would settle the second 81 early.
-            if previous_inventory_grid != Some(grid) {
-                live.resize_echoes.reported(grid);
+            let expected = if previous_inventory_grid != Some(grid) {
+                live.resize_echoes.reported(grid)
+            } else {
+                true
+            };
+            if live.spec.role != Role::Observe
+                && !expected
+                && !live.resize_echoes.waiting()
+                && grid != live.registered_grid
+            {
+                live.size_owned = false;
+                if live.desired_focus == Some(true) {
+                    live.desired_focus = None;
+                }
             }
             if grid != live.core_grid {
                 live.core_grid = grid;

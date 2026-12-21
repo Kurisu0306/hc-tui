@@ -61,9 +61,12 @@ observer's attach asks the core for the screen only. Switching back keeps
 the observer's wire feeding the VT until the new active wire's first paint
 arrives, then adopts the VT and applies that paint to it: the cached
 scrollback survives, the paint never scrolls the old screen into it, and
-nothing is downloaded twice. A resumed attach, a changed terminal
-incarnation, an evicted observer or a promised screen that never arrives
-each fall back to a cold attach with `attach_history_lines`. Up to 32
+nothing is downloaded twice. Passive fresh attaches (such as startup bootstrap,
+opening an unowned terminal, or remote layout updates) stay warm-eligible too
+and ask for the screen only when a live observer holds the VT. A wire recovery
+after transport/stream loss, a changed terminal incarnation, an evicted
+observer or a promised screen that never arrives each fall back to a cold
+attach with `attach_history_lines`. Up to 32
 off-tab observers stay live in the LRU: tab switches back onto them need no
 reattach and keep the one-shot cursor and palette state. An observer
 evicted past the LRU drops its attach immediately — it receives zero
@@ -83,10 +86,11 @@ screen-only paints and non-core streams keep the tighter 256 KiB / 200 ms
 fallback.
 
 The allocated pane grid and rendered inner rectangle share one geometry.
-When the authoritative core grid persistently differs, a source-style
-notice offers a click to take control. Core does not identify the other
-owner, so the message describes a possible competing viewer. An explicit
-click sends a fresh resize request even when its dimensions did not change.
+When the authoritative core grid persistently differs from the local allocation,
+a source-style notice offers typing or clicking to take control. Core does not
+identify the other owner, so the message stays neutral. Human input or clicking
+the notice synchronizes `RESIZE`, delivers any deferred `FOCUS(true)`, and
+transfers local size ownership to this client.
 
 Synchronized output (DECSET 2026) is honored per pane: a program that brackets a
 redraw in `CSI ? 2026 h` … `CSI ? 2026 l` has that frame's bytes held until the
@@ -137,15 +141,23 @@ so a focus switch cannot leave a visible terminal without a size lease. These
 connections send geometry and measured display facts, consume output credit
 inside the attach actor — size-holder DATA never crosses the pane event
 channel — and allocate no VT. They never send human input, focus or automatic replies.
-A pane that leaves the visible layout loses its size holder. Zoom-hidden panes
-retain pinned current-tab observers; off-tab observers enter the bounded LRU,
-strictly observe-only. Resize requests follow layout
-changes, without repeatedly fighting another viewer for ownership. A recovered
-size holder uses passive `resumed`; recovery alone cannot take size from an
-active phone viewer. When that viewer detaches, the remaining desktop viewers
-restore their size automatically. Real tab entry, focus or allocation changes
-can take sizing back. If allocation changes during attach, the requested size
-is synchronized before focus even when another viewer already has that grid.
+A pane that leaves the visible layout keeps its size lease while retained in
+the observer LRU (or covered by zoom), so switching away and back does not
+drop a program to headless size; evicted panes drop their size lease.
+Zoom-hidden panes retain pinned current-tab observers; off-tab observers enter
+the bounded LRU, strictly observe-only. Each client tracks per-terminal PTY
+size ownership automatically without configuration: locally created terminals
+and terminals claimed through human input or `take control` resize seamlessly
+on outer window resizes, sidebar drags, and tab switches as long as no other
+client changed their size, while terminals owned by another client (or opened
+passively after startup, recovery, or remote layout updates) attach with
+`resumed: true`, suppress standalone `FOCUS(true)`, and stay passive until the
+user types or clicks to take control. A foreign size report drops local
+ownership so an idle client never fights back on later window focus or resize.
+When an active viewer detaches, the remaining viewers restore their size
+automatically. If an authorized allocation change arrives during attach, the
+requested size is synchronized before focus even when another viewer already
+has that grid.
 The active pane's core grid comes from inventory size events, a round trip
 behind its resize requests. The pane keeps a list of the sizes it expects the
 inventory to report: each resize request, and after an attach, the grid the

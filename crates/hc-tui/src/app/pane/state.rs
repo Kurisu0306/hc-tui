@@ -49,8 +49,8 @@ impl OpenIntent {
         wire: WireOpen::Fresh,
         size: SizeIntent::Claim,
     };
-    /// Passive fresh open (shared focus follow or `size_claim = "on-input"`):
-    /// warm-eligible, does not claim size.
+    /// Passive fresh open (e.g. viewing an unowned terminal or remote layout
+    /// update): warm-eligible, does not claim size.
     pub const PASSIVE: Self = Self {
         wire: WireOpen::Fresh,
         size: SizeIntent::Passive,
@@ -186,6 +186,10 @@ pub(super) struct Live {
     /// Original open sizing intent, preserved if a promised warm VT never
     /// arrives and the pane must reopen cold.
     pub(super) open_size: SizeIntent,
+    /// Whether this client currently owns PTY size on this wire (true after a
+    /// claiming open, authorized resize, explicit takeover, or human input;
+    /// cleared when a foreign core size report arrives).
+    pub(super) size_owned: bool,
     /// Bypasses same-size deduplication on an explicit takeover or initial
     /// claiming mismatch without erasing `registered_grid`.
     pub(super) force_size_claim: bool,
@@ -195,6 +199,9 @@ pub(super) struct Live {
     pub(super) desired_size: Option<(u16, u16)>,
     /// Focus awaiting a send (coalesced on Full).
     pub(super) desired_focus: Option<bool>,
+    /// Whether positive host focus (`Out::Focus(true)`) was sent on this wire
+    /// without a subsequent focus loss.
+    pub(super) positive_focus_sent: bool,
     /// Measured display facts coalesce independently of size ownership.
     pub(super) desired_facts: Option<hc_proto::terminal::Display>,
     pub(super) sent_facts: Option<hc_proto::terminal::Display>,

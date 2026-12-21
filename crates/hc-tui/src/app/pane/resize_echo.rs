@@ -40,14 +40,19 @@ impl ResizeEchoes {
 
     /// Applies a core grid report. The core applies requests in order, so
     /// a match also settles every earlier request. The first match wins:
-    /// a drag can return to a size it had earlier.
-    pub(super) fn reported(&mut self, grid: (u16, u16)) {
-        if let Some(index) = self.pending.iter().position(|size| *size == grid) {
+    /// a drag can return to a size it had earlier. Returns `true` when the
+    /// report matched one of our pending requests.
+    pub(super) fn reported(&mut self, grid: (u16, u16)) -> bool {
+        let matched = if let Some(index) = self.pending.iter().position(|size| *size == grid) {
             self.pending.drain(..=index);
-        }
+            true
+        } else {
+            false
+        };
         if self.pending.is_empty() {
             self.expires = None;
         }
+        matched
     }
 
     /// `true` while a request may still come back.

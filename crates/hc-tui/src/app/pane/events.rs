@@ -230,7 +230,17 @@ impl Pane {
                     }
                 }
                 live.core_grid = grid;
-                live.resize_echoes.reported(grid);
+                let expected = live.resize_echoes.reported(grid);
+                if live.spec.role != Role::Observe
+                    && !expected
+                    && !live.resize_echoes.waiting()
+                    && grid != live.registered_grid
+                {
+                    live.size_owned = false;
+                    if live.desired_focus == Some(true) {
+                        live.desired_focus = None;
+                    }
+                }
                 self.vt_grid = grid;
                 if let Some(vt) = &mut self.vt
                     && !live.paint_gate.await_paint()

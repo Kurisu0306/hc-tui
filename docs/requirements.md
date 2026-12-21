@@ -79,8 +79,8 @@ Unofficial. Not affiliated with or endorsed by the Herdr project.
   3. Grouping by machine and cwd.
 - **hc-tui's own layout state** lives in a core document named `hc-tui`, read with `doc.get` and
   written with versioned `doc.set`; a conflict means re-read, then retry. It holds splits, focus,
-  zoom, and tabs created in hc-tui. Every hc-tui client of the same core then shows the same
-  layout.
+  zoom, and tabs created in hc-tui. Every hc-tui client of the same core shares the same workspace,
+  tab, split, and zoom structure while keeping its own independent focus after initial startup.
 - **Never write the `herdr-app` document** (herdrdev/herdr-app#43 is unresolved).
 - **New terminals carry labels** (`herdr.space`, `herdr.tab`, `herdr.seen=0`) so herdr-app adopts
   them in the right place.
@@ -105,7 +105,11 @@ Unofficial. Not affiliated with or endorsed by the Herdr project.
 - **Size ownership follows hc's rules:**
   - the focused pane attaches as the active viewer;
   - visible background panes hold size leases, with no human input or focus claims;
-  - transport recovery is passive (`resumed`), including visible size holders;
+  - transport recovery, remotely induced shared-layout updates, and viewing terminals not currently
+    owned by this client stay passive (`resumed: true`, warm-VT eligible on fresh switches,
+    suppressing standalone `FOCUS(true)`), including visible size holders; locally created terminals
+    and terminals claimed by human input or explicit take-control resize seamlessly while this
+    client owns their size;
     real tab entry, focus or allocation changes may reclaim size;
   - off-tab recent panes display through `observe` wires and keep the size lease they had while visible, so a program
     isn't resized when you switch away and back (user decision, 2026-11-09); peek panes stay strictly `observe`; the worker popup is interactive;

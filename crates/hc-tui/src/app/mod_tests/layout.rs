@@ -8,7 +8,7 @@ fn pending(app: &mut App) {
 }
 
 #[tokio::test]
-async fn two_views_follow_shared_focus_zoom_and_split_geometry() {
+async fn two_views_share_zoom_and_split_geometry_with_independent_client_focus() {
     let mut a = app_with_spaces(&[("t1", "work"), ("t2", "work")]);
     let mut b = app_with_spaces(&[("t1", "work"), ("t2", "work")]);
     pending(&mut a);
@@ -31,15 +31,25 @@ async fn two_views_follow_shared_focus_zoom_and_split_geometry() {
             }),
         );
         app.reconcile_published_view();
-        assert_eq!(app.focused.as_deref(), Some("t2"));
-        assert_eq!(app.visible_panes(), ["t2"]);
-        // t2 rides its active wire; only the covered t1 keeps an observer.
-        assert_eq!(app.observers.len(), 1);
-        let infos =
-            super::super::pane_geometry::pane_infos(app, ratatui::layout::Rect::new(0, 0, 80, 24));
-        assert_eq!(infos.len(), 1);
-        assert_eq!(infos[0].rect.width, 80);
     }
+    // An unfocused client bootstraps once from shared `document.focus` and
+    // adopts the zoomed pane; an already-focused client keeps its own focus
+    // while sharing the structural split and zoom state.
+    assert_eq!(b.focused.as_deref(), Some("t2"));
+    assert_eq!(b.visible_panes(), ["t2"]);
+    assert_eq!(b.observers.len(), 1);
+    let b_infos =
+        super::super::pane_geometry::pane_infos(&b, ratatui::layout::Rect::new(0, 0, 80, 24));
+    assert_eq!(b_infos.len(), 1);
+    assert_eq!(b_infos[0].rect.width, 80);
+
+    assert_eq!(a.focused.as_deref(), Some("t1"));
+    assert_eq!(a.visible_panes(), ["t1"]);
+    assert_eq!(a.observers.len(), 1);
+    let a_infos =
+        super::super::pane_geometry::pane_infos(&a, ratatui::layout::Rect::new(0, 0, 80, 24));
+    assert_eq!(a_infos.len(), 1);
+    assert_eq!(a_infos[0].rect.width, 80);
 }
 
 #[tokio::test]

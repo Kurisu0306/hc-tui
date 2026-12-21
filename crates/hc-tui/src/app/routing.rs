@@ -41,6 +41,8 @@ impl App {
         // invented releases or stranding the program's key state.
         let desired = self.desired_spec();
         if desired.as_ref().map(|s| s.terminal.as_str()) != self.pane.target() {
+            self.sizing
+                .sync_ownership(&self.pane, &self.size_leases, &self.view);
             self.release_pane_mouse();
             // Read the outgoing target before parking: the park retires
             // the pane to Idle, and the observer that inherits the
@@ -100,15 +102,16 @@ impl App {
             // opening at the previous pane's size can resize its program and
             // race a concurrent visible size holder before the first draw.
             self.pane.want(None);
-            if desired.is_some() {
+            let alloc = if desired.is_some() {
                 let (cols, rows) = self.area;
                 let inner = pane_geometry::pane_inner(self, cols, rows);
-                self.pane.allocate(
-                    inner.width.max(1),
-                    inner.height.max(1),
-                    pane::SizeIntent::Passive,
-                );
-            }
+                let size = (inner.width.max(1), inner.height.max(1));
+                self.pane
+                    .allocate(size.0, size.1, pane::SizeIntent::Passive);
+                size
+            } else {
+                self.pane.allocated_size()
+            };
             // A cached observer still holds the new target's screen and
             // its wire keeps feeding it: the active attach asks for the
             // screen only and adopts that VT at its first paint. No
@@ -120,7 +123,8 @@ impl App {
                     .and_then(|spec| self.observers.get(&spec.terminal))
                     .and_then(pane::Pane::warm_ticket),
             );
-            let intent = self.active_open_intent();
+            let intent =
+                self.active_open_intent(desired.as_ref().map(|spec| spec.terminal.as_str()), alloc);
             self.pane.want_with_intent(desired, intent);
         } else {
             self.pane.want(desired);

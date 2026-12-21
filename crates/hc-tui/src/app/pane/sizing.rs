@@ -32,7 +32,12 @@ impl Pane {
                 if live.spec.role == Role::Observe || intent == SizeIntent::Passive {
                     return;
                 }
-                if changed || live.registered_grid != (cols, rows) {
+                live.size_owned = true;
+                if changed || live.registered_grid != (cols, rows) || live.core_grid != (cols, rows)
+                {
+                    if live.registered_grid == (cols, rows) && live.core_grid != (cols, rows) {
+                        live.force_size_claim = true;
+                    }
                     live.desired_size = Some((cols, rows));
                     self.push_controls();
                 }
@@ -43,6 +48,44 @@ impl Pane {
     /// The last layout allocation reported to this pane.
     pub(crate) fn allocated_size(&self) -> (u16, u16) {
         self.allocated
+    }
+
+    /// Returns `(terminal, grid)` while this pane actively owns PTY size for
+    /// its target (live owned wire or claiming open).
+    pub(crate) fn size_owned_grid(&self) -> Option<(&str, (u16, u16))> {
+        match &self.state {
+            State::Live(live) if live.spec.role != Role::Observe && live.size_owned => Some((
+                live.spec.terminal.as_str(),
+                live.desired_size.unwrap_or(live.registered_grid),
+            )),
+            State::Opening {
+                spec,
+                intent,
+                requested_grid,
+                ..
+            } if spec.role != Role::Observe
+                && (intent.size == SizeIntent::Claim || self.allocation_changed_disconnected) =>
+            {
+                let grid = if self.allocation_changed_disconnected {
+                    self.allocated
+                } else {
+                    *requested_grid
+                };
+                Some((spec.terminal.as_str(), grid))
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns the terminal address when this pane is live on a non-observe
+    /// wire without local size ownership (passive attach or foreign resize).
+    pub(crate) fn is_passive_size(&self) -> Option<&str> {
+        match &self.state {
+            State::Live(live) if live.spec.role != Role::Observe && !live.size_owned => {
+                Some(live.spec.terminal.as_str())
+            }
+            _ => None,
+        }
     }
 
     /// Whether an authorized resize is queued locally and has not yet reached
@@ -58,19 +101,29 @@ impl Pane {
 
     /// Outer-terminal focus changed — a real event, never synthetic.
     /// Only the focused (active) attach reports it; observers can't.
+    /// While passive (another client may own the terminal's size), positive
+    /// focus gains stay recorded locally without sending `FOCUS(true)` until
+    /// human input or explicit takeover, and focus loss is forwarded only if
+    /// positive focus was delivered on this wire.
     pub fn focused(&mut self, focused: bool) {
         self.outer_focus = Some(focused);
-        if matches!(
-            self.state,
-            State::Opening { .. } | State::Down { .. } | State::Gone { .. }
-        ) {
-            self.focus_changed_disconnected = true;
-        }
-        if let State::Live(live) = &mut self.state
-            && live.spec.role == Role::Active
-        {
-            live.desired_focus = Some(focused);
-            self.push_controls();
+        match &mut self.state {
+            State::Opening { intent, .. } if intent.size == SizeIntent::Claim => {
+                self.focus_changed_disconnected = true;
+            }
+            State::Down { .. } | State::Gone { .. } if !focused => {
+                self.focus_changed_disconnected = true;
+            }
+            State::Live(live) if live.spec.role == Role::Active => {
+                if live.size_owned {
+                    live.desired_focus = Some(focused);
+                    self.push_controls();
+                } else if !focused && live.positive_focus_sent {
+                    live.desired_focus = Some(false);
+                    self.push_controls();
+                }
+            }
+            _ => {}
         }
     }
 }

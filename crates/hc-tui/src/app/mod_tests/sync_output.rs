@@ -2,7 +2,7 @@
 //! through the real draw path: what `draw` renders after a holding chunk
 //! is the previous complete frame, not the half-written one.
 
-use super::pane_cache::{drive_until, next_attach, serve, visit, with_openers};
+use super::pane_cache::{drive_until, next_attach, visit, with_openers};
 use super::*;
 use crate::testcore;
 use hc_proto::client::Output;
@@ -36,10 +36,16 @@ fn drawn(app: &mut App) -> String {
 #[tokio::test]
 async fn a_synchronized_frame_reaches_the_screen_only_when_it_closes() {
     let mut app = app_with(&["t1"]);
+    app.area = (120, 40);
     let mut requests = with_openers(&mut app);
+    app.sizing.authorize_claim_terminal("t1");
     visit(&mut app, "t1");
-    let (core, params) = next_attach(&mut app, &mut requests).await;
-    let mut core = serve(core, &params, 1).await;
+    let (mut core, params) = next_attach(&mut app, &mut requests).await;
+    let mut terminal = testcore::minimal_terminal();
+    terminal["cols"] = serde_json::json!(params.cols);
+    terminal["rows"] = serde_json::json!(params.rows);
+    core.serve_attach(testcore::attach_result(1, terminal, true))
+        .await;
     core.send_stream(1, Kind::Data, b"\x1b[?9001lFRAME ONE")
         .await;
     drive_until(&mut app, |app| app.pane.has_fresh_paint()).await;
