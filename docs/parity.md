@@ -582,17 +582,17 @@ multi-machine chronology claim.
 These are measured behavioral differences, not bugs waived by annotation.
 Everything else on the compared surfaces still diffs normally.
 
-- **Kitty graphics are off by default and host-probed.** herdr 0.9.5 shows inline images by default and probes
-  nothing: whenever its setting is on it always emits image commands at the host. hc-tui shows them only with
-  `terminal.kitty_graphics = true` (or the legacy `experimental.kitty_graphics`) **and** a positive host probe —
-  hc-tui asks the host for support at startup (`ESC_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC\` before the primary-DA
-  canary) and emits nothing before a positive answer or after a negative one, a probe herdr does not have.
-  Everything painted over the pane surface occludes the images behind it — popups, floating panes, menus, modals,
+- **Kitty graphics are host-probed and auto-enabled by default.** herdr 0.9.5 shows inline images by default and probes
+  nothing: whenever its setting is on it always emits image commands at the host. hc-tui auto-enables them by default
+  when `terminal.kitty_graphics` (or the legacy `experimental.kitty_graphics`) is unset or `true`, gated by a positive
+  host probe — hc-tui asks the host for support at startup (`ESC_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC\` before the
+  primary-DA canary) and emits nothing before a positive answer or after a negative one, degrading silently unless the
+  user explicitly set `kitty_graphics = true`. Setting `kitty_graphics = false` disables inline images even on capable
+  hosts. Everything painted over the pane surface occludes the images behind it — popups, floating panes, menus, modals,
   notices, the mode bar and the copy-mode marks — by cropping each placement at cell boundaries, the same rule as
   herdr; only Unicode placeholder cells and per-client history remain open from the parity plan. It does not set
-  `TERM_PROGRAM` for panes, which `hc` owns. Without the setting or without host support a pane's VT now stores no
-  images and answers image queries as unsupported; before, it answered `OK` and drew nothing. See
-  [runtime](runtime.md#inline-images-kitty-graphics).
+  `TERM_PROGRAM` for panes, which `hc` owns. Without host support or with `kitty_graphics = false`, a pane's VT stores
+  no images and answers image queries as unsupported. See [runtime](runtime.md#inline-images-kitty-graphics).
 
 - **Mobile placeholder row.** The active-machine banner (herdr
   `endpoint_notices.rs`) and the "Select a connected machine." placeholder

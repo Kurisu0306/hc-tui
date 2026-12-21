@@ -59,11 +59,13 @@ impl App {
         self.shell.kitty_graphics && self.host_kitty_graphics == Some(true)
     }
 
-    /// The one-time notice when images are enabled but the host cannot
-    /// draw them.
+    /// The one-time notice when images were explicitly enabled in config but
+    /// the host cannot draw them. Under the automatic default, unsupported
+    /// hosts silently fall back to text without showing a warning.
     pub(super) fn notice_unsupported_kitty_graphics(&mut self) {
         if self.host_kitty_graphics != Some(false)
             || !self.shell.kitty_graphics
+            || !self.shell.kitty_graphics_explicit
             || self.kitty_graphics_unsupported_notified
         {
             return;
@@ -301,8 +303,16 @@ mod tests {
         assert_eq!(unsupported.host_kitty_graphics, Some(false));
         assert!(!unsupported.pane.kitty_graphics_enabled());
 
-        // Even a positive probe only advertises when the setting is on.
-        let mut off = app(&crate::config::Config::default());
+        // Default config auto-enables images when the host probe succeeds.
+        let mut auto = app(&crate::config::Config::default());
+        assert!(!auto.pane.kitty_graphics_enabled());
+        auto.on_host_reply(HostReply::KittyGraphics(true));
+        assert!(auto.pane.kitty_graphics_enabled());
+
+        // Explicit `kitty_graphics = false` disables images even on a capable host.
+        let mut disabled = crate::config::Config::default();
+        disabled.terminal.kitty_graphics = Some(false);
+        let mut off = app(&disabled);
         off.on_host_reply(HostReply::KittyGraphics(true));
         assert!(!off.pane.kitty_graphics_enabled());
     }
@@ -320,7 +330,7 @@ mod tests {
         assert!(positive.notice.is_none());
 
         // A host that answers the DA without a graphics reply is
-        // unsupported: emission stays off and the notice fires once.
+        // unsupported: emission stays off and an explicit setting notifies once.
         let mut unsupported = app(&config);
         unsupported.on_host_reply(HostReply::PrimaryDeviceAttributes);
         assert_eq!(unsupported.host_kitty_graphics, Some(false));
@@ -339,8 +349,18 @@ mod tests {
         assert!(!negative.host_graphics_enabled());
         assert!(negative.notice.is_some());
 
-        // With the setting off the probe result never raises the notice.
-        let mut off = app(&crate::config::Config::default());
+        // Under the automatic default (not explicitly configured), an
+        // unsupported host degrades silently without raising a notice.
+        let mut auto_unsupported = app(&crate::config::Config::default());
+        auto_unsupported.on_host_reply(HostReply::PrimaryDeviceAttributes);
+        assert_eq!(auto_unsupported.host_kitty_graphics, Some(false));
+        assert!(!auto_unsupported.host_graphics_enabled());
+        assert!(auto_unsupported.notice.is_none());
+
+        // Explicit `kitty_graphics = false` never raises the notice either.
+        let mut disabled = crate::config::Config::default();
+        disabled.terminal.kitty_graphics = Some(false);
+        let mut off = app(&disabled);
         off.on_host_reply(HostReply::PrimaryDeviceAttributes);
         assert_eq!(off.host_kitty_graphics, Some(false));
         assert!(off.notice.is_none());

@@ -178,6 +178,7 @@ fn workers_nest_under_their_own_machines_parent_and_never_across_machines() {
     let endpoints = crate::project::project_with_options(&view(terms, machines), Some("t1"), nest).endpoints;
     let mut shell = shell(AgentPanelSortConfig::Spaces, true);
     shell.nest_worker_terminals = true;
+    shell.fold_worker_helpers = false;
     let depths = |shell: &crate::chrome::ClientShellConfig| {
         super::panel_entries(&endpoints, &ClientEndpointId::Local, None, shell, no_folds()).into_iter()
         .map(|entry| match entry { super::PanelEntry::Space { label, gap, .. } => {

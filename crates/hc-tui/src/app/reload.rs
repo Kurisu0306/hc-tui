@@ -35,11 +35,17 @@ impl App {
         // Inline images come from `[terminal]` (or the older `[experimental]`
         // key). An invalid section keeps the running value, and neither an
         // invalid `[ui]` section nor its fallback above can discard it.
-        next.kitty_graphics = match loaded.config.terminal.kitty_graphics {
-            Some(enabled) if !invalid("terminal") => enabled,
-            _ if invalid("terminal") || invalid("experimental") => previous.kitty_graphics,
-            _ => loaded.config.kitty_graphics_enabled(),
-        };
+        (next.kitty_graphics, next.kitty_graphics_explicit) =
+            match loaded.config.terminal.kitty_graphics {
+                Some(enabled) if !invalid("terminal") => (enabled, enabled),
+                _ if invalid("terminal") || invalid("experimental") => {
+                    (previous.kitty_graphics, previous.kitty_graphics_explicit)
+                }
+                _ => (
+                    loaded.config.kitty_graphics_enabled(),
+                    loaded.config.kitty_graphics_explicit(),
+                ),
+            };
         // Reload does not reset startup preferences or a user's current collapse state.
         next.sidebar_start_collapsed = previous.sidebar_start_collapsed;
         // The endpoint's preferences file and its loaded choices carry
@@ -98,7 +104,9 @@ impl App {
         if chrome_geometry_changed {
             self.sizing.authorize_local_geometry();
         }
-        if previous.kitty_graphics != self.shell.kitty_graphics {
+        if previous.kitty_graphics != self.shell.kitty_graphics
+            || (!previous.kitty_graphics_explicit && self.shell.kitty_graphics_explicit)
+        {
             self.apply_kitty_graphics();
             self.notice_unsupported_kitty_graphics();
         }

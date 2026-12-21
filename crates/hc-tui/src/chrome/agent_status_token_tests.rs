@@ -50,8 +50,8 @@ const MSG: &str = "2 shells still running";
 
 #[test]
 fn without_the_token_the_rows_are_unchanged() {
-    let default = shell("");
-    assert_eq!(drawn(MSG, &default, 40), drawn("", &default, 40));
+    let disabled = shell("[ui]\nagent_row_status_message = false\n");
+    assert_eq!(drawn(MSG, &disabled, 40), drawn("", &disabled, 40));
     let custom = shell("[ui.sidebar.agents]\nrows = [['state_icon', 'agent']]\n");
     assert_eq!(drawn(MSG, &custom, 40), drawn("", &custom, 40));
 }

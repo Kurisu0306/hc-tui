@@ -17,6 +17,7 @@ pub(crate) fn config(sort: AgentPanelSortConfig, headers: bool) -> ClientShellCo
     shell.agent_panel_sort = sort;
     shell.agent_panel_space_headers = headers;
     shell.nest_worker_terminals = true;
+    shell.fold_worker_helpers = false;
     shell
 }
 

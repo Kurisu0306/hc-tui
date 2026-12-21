@@ -27,7 +27,8 @@ fn opt_in_gate_ignores_prepopulated_pins_and_effective_target() {
     folds.pinned_local = &pinned;
     folds.pinned_expanded = false;
 
-    let off = shell_with(true, true);
+    let mut off = shell_with(true, true);
+    off.pinned_agents = false;
     let baseline = fold_panel_entries(&items, None, &off, &AgentFolds::empty());
     let with_saved = fold_panel_entries(&items, None, &off, &folds);
     assert_eq!(baseline, with_saved);

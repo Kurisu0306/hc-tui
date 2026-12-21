@@ -52,8 +52,8 @@ fn space_headers_head_each_space_of_the_grouped_agents_panel() {
 }
 
 #[test]
-fn grouped_agents_panel_has_no_headers_unless_asked() {
-    assert!(!crate::config::UiConfig::default().agent_panel_space_headers);
+fn grouped_agents_panel_omits_headers_when_disabled() {
+    assert!(crate::config::UiConfig::default().agent_panel_space_headers);
     assert_eq!(
         panel(
             &two_spaces(),

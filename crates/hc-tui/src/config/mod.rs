@@ -115,14 +115,25 @@ pub struct Config {
 }
 
 impl Config {
-    /// Whether pane images are shown. Off unless `terminal.kitty_graphics`
-    /// (or its deprecated `experimental` alias) is true. herdr 0.9.5 defaults
-    /// to on; hc-tui waits for popup occlusion before it does the same.
+    /// Whether pane images are allowed. Defaults to `true` (auto-enabled when
+    /// the host terminal answers the startup kitty graphics probe positively,
+    /// silently degrading on unsupported hosts). Explicit `false` disables
+    /// inline images even on capable hosts.
     pub fn kitty_graphics_enabled(&self) -> bool {
         self.terminal
             .kitty_graphics
             .or(self.experimental.kitty_graphics)
-            .unwrap_or(false)
+            .unwrap_or(true)
+    }
+
+    /// Whether the user explicitly requested `kitty_graphics = true` in
+    /// config. Only explicit requests show the one-time "Images unavailable"
+    /// notice on terminals that do not support kitty graphics.
+    pub fn kitty_graphics_explicit(&self) -> bool {
+        self.terminal
+            .kitty_graphics
+            .or(self.experimental.kitty_graphics)
+            == Some(true)
     }
 
     /// All configured prefix keys; falls back to `ctrl+b` when none parse.

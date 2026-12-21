@@ -75,19 +75,18 @@ pub struct UiConfig {
     /// Agent sidebar ordering. Saved values are "spaces" or "priority". Default: "priority".
     pub agent_panel_sort: AgentPanelSortConfig,
     /// Head each space's agents with the space's name when the agent panel
-    /// is sorted by space, as the herdr app's grouped list does. Default: false.
+    /// is sorted by space, as the herdr app's grouped list does. Default: true.
     pub agent_panel_space_headers: bool,
     /// hc-tui's own key: give a terminal started from another terminal (a
     /// worker) with no placement of its own no tab and no pane. Its agent
     /// row nests under the parent's and opens the worker in a popup, and it
-    /// is hidden once finished, as the herdr app does. Default: false (the
-    /// flat herdr TUI behaviour).
+    /// is hidden once finished, as the herdr app does. Default: true.
     pub nest_worker_terminals: bool,
-    /// Collapse nested worker descendants behind a summary row when grouped by space. Default: false.
+    /// Collapse nested worker descendants behind a summary row when grouped by space. Default: true.
     pub fold_worker_helpers: bool,
     /// Move all-Idle agent rows and subtrees into a collapsible trailing `idle` group. Default: false.
     pub fold_idle_agents: bool,
-    /// Show a collapsible `pinned` section at the top of the expanded agents panel. Default: false.
+    /// Show a collapsible `pinned` section at the top of the expanded agents panel. Default: true.
     pub pinned_agents: bool,
     /// hc-tui's own key: list each workspace's tabs, and the agents of a tab
     /// holding two or more, as child rows under the workspace in the expanded
@@ -96,7 +95,7 @@ pub struct UiConfig {
     /// hc-tui's own key: show each agent's reported status message (what it
     /// is doing) in the agent panel rows. With the default `[ui.sidebar.agents]`
     /// rows it adds a `status_message` token after `agent`; custom rows ignore
-    /// it. In `compact_sidebar` it ends the single-line row. Default: false.
+    /// it. In `compact_sidebar` it ends the single-line row. Default: true.
     pub agent_row_status_message: bool,
     /// Opt-in compact single-line sidebar density (spaces, agents, and chrome). Default: false.
     pub compact_sidebar: bool,
@@ -154,13 +153,13 @@ impl Default for UiConfig {
             tab_bar_right_separator: " ".into(),
             window_title: super::window_title::default_window_title(),
             agent_panel_sort: AgentPanelSortConfig::Priority,
-            agent_panel_space_headers: false,
+            agent_panel_space_headers: true,
             nest_worker_terminals: true,
-            fold_worker_helpers: false,
+            fold_worker_helpers: true,
             fold_idle_agents: false,
-            pinned_agents: false,
+            pinned_agents: true,
             workspace_tab_rows: false,
-            agent_row_status_message: false,
+            agent_row_status_message: true,
             compact_sidebar: false,
             sidebar_search_bar: false,
             space_identity_marks: SpaceIdentityMarkStyle::None,

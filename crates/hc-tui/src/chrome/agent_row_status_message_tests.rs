@@ -49,19 +49,22 @@ fn panel(msg: &str, shell: &ClientShellConfig, width: u16) -> Vec<String> {
 
 #[test]
 fn off_the_rows_are_unchanged() {
-    let off = shell("");
+    let off = shell("[ui]\nagent_row_status_message = false\n");
     assert_eq!(panel(MSG, &off, 40), panel("", &off, 40));
     assert_eq!(panel(MSG, &off, 40)[1], "   claude-code");
 }
 
 #[test]
 fn on_the_default_rows_show_the_message_after_the_app_name() {
-    let on = shell("[ui]\nagent_row_status_message = true\n");
+    let on = shell("");
     let drawn = panel(MSG, &on, 40);
     assert_eq!(drawn.len(), 2, "{drawn:?}");
     assert_eq!(drawn[1], "   claude-code · 2 shells still running");
     // The first line is the default one.
-    assert_eq!(drawn[0], panel(MSG, &shell(""), 40)[0]);
+    assert_eq!(
+        drawn[0],
+        panel(MSG, &shell("[ui]\nagent_row_status_message = false\n"), 40)[0]
+    );
     // Narrow: truncated on the same lines, never an extra one.
     let narrow = panel(MSG, &on, 24);
     assert_eq!(narrow.len(), 2, "{narrow:?}");
@@ -131,33 +134,29 @@ fn compact_line(msg: &str, shell: &ClientShellConfig, width: u16) -> String {
 
 #[test]
 fn compact_rows_end_with_the_message_only_with_the_flag() {
-    let compact = "[ui]\ncompact_sidebar = true\n";
-    let off = compact_line(MSG, &shell(compact), 48);
+    let compact_off = "[ui]\ncompact_sidebar = true\nagent_row_status_message = false\n";
+    let off = compact_line(MSG, &shell(compact_off), 48);
     assert_eq!(off, " acme-shop                                     ●");
-    let on = compact_line(
-        MSG,
-        &shell(&format!("{compact}agent_row_status_message = true\n")),
-        48,
-    );
+    let compact_default = "[ui]\ncompact_sidebar = true\n";
+    let on = compact_line(MSG, &shell(compact_default), 48);
     assert_eq!(on, " acme-shop · 2 shells still running            ●");
     // No message: today's row.
-    let flag = format!("{compact}agent_row_status_message = true\n");
-    assert_eq!(compact_line("", &shell(&flag), 48), off);
+    assert_eq!(compact_line("", &shell(compact_default), 48), off);
 }
 
 #[test]
 fn compact_rows_ignore_custom_rows_and_their_token() {
     // The compact row is one fixed line: `[ui.sidebar.agents]` rows, and the
     // token in them, do not apply. Only the flag adds the message.
-    let rows = "[ui]\ncompact_sidebar = true\n[ui.sidebar.agents]\n\
+    let rows = "[ui]\ncompact_sidebar = true\nagent_row_status_message = false\n[ui.sidebar.agents]\n\
                 rows = [['agent', 'status_message']]\n";
     assert_eq!(
         compact_line(MSG, &shell(rows), 48),
         compact_line("", &shell(rows), 48)
     );
     let flagged = rows.replace(
-        "compact_sidebar = true",
-        "compact_sidebar = true\nagent_row_status_message = true",
+        "agent_row_status_message = false",
+        "agent_row_status_message = true",
     );
     assert!(compact_line(MSG, &shell(&flagged), 48).contains("2 shells still running"));
 }

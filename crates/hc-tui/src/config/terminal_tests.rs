@@ -1,5 +1,5 @@
-//! `terminal.kitty_graphics`: off by default (hc-tui differs from herdr
-//! 0.9.5 here until occlusion lands), with herdr's legacy alias.
+//! `terminal.kitty_graphics`: auto-enabled by default (gated by the host
+//! capability probe), with explicit override and herdr's legacy alias.
 
 use super::tests::load_text;
 
@@ -9,17 +9,30 @@ fn enabled(text: &str) -> bool {
     loaded.config.kitty_graphics_enabled()
 }
 
-#[test]
-fn kitty_graphics_is_off_unless_asked_for() {
-    assert!(!enabled(""));
-    assert!(!enabled("[ui]\nsidebar_width = 30\n"));
-    assert!(enabled("[terminal]\nkitty_graphics = true\n"));
-    assert!(!enabled("[terminal]\nkitty_graphics = false\n"));
+fn explicit(text: &str) -> bool {
+    let loaded = load_text(text);
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    loaded.config.kitty_graphics_explicit()
 }
 
 #[test]
-fn legacy_experimental_key_still_turns_it_on() {
+fn kitty_graphics_defaults_auto_and_honors_explicit_overrides() {
+    assert!(enabled(""));
+    assert!(!explicit(""));
+    assert!(enabled("[ui]\nsidebar_width = 30\n"));
+    assert!(!explicit("[ui]\nsidebar_width = 30\n"));
+    assert!(enabled("[terminal]\nkitty_graphics = true\n"));
+    assert!(explicit("[terminal]\nkitty_graphics = true\n"));
+    assert!(!enabled("[terminal]\nkitty_graphics = false\n"));
+    assert!(!explicit("[terminal]\nkitty_graphics = false\n"));
+}
+
+#[test]
+fn legacy_experimental_key_still_overrides_default() {
     assert!(enabled("[experimental]\nkitty_graphics = true\n"));
+    assert!(explicit("[experimental]\nkitty_graphics = true\n"));
+    assert!(!enabled("[experimental]\nkitty_graphics = false\n"));
+    assert!(!explicit("[experimental]\nkitty_graphics = false\n"));
 }
 
 #[test]

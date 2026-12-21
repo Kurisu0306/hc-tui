@@ -171,8 +171,12 @@ pub struct ClientShellConfig {
     /// `[advanced] scrollback_limit_bytes` — Herdr's per-pane VT budget,
     /// used for the focused viewer and every cached observer alike.
     pub scrollback_limit_bytes: usize,
-    /// `terminal.kitty_graphics` — show inline images from pane programs.
+    /// `terminal.kitty_graphics` — show inline images from pane programs when
+    /// the host terminal supports kitty graphics.
     pub kitty_graphics: bool,
+    /// Whether `kitty_graphics = true` was set explicitly in config (gating
+    /// the one-time "Images unavailable" notice on unsupported hosts).
+    pub kitty_graphics_explicit: bool,
     pub right_click_passthrough_modifiers: Option<hc_vt::Mods>,
     pub prompt_new_tab_name: bool,
     pub prompt_new_workspace_name: bool,
@@ -282,6 +286,7 @@ impl ClientShellConfig {
             attach_history_lines: config.advanced.attach_history(),
             scrollback_limit_bytes: config.advanced.scrollback_limit_bytes,
             kitty_graphics: config.kitty_graphics_enabled(),
+            kitty_graphics_explicit: config.kitty_graphics_explicit(),
             right_click_passthrough_modifiers: ui.right_click_passthrough_modifiers().map(|mods| {
                 let mut value = hc_vt::Mods::NONE;
                 for (key, bit) in [

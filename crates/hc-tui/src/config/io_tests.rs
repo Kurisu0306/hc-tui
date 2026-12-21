@@ -51,7 +51,10 @@ fn agent_panel_sort_defaults_to_priority_with_explicit_values_intact() {
 
 #[test]
 fn agent_panel_space_headers_loads_without_unknown_key_diagnostics() {
-    assert!(!crate::config::UiConfig::default().agent_panel_space_headers);
+    assert!(crate::config::UiConfig::default().agent_panel_space_headers);
+    let off = load_text("[ui]\nagent_panel_space_headers = false\n");
+    assert!(!off.config.ui.agent_panel_space_headers);
+    assert!(off.diagnostics.is_empty(), "{:?}", off.diagnostics);
     let loaded = load_text("[ui]\nagent_panel_space_headers = true\n");
     assert!(loaded.config.ui.agent_panel_space_headers);
     assert!(
@@ -217,11 +220,11 @@ fn ui_popup_backdrop_and_shadow_default_on_and_parse_values() {
 }
 
 #[test]
-fn ui_fold_options_and_keys_default_off_and_parse_cleanly() {
+fn ui_fold_options_and_keys_default_and_parse_cleanly() {
     let def = load_text("");
-    assert!(!def.config.ui.fold_worker_helpers);
+    assert!(def.config.ui.fold_worker_helpers);
     assert!(!def.config.ui.fold_idle_agents);
-    assert!(!def.config.ui.pinned_agents);
+    assert!(def.config.ui.pinned_agents);
     assert!(def.config.ui.nest_worker_terminals);
     assert!(def.diagnostics.is_empty(), "{:?}", def.diagnostics);
     let (def_keys, def_key_diags) = def.config.live_keybinds_with_diagnostics().unwrap();

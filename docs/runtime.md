@@ -190,10 +190,13 @@ conflicts retry. An ambiguous creation/write is never automatically replayed.
 
 ## Inline images (kitty graphics)
 
-`[terminal] kitty_graphics = true` shows the images a pane's program draws with the kitty graphics protocol, such as
-`kitten icat` or an agent that renders pictures. The old `[experimental] kitty_graphics` key is an alias; when both
-are set, `[terminal]` wins. The setting is **off by default**, unlike herdr 0.9.5 (see
-[parity](parity.md#known-differences)).
+Inline kitty graphics are **auto-enabled by default**: when `[terminal] kitty_graphics` is unset, hc-tui shows the
+images a pane's program draws with the kitty graphics protocol (such as `kitten icat` or an agent that renders
+pictures) whenever the host terminal passes the startup capability probe, and silently falls back to text on
+unsupported hosts. Set `[terminal] kitty_graphics = false` to disable inline images even on a supporting host, or
+`= true` to require them and show a one-time notice when the host lacks support. The old
+`[experimental] kitty_graphics` key remains an alias; when both are set, `[terminal]` wins. See
+[parity](parity.md#known-differences).
 
 How it works:
 
@@ -214,8 +217,9 @@ How it works:
   attributes canary of the capability query. A supporting host answers `ESC_Gi=31;OK ESC\` before its DA reply.
   Only after that positive reply does hc-tui emit any image commands; an unanswered or negative probe keeps every
   upload and placement off the host. The answer is accepted only inside that probe window, never as an APC arriving
-  later. When `terminal.kitty_graphics` is on and the probe says the host does not support graphics, a one-time
-  notice says so. Host image ids start at 10000.
+  later. Under the automatic default, unsupported hosts degrade silently; when `terminal.kitty_graphics = true` is
+  explicitly set and the probe says the host does not support graphics, a one-time notice says so. Host image ids
+  start at 10000.
 - The program's answer to an image command travels to the core as an automatic reply, like any other terminal
   answer, as `AUTOMATIC_INPUT`. When the core or the attach did not negotiate it, the image answer is dropped
   instead of being typed into the program as input; other answers still go out as ordinary input.
