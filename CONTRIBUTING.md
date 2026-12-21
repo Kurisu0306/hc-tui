@@ -11,8 +11,23 @@ hc-tui is a plain terminal client for `hc` (herdr-core). A change fits one of th
    behaviour does not change by default.
 2. **hc concepts the herdr TUI never had**, such as terminals started with a parent, machines, keep and documents.
    These follow the official Herdr app, so the same session looks and behaves the same on every client.
-3. **hc-tui's own additions.** General terminal-client features that neither reference has. They are opt-in: off by
-   default, or with no effect until you use them. They are documented in `docs/` and marked "hc-tui only".
+3. **hc-tui's own additions.** General terminal-client features that neither reference has. They are documented in
+   `docs/` and marked "hc-tui only".
+
+## Zero-config by default
+
+`hc-tui` should deliver its best experience out of the box with no `config.toml` edits required. Existing `herdr`
+configuration remains supported for compatibility, but new features should **not** add configuration flags by default:
+
+- **Auto-detect and adapt first.** Probe host capabilities or derive state automatically (for example host kitty
+  graphics probing, automatic Quick Preview width wrapping, and automatic multi-client size ownership) instead of
+  asking users to set flags.
+- **Ship the best default.** Enable generally helpful features by default (especially features with zero visual cost
+  until used, such as pinning or runtime toggles) instead of hiding them behind `default = false`.
+- **Use interactive toggles + persisted preferences for view state.** Runtime UI choices belong in keybinds, menus,
+  or mouse actions persisted in client chrome preferences rather than new TOML booleans.
+- **Reserve new config keys for external choices the client cannot infer** — such as external opener commands,
+  themes, custom keybindings, or genuine workflow trade-offs that cannot be inferred or toggled at runtime.
 
 Multi-agent coordination, studios and orchestration do not belong here. They are built as a separate project.
 
@@ -55,7 +70,8 @@ official `hc`, never as an error. See [core compatibility](docs/compatibility.md
 ## In the description
 
 - Which of the three kinds above the change is. For parity and hc concepts, name the reference behaviour you
-  matched. For an addition, name the setting that turns it on.
+  matched. For an addition, explain how it works out of the box with zero configuration (and justify any new setting
+  only if it cannot be inferred or toggled at runtime).
 - For input, layout, mouse or multi-client changes, say where you tried it: OS, terminal, local or remote, and
   official `hc` or the fork. Also say what you did not try.
 - For visible changes, include screens. Text captures are fine.

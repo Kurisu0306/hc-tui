@@ -22,5 +22,7 @@ Read `docs/requirements.md` and `docs/plan.md` first. Work on one milestone task
   // Derived from herdr src/selection.rs (Apache-2.0).
   ```
   Add the project to NOTICE if it is not there yet.
+- **Zero-config by default:** prefer sensible defaults, automatic capability detection, and runtime toggles with
+  persisted preferences over new `config.toml` keys (see [CONTRIBUTING.md](CONTRIBUTING.md#zero-config-by-default)).
 - **File size:** keep source files under about 400 lines. Split by responsibility.
 - **No network access at run time** except the hc connection and the user's own SSH.
