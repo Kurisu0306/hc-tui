@@ -52,6 +52,7 @@ mod machine_login_menu;
 mod machine_new_workspace;
 mod machine_placeholder;
 mod machines_login;
+mod machines_network;
 mod machines_popup;
 mod mouse_selection;
 mod narrow;

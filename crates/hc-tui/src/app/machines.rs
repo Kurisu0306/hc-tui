@@ -1,7 +1,9 @@
 //! hc-tui only: the machines popup (`keys.machines`). Enter or a click on a
-//! remote machine that is not online runs `hc machine login` in a popup
-//! terminal on the core's machine; that command also connects. A `--via`
-//! machine has nothing to log in to, so it is only sent `machine.connect`.
+//! remote SSH machine that is not online runs `hc machine login` in a popup
+//! terminal on the core's machine; that command also connects. A `--via` or
+//! peer-to-peer `network` machine has no SSH login, so it is only sent
+//! `machine.connect`. States that cannot be resolved by logging in or dialing
+//! (`blocked`, `inbound_only`, `needs_update`) take no Enter action.
 //! The machine menu's Log in does what Enter does without opening the popup.
 //!
 //! Every such state logs in, not only `needs_login`: an ssh that waits for
@@ -102,17 +104,24 @@ impl App {
         if !down {
             return EnterAction::Nothing;
         }
-        let via = self
+        let listed = self
             .view
             .machines
             .iter()
             .flatten()
-            .any(|listed| &listed.name == machine && listed.via);
-        if via {
-            EnterAction::Connect
-        } else {
-            EnterAction::LogIn
+            .find(|listed| &listed.name == machine);
+        if let Some(listed) = listed {
+            if matches!(
+                listed.state.as_str(),
+                "blocked" | "inbound_only" | "needs_update"
+            ) {
+                return EnterAction::Nothing;
+            }
+            if listed.via || listed.network {
+                return EnterAction::Connect;
+            }
         }
+        EnterAction::LogIn
     }
 
     /// Whether `n` on `id` can open a new workspace: the core link up,

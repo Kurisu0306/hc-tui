@@ -288,6 +288,7 @@ pub(crate) fn project_with(
         .as_deref()
         .unwrap_or_default()
         .iter()
+        .filter(|m| !m.temporary || selected_machine.as_deref() == Some(m.name.as_str()))
         .map(|m| m.name.clone())
         .chain(
             by_machine

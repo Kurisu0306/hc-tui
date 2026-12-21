@@ -99,6 +99,15 @@ pub(crate) mod fixture {
             since_ms: None,
             temporary: false,
             via: false,
+            network: false,
+            shadows_network: None,
+            admin: None,
+            key: None,
+            inbound: None,
+            outbound: None,
+            expires_at: None,
+            keeps_running_after_logout: None,
+            logout_linger_user: None,
             why: None,
         }
     }

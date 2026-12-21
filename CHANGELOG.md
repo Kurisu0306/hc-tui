@@ -9,6 +9,12 @@ All notable changes to hc-tui are documented here. The format follows
 ### Added
 
 - Default direct bindings `Alt+PageUp` and `Alt+PageDown` switch to the previous and next workspace (`keys.previous_workspace` / `keys.next_workspace`), and keybinding parsing now recognizes `pageup`/`pgup`, `pagedown`/`pgdn`, `home`, `end`, `insert`, and `delete`.
+- Full support for upstream `herdr-core` ordered `size_control` (`SIZE_CONTROL` kind-7 core-to-viewer notices, `FACTS.size` passive preferred-grid updates without claiming control, in-place resize without replacement paint, authoritative `leads` tracking including same-size handoffs, and suppression of locally generated mode 2048 `CSI 48;...t` replies), while staying fully backward-compatible with older official cores and preserving fork `quiet_human_release` (kind 7 viewer-to-core).
+- Support for newer upstream `herdr-core` `MachineView` fields (`network`, `shadows_network`, `admin`, `key`, `inbound`, `outbound`, `expires_at`, `keeps_running_after_logout`, `logout_linger_user`), peer-to-peer network states (`blocked`, `inbound_only`, `needs_update`), `--hidden` (`temporary: true`) machine hiding from sidebars and pickers unless focused, and `status_ms` forwarding for rootless `blocked` child status records.
+
+### Fixed
+
+- Down peer-to-peer `network` machines now trigger `machine.connect` instead of opening an SSH `hc machine login` popup, and machines in `blocked`, `inbound_only`, or `needs_update` states no longer offer SSH login or connect actions on Enter or in the machine context menu.
 
 ## 0.1.49 — 2026-12-21
 

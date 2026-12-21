@@ -90,7 +90,13 @@ When the authoritative core grid persistently differs from the local allocation,
 a source-style notice offers typing or clicking to take control. Core does not
 identify the other owner, so the message stays neutral. Human input or clicking
 the notice synchronizes `RESIZE`, delivers any deferred `FOCUS(true)`, and
-transfers local size ownership to this client.
+transfers local size ownership to this client. When the connected core confirms
+ordered `size_control` on `terminal.attach`, incoming `SIZE_CONTROL` notices
+drive grid resizes in place and authoritative leadership (`leads`) in exact
+stream order (including same-size handoffs), passive layout allocations report
+preferred grid size via `FACTS.size` without claiming control, and locally
+generated mode 2048 (`CSI 48;...t`) replies are suppressed because the core
+emits geometry from the leader's display facts.
 
 Synchronized output (DECSET 2026) is honored per pane: a program that brackets a
 redraw in `CSI ? 2026 h` … `CSI ? 2026 l` has that frame's bytes held until the

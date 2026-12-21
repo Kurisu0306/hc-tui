@@ -30,6 +30,8 @@ pub(super) fn agent_row(
     let status = record.map_or(AgentStatus::Unknown, |record| record.state);
     let selected_is_root = record.is_some_and(|selected| selected.id.is_none());
     let record = record.and_then(|selected| selected.status(term));
+    let status_ms_matches =
+        selected_is_root || (term.status.is_none() && record.is_some_and(|s| s.state == "blocked"));
     ClientShellAgent {
         pane_id: term.address.clone(),
         workspace_id: workspace_id.to_owned(),
@@ -60,7 +62,7 @@ pub(super) fn agent_row(
                     .and_then(|root| crate::sidebar::clean_status_message(&root.msg))
             }),
         agent_status: status,
-        status_ms: term.status_ms.filter(|_| selected_is_root),
+        status_ms: term.status_ms.filter(|_| status_ms_matches),
         // Presentation supplies a rank from origin clocks;
         // timestamps and turns are not chronology facts.
         state_change_seq: 0,
@@ -141,6 +143,41 @@ mod tests {
         assert_eq!(named_row.agent_status, AgentStatus::Working);
         assert_eq!(named_row.status_ms, None);
         assert_eq!(named_row.state_change_seq, 0);
+
+        // A rootless blocked child record (e.g. startup trust prompt) carries
+        // core's active status timestamp in `status_ms`.
+        let mut rootless_blocked = crate::sidebar::fixture::term("t3");
+        rootless_blocked.status_ms = Some(1_700_000_000_500);
+        rootless_blocked
+            .records
+            .insert("startup/trust".into(), status("blocked"));
+        let blocked_row = agent_row(
+            &rootless_blocked,
+            "w1",
+            "tab-1",
+            agent_record(&rootless_blocked, agent_status_from_word),
+            false,
+            false,
+        );
+        assert_eq!(blocked_row.agent_status, AgentStatus::Blocked);
+        assert_eq!(blocked_row.status_ms, Some(1_700_000_000_500));
+
+        // A rootless non-blocked child record does not claim `status_ms`.
+        let mut rootless_working = crate::sidebar::fixture::term("t4");
+        rootless_working.status_ms = Some(1_700_000_000_600);
+        rootless_working
+            .records
+            .insert("sub".into(), status("working"));
+        let working_row = agent_row(
+            &rootless_working,
+            "w1",
+            "tab-1",
+            agent_record(&rootless_working, agent_status_from_word),
+            false,
+            false,
+        );
+        assert_eq!(working_row.agent_status, AgentStatus::Working);
+        assert_eq!(working_row.status_ms, None);
 
         let mut view = View::default();
         view.inventory_mut()
