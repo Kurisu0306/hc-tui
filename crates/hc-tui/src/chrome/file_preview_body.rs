@@ -10,10 +10,16 @@ use super::super::dialogs::contrast;
 use super::super::palette::Palette;
 use super::super::render::put_text;
 use super::super::scroll::{ScrollMetrics, scrollbar_thumb};
+use super::wrap::{TAB_WIDTH, WrapSegment, build_wrapped_layout, gutter_metrics};
 use super::{FilePreviewView, PreviewImageView, SearchMatch};
 
-/// Tab stop width used when expanding tabs inside the code preview.
-const TAB_WIDTH: usize = 4;
+pub(super) struct CodeBodyRender {
+    pub scrollbar: Rect,
+    pub metrics: Option<ScrollMetrics>,
+    pub max_scroll: usize,
+    pub viewport_rows: usize,
+    pub top_line_idx: usize,
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_code_body(
@@ -25,7 +31,7 @@ pub(super) fn render_code_body(
     lines: &[String],
     palette: &Palette,
     bg: ratatui::style::Color,
-) -> (Rect, Option<ScrollMetrics>, usize, usize) {
+) -> CodeBodyRender {
     let viewport_rows = usize::from(body.height.max(1));
     if lines.is_empty() {
         put_text(
@@ -36,8 +42,89 @@ pub(super) fn render_code_body(
             "(empty file)",
             Style::default().fg(palette.overlay0).bg(bg),
         );
-        return (Rect::default(), None, 0, viewport_rows);
+        return CodeBodyRender {
+            scrollbar: Rect::default(),
+            metrics: None,
+            max_scroll: 0,
+            viewport_rows,
+            top_line_idx: 0,
+        };
     }
+    let target_bg = match palette.selection_bg {
+        ratatui::style::Color::Reset => palette.surface0,
+        color => color,
+    };
+
+    if view.wrap {
+        let layout =
+            build_wrapped_layout(lines, first_line, total_lines, body.width, viewport_rows);
+        let max_scroll = layout.rows.len().saturating_sub(viewport_rows);
+        let scroll = view.scroll.min(max_scroll);
+        let top_line_idx = layout.rows.get(scroll).map_or(0, |row| row.line_idx);
+        let metrics = ScrollMetrics {
+            offset_from_bottom: max_scroll.saturating_sub(scroll),
+            max_offset_from_bottom: max_scroll,
+            viewport_rows,
+        };
+        let code_x = body.x + layout.gutter_w;
+        for row in 0..usize::from(body.height) {
+            let Some(visual) = layout.rows.get(scroll + row) else {
+                break;
+            };
+            let y = body.y + row as u16;
+            let line_no = first_line + visual.line_idx;
+            let is_target = view.target_start.is_some_and(|start| {
+                line_no >= start && line_no <= view.target_end.unwrap_or(start)
+            });
+            let row_bg = if is_target { target_bg } else { bg };
+            if is_target {
+                for col in body.x..body.x + layout.content_w {
+                    buf[(col, y)]
+                        .set_symbol(" ")
+                        .set_style(Style::default().bg(row_bg));
+                }
+            }
+            let bar = if is_target { "\u{258e}" } else { "\u{2502}" };
+            let num_digits = layout.num_digits;
+            let gutter_text = if visual.is_first {
+                format!("{line_no:>num_digits$} {bar} ")
+            } else {
+                format!("{:>num_digits$} {bar} ", "")
+            };
+            let gutter_style = if is_target {
+                Style::default()
+                    .fg(palette.accent)
+                    .bg(row_bg)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(palette.overlay0).bg(row_bg)
+            };
+            put_text(buf, body.x, y, layout.gutter_w, &gutter_text, gutter_style);
+
+            paint_wrapped_segment(
+                buf,
+                code_x,
+                y,
+                layout.code_w,
+                &lines[visual.line_idx],
+                visual.segment,
+                visual.line_idx,
+                view.matches,
+                view.active_match,
+                Style::default().fg(palette.text).bg(row_bg),
+                palette,
+            );
+        }
+        let scrollbar = draw_scrollbar(buf, body, layout.needs_scrollbar, metrics, palette, bg);
+        return CodeBodyRender {
+            scrollbar,
+            metrics: Some(metrics),
+            max_scroll,
+            viewport_rows,
+            top_line_idx,
+        };
+    }
+
     let needs_scrollbar = lines.len() > viewport_rows;
     let content_w = if needs_scrollbar {
         body.width.saturating_sub(1)
@@ -51,20 +138,9 @@ pub(super) fn render_code_body(
         max_offset_from_bottom: max_scroll,
         viewport_rows,
     };
-    let max_line_no = first_line
-        .saturating_add(lines.len().saturating_sub(1))
-        .max(total_lines)
-        .max(1);
-    let num_digits = max_line_no.to_string().len().max(3);
-    let gutter_w = u16::try_from(num_digits + 3)
-        .unwrap_or(8)
-        .min(content_w.saturating_sub(4));
+    let (num_digits, gutter_w) = gutter_metrics(first_line, total_lines, lines.len(), content_w);
     let code_x = body.x + gutter_w;
     let code_w = usize::from(content_w.saturating_sub(gutter_w));
-    let target_bg = match palette.selection_bg {
-        ratatui::style::Color::Reset => palette.surface0,
-        color => color,
-    };
 
     for row in 0..usize::from(body.height) {
         let idx = scroll + row;
@@ -111,25 +187,116 @@ pub(super) fn render_code_body(
         );
     }
 
-    let scrollbar = if needs_scrollbar {
-        let track = Rect::new(body.right().saturating_sub(1), body.y, 1, body.height);
-        if let Some(thumb) = scrollbar_thumb(metrics, track) {
-            for y in track.y..track.bottom() {
-                buf[(track.x, y)]
-                    .set_symbol("\u{2590}")
-                    .set_style(Style::default().fg(palette.overlay0).bg(bg));
-            }
-            for y in thumb.top..thumb.top.saturating_add(thumb.len) {
-                buf[(track.x, y)]
-                    .set_symbol("\u{2590}")
-                    .set_style(Style::default().fg(palette.overlay1).bg(bg));
-            }
+    let scrollbar = draw_scrollbar(buf, body, needs_scrollbar, metrics, palette, bg);
+    CodeBodyRender {
+        scrollbar,
+        metrics: Some(metrics),
+        max_scroll,
+        viewport_rows,
+        top_line_idx: scroll.min(lines.len().saturating_sub(1)),
+    }
+}
+
+fn draw_scrollbar(
+    buf: &mut Buffer,
+    body: Rect,
+    needs_scrollbar: bool,
+    metrics: ScrollMetrics,
+    palette: &Palette,
+    bg: Color,
+) -> Rect {
+    if !needs_scrollbar {
+        return Rect::default();
+    }
+    let track = Rect::new(body.right().saturating_sub(1), body.y, 1, body.height);
+    if let Some(thumb) = scrollbar_thumb(metrics, track) {
+        for y in track.y..track.bottom() {
+            buf[(track.x, y)]
+                .set_symbol("\u{2590}")
+                .set_style(Style::default().fg(palette.overlay0).bg(bg));
         }
-        track
-    } else {
-        Rect::default()
-    };
-    (scrollbar, Some(metrics), max_scroll, viewport_rows)
+        for y in thumb.top..thumb.top.saturating_add(thumb.len) {
+            buf[(track.x, y)]
+                .set_symbol("\u{2590}")
+                .set_style(Style::default().fg(palette.overlay1).bg(bg));
+        }
+    }
+    track
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_wrapped_segment(
+    buf: &mut Buffer,
+    start_x: u16,
+    y: u16,
+    width: usize,
+    raw: &str,
+    segment: WrapSegment,
+    line_idx: usize,
+    matches: &[SearchMatch],
+    active_match: Option<usize>,
+    base_style: Style,
+    palette: &Palette,
+) {
+    if width == 0 || segment.byte_start >= segment.byte_end {
+        return;
+    }
+    let active_style = Style::default()
+        .fg(contrast(palette))
+        .bg(palette.yellow)
+        .add_modifier(Modifier::BOLD);
+    let match_style = Style::default()
+        .fg(palette.yellow)
+        .bg(palette.surface1)
+        .add_modifier(Modifier::BOLD);
+
+    let mut dx = 0usize;
+    let mut logical_col = segment.col_start;
+    for (rel_idx, ch) in raw[segment.byte_start..segment.byte_end].char_indices() {
+        let byte_idx = segment.byte_start + rel_idx;
+        let style = match_style_for_byte(
+            line_idx,
+            byte_idx,
+            matches,
+            active_match,
+            base_style,
+            match_style,
+            active_style,
+        );
+        if ch == '\t' {
+            let spaces = TAB_WIDTH - (logical_col % TAB_WIDTH);
+            let drawn = spaces.min(width.saturating_sub(dx));
+            for _ in 0..drawn {
+                buf[(start_x + dx as u16, y)]
+                    .set_symbol(" ")
+                    .set_style(style);
+                dx += 1;
+            }
+            logical_col += spaces;
+            continue;
+        }
+        if ch.is_control() {
+            continue;
+        }
+        let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if cw == 0 {
+            continue;
+        }
+        if dx + cw > width {
+            break;
+        }
+        let mut s = [0u8; 4];
+        buf[(start_x + dx as u16, y)]
+            .set_symbol(ch.encode_utf8(&mut s))
+            .set_style(style);
+        if cw == 2 && dx + 1 < width {
+            buf[(start_x + dx as u16 + 1, y)]
+                .set_symbol("")
+                .set_style(style);
+        }
+        dx += cw;
+        logical_col += cw;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

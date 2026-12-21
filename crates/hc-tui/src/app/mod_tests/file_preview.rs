@@ -949,3 +949,85 @@ fn remote_shell_scripts_expand_tilde_without_doubling_home() {
         txt_path.to_str().unwrap()
     );
 }
+
+#[tokio::test]
+async fn preview_soft_wraps_long_lines_to_modal_width_and_toggles_with_w() {
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"inspect notes/long.md please");
+    let PreviewHarness { mut app, .. } = app_for_pane("host-a/t1", "/home/alice/repo", vt);
+
+    let long_tail = "TAIL_TOKEN_VISIBLE_AFTER_WRAP";
+    let long_line = format!(
+        "prefix_word {} {long_tail}",
+        "segment ".repeat(16).trim_end()
+    );
+    let body_text = format!("{long_line}\nsecond_line_marker\n");
+    let (rpc_tx, rpc_rx) = mpsc::channel(4);
+    let (req_tx, _req_rx) = mpsc::channel(16);
+    let _server = serve(
+        rpc_rx,
+        req_tx,
+        PREVIEW_METHODS,
+        Arc::new(move |req: &Value| match req["method"].as_str() {
+            Some("machine.exec") => ran(0, false, "/home/alice\n", ""),
+            Some("file.read") => Ok(json!({
+                "text": body_text,
+                "first": 1,
+                "last": 2,
+                "lines": 2,
+            })),
+            _ => rpc_error(-32601, "unknown_method"),
+        }),
+    );
+    app.set_operations(testcore::shared_rpc_opener(rpc_tx));
+
+    draw_to(&mut app, 70, 22);
+    let rect = app.hit_map.panes[0].inner_rect;
+    ctrl_click(&mut app, rect.x + 10, rect.y);
+    recv_preview_response(&mut app).await;
+    assert!(
+        app.file_preview.as_ref().unwrap().wrap,
+        "soft wrap must be enabled by default"
+    );
+
+    // At 70 columns, the long line wraps across multiple visual rows so the
+    // tail token renders without horizontal panning and without `›` clipping.
+    let wrapped = buffer_text(&draw_to(&mut app, 70, 22));
+    assert!(
+        wrapped.contains("prefix_word") && wrapped.contains(long_tail),
+        "long line should wrap so both start and tail are visible:\n{wrapped}"
+    );
+    assert!(
+        wrapped.contains("second_line_marker") && wrapped.contains("L1/2"),
+        "logical line numbers and following lines must stay intact:\n{wrapped}"
+    );
+    assert!(
+        !wrapped.contains('\u{203a}'),
+        "wrapped mode should not clip lines with a right-overflow marker:\n{wrapped}"
+    );
+
+    // Narrowing further still wraps cleanly without losing the tail token.
+    let narrow = buffer_text(&draw_to(&mut app, 48, 22));
+    assert!(
+        narrow.contains(long_tail),
+        "narrower modal must re-wrap to keep the tail visible:\n{narrow}"
+    );
+
+    // Pressing `w` toggles off soft-wrap (clips long line with `›` and allows h/l pan).
+    press_char(&mut app, 'w');
+    assert!(!app.file_preview.as_ref().unwrap().wrap);
+    let unwrapped = buffer_text(&draw_to(&mut app, 70, 22));
+    assert!(
+        !unwrapped.contains(long_tail) && unwrapped.contains('\u{203a}'),
+        "unwrapped mode should clip long lines and show the overflow marker:\n{unwrapped}"
+    );
+
+    // Pressing `w` again restores automatic soft-wrapping.
+    press_char(&mut app, 'w');
+    assert!(app.file_preview.as_ref().unwrap().wrap);
+    let rewrapped = buffer_text(&draw_to(&mut app, 70, 22));
+    assert!(
+        rewrapped.contains(long_tail),
+        "toggling wrap back on should show wrapped tail again:\n{rewrapped}"
+    );
+}

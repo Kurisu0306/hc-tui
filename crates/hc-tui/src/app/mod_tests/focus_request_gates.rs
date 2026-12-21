@@ -46,6 +46,7 @@ fn file_preview(app: &mut App) {
         status: super::super::file_preview::FilePreviewStatus::Loading,
         scroll: 0,
         horiz_scroll: 0,
+        wrap: true,
         search_focused: false,
         query: Default::default(),
         matches: Vec::new(),

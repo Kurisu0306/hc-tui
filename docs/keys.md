@@ -155,7 +155,8 @@ Linux; `afplay` on macOS) and stops immediately when the modal closes.
 | `j`, `k`, `Up`, `Down`, wheel | Scroll vertically (text preview) |
 | `PageUp`, `PageDown`, `Ctrl+U`, `Ctrl+D` | Page / half-page scroll (text preview) |
 | `g`, `Home`, `G`, `End` | Top or bottom of loaded window (text preview) |
-| `h`, `l`, `Left`, `Right`, `0` | Pan horizontally / reset column (text); seek ±5s / replay (audio) |
+| `h`, `l`, `Left`, `Right`, `0` | Pan horizontally / reset column (text when unwrapped); seek ±5s / replay (audio) |
+| `w` | Toggle automatic soft line-wrapping (enabled by default in text preview) |
 | `Space`, `p` | Play / pause audio preview (`Shift+Left`/`Right` or `H`/`L` seeks ±15s, `r` replays) |
 | `/` | Search inside the preview (`Enter` confirms, `n` / `N` repeat, `Esc` clears) |
 | `e` | Open the file at the current/target line in an ephemeral `$EDITOR` popup on that machine |

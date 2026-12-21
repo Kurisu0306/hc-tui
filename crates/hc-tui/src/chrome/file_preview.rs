@@ -6,6 +6,8 @@ mod audio;
 mod bars;
 #[path = "file_preview_body.rs"]
 mod body;
+#[path = "file_preview_wrap.rs"]
+pub(crate) mod wrap;
 
 pub(crate) use bars::render_link_hover_bar;
 
@@ -40,6 +42,7 @@ pub(crate) struct FilePreviewView<'a> {
     pub target_end: Option<usize>,
     pub scroll: usize,
     pub horiz_scroll: usize,
+    pub wrap: bool,
     pub search_focused: bool,
     pub query: &'a TextEditor,
     pub matches: &'a [SearchMatch],
@@ -98,6 +101,7 @@ pub(crate) struct FilePreviewRender {
     pub metrics: Option<ScrollMetrics>,
     pub max_scroll: usize,
     pub viewport_rows: usize,
+    pub top_line_idx: usize,
     pub cursor: Option<CursorState>,
 }
 
@@ -108,6 +112,25 @@ pub(crate) fn modal_border_size(host: Rect) -> (u16, u16) {
     let max_w = host.width.saturating_sub(2).max(24).min(host.width);
     let max_h = host.height.saturating_sub(2).max(10).min(host.height);
     (w.clamp(24.min(max_w), max_w), h.clamp(10.min(max_h), max_h))
+}
+
+/// Computes the exact `(body_width, viewport_rows)` that `render` gives the
+/// preview code area for a given host rectangle.
+pub(crate) fn preview_body_size(host: Rect) -> (u16, usize) {
+    let (bw, bh) = modal_border_size(host);
+    if let Some(geom) =
+        super::popup_geometry::resolve_from_border_size(host, bw, bh, 24, 10, PopupChrome::Standard)
+    {
+        (
+            geom.inner.width,
+            usize::from(geom.inner.height.saturating_sub(3).max(1)),
+        )
+    } else {
+        (
+            bw.saturating_sub(6).max(1),
+            usize::from(bh.saturating_sub(7).max(1)),
+        )
+    }
 }
 
 /// Renders the centered file preview modal over an already dimmed backdrop.
@@ -163,6 +186,7 @@ pub(crate) fn render(
         inner.height.saturating_sub(3),
     );
     let mut audio_seek_bar = Rect::default();
+    let mut top_line_idx = 0usize;
     let (scrollbar, metrics, max_scroll, viewport_rows) = match view.status {
         FilePreviewViewStatus::Loading => {
             let msg = format!("Loading {}...", view.display_path);
@@ -196,16 +220,25 @@ pub(crate) fn render(
             total_lines,
             lines,
             ..
-        } => body::render_code_body(
-            buf,
-            body_rect,
-            view,
-            first_line,
-            total_lines,
-            lines,
-            palette,
-            bg,
-        ),
+        } => {
+            let res = body::render_code_body(
+                buf,
+                body_rect,
+                view,
+                first_line,
+                total_lines,
+                lines,
+                palette,
+                bg,
+            );
+            top_line_idx = res.top_line_idx;
+            (
+                res.scrollbar,
+                res.metrics,
+                res.max_scroll,
+                res.viewport_rows,
+            )
+        }
         FilePreviewViewStatus::Image(ref img) => {
             if !img.use_kitty_graphics {
                 body::render_halfblock_image(buf, body_rect, img, bg);
@@ -228,7 +261,7 @@ pub(crate) fn render(
         }
     };
 
-    bars::render_footer(buf, inner, view, palette, bg);
+    bars::render_footer(buf, inner, view, top_line_idx, palette, bg);
     Some(FilePreviewRender {
         area: geom.outer,
         body: body_rect,
@@ -238,6 +271,7 @@ pub(crate) fn render(
         metrics,
         max_scroll,
         viewport_rows,
+        top_line_idx,
         cursor,
     })
 }
@@ -447,32 +481,48 @@ fn render_error_body(
     palette: &Palette,
     bg: ratatui::style::Color,
 ) {
-    let start_y = body.y + 1.min(body.height.saturating_sub(1));
-    put_text(
-        buf,
-        body.x,
-        start_y,
-        body.width,
-        err,
-        Style::default()
-            .fg(palette.red)
-            .bg(bg)
-            .add_modifier(Modifier::BOLD),
-    );
-    if body.height > 3 {
+    let mut y = body.y + 1.min(body.height.saturating_sub(1));
+    let err_style = Style::default()
+        .fg(palette.red)
+        .bg(bg)
+        .add_modifier(Modifier::BOLD);
+    for seg in wrap::wrap_line(err, usize::from(body.width)) {
+        if y >= body.bottom() {
+            break;
+        }
+        put_text(
+            buf,
+            body.x,
+            y,
+            body.width,
+            &err[seg.byte_start..seg.byte_end],
+            err_style,
+        );
+        y = y.saturating_add(1);
+    }
+    let hint_y = y.saturating_add(1);
+    if hint_y < body.bottom() {
         let hint = if has_external_opener {
             "Press e to edit, c to copy path, o to open externally, or Esc to close."
         } else {
             "Press e to edit, c to copy path, or Esc to close."
         };
-        put_text(
-            buf,
-            body.x,
-            start_y + 2,
-            body.width,
-            hint,
-            Style::default().fg(palette.overlay1).bg(bg),
-        );
+        let hint_style = Style::default().fg(palette.overlay1).bg(bg);
+        let mut hy = hint_y;
+        for seg in wrap::wrap_line(hint, usize::from(body.width)) {
+            if hy >= body.bottom() {
+                break;
+            }
+            put_text(
+                buf,
+                body.x,
+                hy,
+                body.width,
+                &hint[seg.byte_start..seg.byte_end],
+                hint_style,
+            );
+            hy = hy.saturating_add(1);
+        }
     }
 }
 

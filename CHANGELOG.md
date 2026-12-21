@@ -6,12 +6,20 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- hc-tui only: text files opened in the `Ctrl+Click` Quick Preview modal now soft-wrap automatically to the modal width (handling CJK wide glyphs, tabs, wrapped target-line highlights, search matches across wrap boundaries, and responsive resizing), with `w` toggling between wrapped and horizontal-pan mode while keeping the top visible line anchored.
+
 ### Changed
 
 - Improved out-of-the-box zero-config defaults (explicit `config.toml` overrides remain honored):
   - `[terminal] kitty_graphics` now auto-enables when unset on terminals that pass the startup kitty graphics probe, silently degrading to text on unsupported hosts (explicit `= true` still notifies once on unsupported hosts; explicit `= false` disables images).
   - `[ui] pinned_agents`, `fold_worker_helpers`, `agent_panel_space_headers`, and `agent_row_status_message` now default to `true`.
 - Multi-client sessions now work out of the box with zero configuration: each client restores the last shared focus once at startup and then keeps its own independent focus (while continuing to share workspaces, tabs, splits, and zoom structure), and tracks per-terminal PTY size ownership automatically so viewing, switching tabs, focusing windows, or resizing around another client's terminal stays passive (`resumed: true` with warm VT reuse and deferred `FOCUS(true)`) until you type or click to take control, while locally created or claimed terminals still resize seamlessly.
+
+### Fixed
+
+- Remotely induced shared splits, ratios, zooms, and close fallbacks no longer steal PTY size ownership or trigger cold reload churn: passive active panes and size leases attach with `resumed: true` while preserving warm VT reuse (`history: 0`), and existing live active panes and size leases update their local allocations passively until local ownership or human input claims size.
 
 ## 0.1.48 — 2026-12-21
 

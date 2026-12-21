@@ -12,7 +12,7 @@ use super::file_preview_player::AudioPreviewState;
 use super::file_preview_worker::{self, PreviewContent, ReadRequest, ReadResponse};
 use crate::chrome::file_preview::{
     FilePreviewView, FilePreviewViewStatus, PreviewAudioView, PreviewImageView, SearchMatch,
-    modal_border_size,
+    preview_body_size, wrap,
 };
 use crate::chrome::text_editor::TextEditor;
 use crate::config::FileLinkAction;
@@ -53,6 +53,7 @@ pub(super) struct FilePreviewModal {
     pub status: FilePreviewStatus,
     pub scroll: usize,
     pub horiz_scroll: usize,
+    pub wrap: bool,
     pub search_focused: bool,
     pub query: TextEditor,
     pub matches: Vec<SearchMatch>,
@@ -99,18 +100,86 @@ impl FilePreviewModal {
             let idx = self
                 .matches
                 .iter()
-                .position(|m| m.line_idx >= self.scroll)
+                .position(|m| m.line_idx >= self.top_line_hint())
                 .unwrap_or(0);
             self.active_match = Some(idx);
         }
     }
 
-    pub(super) fn center_on_line(&mut self, line_idx: usize, viewport_rows: usize) {
-        let FilePreviewStatus::Ready { lines, .. } = &self.status else {
+    fn top_line_hint(&self) -> usize {
+        if self.wrap { 0 } else { self.scroll }
+    }
+
+    pub(super) fn center_on_location(
+        &mut self,
+        line_idx: usize,
+        byte_offset: Option<usize>,
+        body_width: u16,
+        viewport_rows: usize,
+    ) {
+        let FilePreviewStatus::Ready {
+            first_line,
+            total_lines,
+            lines,
+            ..
+        } = &self.status
+        else {
             return;
         };
-        let max_scroll = lines.len().saturating_sub(viewport_rows.max(1));
-        self.scroll = line_idx.saturating_sub(viewport_rows / 3).min(max_scroll);
+        let rows = viewport_rows.max(1);
+        if self.wrap {
+            let (target_row, total_rows) = wrap::visual_row_for_location(
+                lines,
+                *first_line,
+                *total_lines,
+                line_idx,
+                byte_offset,
+                body_width,
+                rows,
+            );
+            let max_scroll = total_rows.saturating_sub(rows);
+            self.scroll = target_row.saturating_sub(rows / 3).min(max_scroll);
+        } else {
+            let max_scroll = lines.len().saturating_sub(rows);
+            self.scroll = line_idx.saturating_sub(rows / 3).min(max_scroll);
+        }
+    }
+
+    pub(super) fn toggle_wrap(
+        &mut self,
+        top_line_idx: usize,
+        body_width: u16,
+        viewport_rows: usize,
+    ) {
+        self.wrap = !self.wrap;
+        self.horiz_scroll = 0;
+        let FilePreviewStatus::Ready {
+            first_line,
+            total_lines,
+            lines,
+            ..
+        } = &self.status
+        else {
+            self.scroll = 0;
+            return;
+        };
+        let rows = viewport_rows.max(1);
+        if self.wrap {
+            let (target_row, total_rows) = wrap::visual_row_for_location(
+                lines,
+                *first_line,
+                *total_lines,
+                top_line_idx,
+                None,
+                body_width,
+                rows,
+            );
+            let max_scroll = total_rows.saturating_sub(rows);
+            self.scroll = target_row.min(max_scroll);
+        } else {
+            let max_scroll = lines.len().saturating_sub(rows);
+            self.scroll = top_line_idx.min(max_scroll);
+        }
     }
 }
 
@@ -221,6 +290,7 @@ impl App {
             status: FilePreviewStatus::Loading,
             scroll: 0,
             horiz_scroll: 0,
+            wrap: true,
             search_focused: false,
             query: TextEditor::default(),
             matches: Vec::new(),
@@ -260,11 +330,13 @@ impl App {
                             truncated,
                         };
                         modal.recompute_matches();
-                        let (_, bh) = modal_border_size(Rect::new(0, 0, self.area.0, self.area.1));
-                        let est_rows = usize::from(bh.saturating_sub(7).max(1));
+                        let (body_w, est_rows) =
+                            preview_body_size(Rect::new(0, 0, self.area.0, self.area.1));
                         if let Some(target) = modal.link.line {
-                            modal.center_on_line(
+                            modal.center_on_location(
                                 (target as usize).saturating_sub(first_line),
+                                None,
+                                body_w,
                                 est_rows,
                             );
                         }
@@ -341,9 +413,13 @@ impl App {
             && let FilePreviewStatus::Ready { first_line, .. } = &modal.status
             && let Some(target) = modal.link.line
         {
-            let (_, bh) = modal_border_size(buf.area);
-            let rows = usize::from(bh.saturating_sub(7).max(1));
-            modal.center_on_line((target as usize).saturating_sub(*first_line), rows);
+            let (body_w, rows) = preview_body_size(buf.area);
+            modal.center_on_location(
+                (target as usize).saturating_sub(*first_line),
+                None,
+                body_w,
+                rows,
+            );
             modal.pending_center_target = false;
         }
         let display_path = modal.display_path();
@@ -399,6 +475,7 @@ impl App {
             target_end,
             scroll: modal.scroll,
             horiz_scroll: modal.horiz_scroll,
+            wrap: modal.wrap,
             search_focused: modal.search_focused,
             query: &modal.query,
             matches: &modal.matches,
@@ -423,6 +500,9 @@ impl App {
             self.shell.popup_shadow,
         )
         .unwrap_or_default();
+        if let Some(modal) = self.file_preview.as_mut() {
+            modal.scroll = modal.scroll.min(self.file_preview_hits.max_scroll);
+        }
         if let Some(cursor) = self.file_preview_hits.cursor.as_ref() {
             self.want_cursor = super::draw::CursorWish {
                 pos: cursor.visible.then_some((cursor.x, cursor.y)),

@@ -14,6 +14,8 @@ impl App {
         let (code, modifiers) = crate::config::normalize_key_combo((combo.code, combo.modifiers));
         let character = crate::keybind_help::keybind_help_text_char(key);
         let viewport = self.file_preview_hits.viewport_rows.max(1);
+        let body_w = self.preview_body_width();
+        let top_line_idx = self.file_preview_hits.top_line_idx;
         let max_scroll = self.file_preview_hits.max_scroll;
         let Some(modal) = self.file_preview.as_mut() else {
             return;
@@ -87,7 +89,7 @@ impl App {
                     if let Some(idx) = modal.active_match
                         && let Some(m) = modal.matches.get(idx)
                     {
-                        modal.center_on_line(m.line_idx, viewport);
+                        modal.center_on_location(m.line_idx, Some(m.byte_start), body_w, viewport);
                     }
                 }
                 self.sched.mark_dirty(Instant::now());
@@ -105,7 +107,7 @@ impl App {
                     if let Some(idx) = modal.active_match
                         && let Some(m) = modal.matches.get(idx)
                     {
-                        modal.center_on_line(m.line_idx, viewport);
+                        modal.center_on_location(m.line_idx, Some(m.byte_start), body_w, viewport);
                     }
                 }
                 KeyCode::Up => modal.scroll = modal.scroll.saturating_sub(1),
@@ -147,12 +149,19 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') if modifiers.is_empty() => modal.scroll = 0,
             KeyCode::End | KeyCode::Char('G') => modal.scroll = max_scroll,
             KeyCode::Left | KeyCode::Char('h') if modifiers.is_empty() => {
-                modal.horiz_scroll = modal.horiz_scroll.saturating_sub(4);
+                if !modal.wrap {
+                    modal.horiz_scroll = modal.horiz_scroll.saturating_sub(4);
+                }
             }
             KeyCode::Right | KeyCode::Char('l') if modifiers.is_empty() => {
-                modal.horiz_scroll = modal.horiz_scroll.saturating_add(4);
+                if !modal.wrap {
+                    modal.horiz_scroll = modal.horiz_scroll.saturating_add(4);
+                }
             }
             KeyCode::Char('0') if modifiers.is_empty() => modal.horiz_scroll = 0,
+            KeyCode::Char('w') if modifiers.is_empty() => {
+                modal.toggle_wrap(top_line_idx, body_w, viewport);
+            }
             KeyCode::Char('n') if modifiers.is_empty() => self.step_preview_match(true),
             KeyCode::Char('N') => self.step_preview_match(false),
             KeyCode::Char('c') if modifiers.is_empty() => self.copy_preview_path(),
@@ -166,6 +175,7 @@ impl App {
 
     pub(super) fn insert_file_preview_text(&mut self, text: &str) -> bool {
         let viewport = self.file_preview_hits.viewport_rows.max(1);
+        let body_w = self.preview_body_width();
         let Some(modal) = self.file_preview.as_mut() else {
             return false;
         };
@@ -174,7 +184,7 @@ impl App {
             if let Some(idx) = modal.active_match
                 && let Some(m) = modal.matches.get(idx)
             {
-                modal.center_on_line(m.line_idx, viewport);
+                modal.center_on_location(m.line_idx, Some(m.byte_start), body_w, viewport);
             }
         }
         true
@@ -195,12 +205,16 @@ impl App {
                 }
             }
             MouseEventKind::ScrollLeft => {
-                if let Some(modal) = self.file_preview.as_mut() {
+                if let Some(modal) = self.file_preview.as_mut()
+                    && !modal.wrap
+                {
                     modal.horiz_scroll = modal.horiz_scroll.saturating_sub(4);
                 }
             }
             MouseEventKind::ScrollRight => {
-                if let Some(modal) = self.file_preview.as_mut() {
+                if let Some(modal) = self.file_preview.as_mut()
+                    && !modal.wrap
+                {
                     modal.horiz_scroll = modal.horiz_scroll.saturating_add(4);
                 }
             }
@@ -273,8 +287,23 @@ impl App {
         }
     }
 
+    fn preview_body_width(&self) -> u16 {
+        if self.file_preview_hits.body.width > 0 {
+            self.file_preview_hits.body.width
+        } else {
+            crate::chrome::file_preview::preview_body_size(Rect::new(
+                0,
+                0,
+                self.area.0,
+                self.area.1,
+            ))
+            .0
+        }
+    }
+
     fn step_preview_match(&mut self, forward: bool) {
         let viewport = self.file_preview_hits.viewport_rows.max(1);
+        let body_w = self.preview_body_width();
         let Some(modal) = self.file_preview.as_mut() else {
             return;
         };
@@ -288,8 +317,8 @@ impl App {
             None => 0,
         };
         modal.active_match = Some(next);
-        let line_idx = modal.matches[next].line_idx;
-        modal.center_on_line(line_idx, viewport);
+        let m = modal.matches[next];
+        modal.center_on_location(m.line_idx, Some(m.byte_start), body_w, viewport);
     }
 
     fn seek_audio_preview(&mut self, delta_ms: i64, now: Instant) {

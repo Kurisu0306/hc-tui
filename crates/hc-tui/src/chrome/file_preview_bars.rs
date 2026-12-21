@@ -15,6 +15,7 @@ pub(super) fn render_footer(
     buf: &mut Buffer,
     inner: Rect,
     view: &FilePreviewView<'_>,
+    top_line_idx: usize,
     palette: &Palette,
     bg: ratatui::style::Color,
 ) {
@@ -31,10 +32,14 @@ pub(super) fn render_footer(
         "c copy path \u{00b7} o open \u{00b7} esc close"
     } else if is_image {
         "c copy path \u{00b7} esc close"
+    } else if view.wrap && view.has_external_opener {
+        "j/k scroll \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
+    } else if view.wrap {
+        "j/k scroll \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} esc close"
     } else if view.has_external_opener {
-        "j/k scroll \u{00b7} h/l pan \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
+        "j/k scroll \u{00b7} h/l pan \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
     } else {
-        "j/k scroll \u{00b7} h/l pan \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} esc close"
+        "j/k scroll \u{00b7} h/l pan \u{00b7} w wrap \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} esc close"
     };
     let right_text = if view.copied_badge {
         "copied path".to_owned()
@@ -48,7 +53,7 @@ pub(super) fn render_footer(
         if lines.is_empty() {
             "0 lines".to_owned()
         } else {
-            let top = first_line + view.scroll.min(lines.len().saturating_sub(1));
+            let top = first_line + top_line_idx.min(lines.len().saturating_sub(1));
             format!("L{top}/{total_lines}")
         }
     } else {
