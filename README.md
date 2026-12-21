@@ -43,7 +43,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/quick-preview.gif" alt="Quick Preview demo showing Ctrl+Click code search, PNG preview, and pure-Rust audio waveform playback" width="100%" />
-      <p align="center"><strong>Quick Preview (<code>Ctrl+Click</code>)</strong> <em>(hc-tui only)</em><br/><sub>Inspect code with line highlight &amp; <code>/</code> search, inline images (Kitty or 24-bit half-block), and pure-Rust audio playback locally or over SSH.</sub></p>
+      <p align="center"><strong>Quick Preview (<code>Ctrl+Click</code>)</strong> <em>(hc-tui only)</em><br/><sub>Inspect soft-wrapped code with line highlight &amp; <code>/</code> search, inline images (Kitty or 24-bit half-block), pure-Rust audio playback, and HTML report galleries/readers locally or over SSH.</sub></p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/worktrees-tabs.gif" alt="Sidebar workspace tab trees, linked Git worktrees, Open Worktree modal, and Machines popup" width="100%" />
@@ -106,10 +106,10 @@ See [docs/install.md](docs/install.md) for checksum tools, package-manager safeg
       <h3>Clickable File Links &amp; Quick Preview</h3>
       <p><em>(hc-tui only)</em> Hover with <code>Ctrl</code> (or <code>Super</code>) over OSC 8 <code>file://</code> links or plain paths (<code>src/app.rs:42-60</code>, <code>#L10-L25</code>, <code>sandbox:/...</code>, bare filenames, even soft-wrapped lines) for a live hint bar; <code>Ctrl+Click</code> opens an in-terminal preview across local or remote hosts:</p>
       <ul>
-        <li><strong>Code &amp; text:</strong> async <code>file.read</code> / <code>machine.exec</code>, range highlighting, <code>/</code> search (<code>n</code>/<code>N</code>), <code>c</code> OSC 52 copy, <code>e</code> ephemeral <code>$EDITOR</code> on that host, and <code>o</code> custom <code>[ui] file_link_opener</code>.</li>
+        <li><strong>Code &amp; text:</strong> async <code>file.read</code> / <code>machine.exec</code>, automatic soft-wrap (<code>w</code>), range highlighting, <code>/</code> search (<code>n</code>/<code>N</code>), <code>c</code> OSC 52 copy, <code>e</code> ephemeral <code>$EDITOR</code> on that host, and <code>o</code> custom <code>[ui] file_link_opener</code>.</li>
         <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, <code>.bmp</code> via full-res Kitty graphics or 24-bit TrueColor half-block fallback.</li>
         <li><strong>Audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, <code>.flac</code> decoded in pure Rust (<code>symphonia</code>, zero C deps) with waveform, clickable seek bar, <code>Space</code> play/pause, <code>←</code>/<code>→</code> seek, and chunked remote transfer.</li>
-        <li><strong>HTML:</strong> <code>.html</code>, <code>.htm</code> zero-config Gallery (embedded <code>data:image/*</code> &amp; local images with section captions via Kitty graphics or half-block), Reader (<code>t</code>, wrapped outline &amp; <code>/</code> search), Source (<code>s</code>), and host browser launch (<code>o</code>, local or private <code>0600</code> remote temp copy).</li>
+        <li><strong>HTML:</strong> <code>.html</code>, <code>.htm</code> zero-config <strong>Gallery</strong> (embedded <code>data:image/*</code> in DOM or <code>&lt;script&gt;</code> &amp; local relative images with section captions via Kitty graphics or half-block), <strong>Reader</strong> (<code>t</code>, wrapped outline &amp; <code>/</code> search), <strong>Source</strong> (<code>s</code>, base64 blobs collapsed), and host browser launch (<code>o</code>, direct local or private <code>0600</code> remote temp copy).</li>
       </ul>
     </td>
     <td width="50%" valign="top">
@@ -125,7 +125,7 @@ See [docs/install.md](docs/install.md) for checksum tools, package-manager safeg
   <tr>
     <td width="50%" valign="top">
       <h3>Inline Kitty Graphics in Panes</h3>
-      <p>Set <code>[terminal] kitty_graphics = true</code> to display <code>kitten icat</code> and agent-generated pictures right inside local or remote tiled panes on Kitty-compatible terminals (Ghostty, kitty).</p>
+      <p>Auto-enabled on Kitty-compatible terminals (Ghostty, kitty) after the startup capability probe (opt out with <code>[terminal] kitty_graphics = false</code>) to display <code>kitten icat</code> and agent-generated pictures right inside local or remote tiled panes.</p>
       <ul>
         <li>Automatic zlib upload compression (<code>o=z</code>) and SHA-256 content deduplication.</li>
         <li>Bounded 64 MiB / 16-image off-screen LRU cache so scrolling back avoids retransmitting pixels.</li>
@@ -235,6 +235,7 @@ Default prefix is `Ctrl+B` (custom bindings in `~/.config/herdr/config.toml` ove
 | Keys | Action |
 |---|---|
 | `Ctrl+B w` | Navigate workspaces |
+| `Alt+PageUp`, `Alt+PageDown` | Switch to previous / next workspace *(hc-tui default)* |
 | `Ctrl+B c` | New tab |
 | `Ctrl+B v`, `Ctrl+B -` | Split right, split down |
 | `Ctrl+B h/j/k/l` | Move focus between panes |
@@ -247,7 +248,7 @@ Default prefix is `Ctrl+B` (custom bindings in `~/.config/herdr/config.toml` ove
 | `Ctrl+B ?` | Search active key bindings |
 | `Ctrl+B q` | Detach (`hc` and terminals keep running) |
 | `Ctrl+G` | Lock / unlock keyboard shortcuts |
-| `Ctrl+Click` / `Shift+Drag` | Quick Preview file/image/audio link / select over mouse apps |
+| `Ctrl+Click` / `Shift+Drag` | Quick Preview code/image/audio/HTML link / select over mouse apps |
 
 <details>
 <summary>Optional prefix-free <code>Alt</code> shortcuts (copyable config in <a href="docs/keys.md#alt-shortcuts">docs/keys.md</a>)</summary>

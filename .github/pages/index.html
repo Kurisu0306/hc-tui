@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-site-verification" content="VMh0BKvKyFv7e93j7x_5_znAgOtc02duDVnZamyynHg">
   <title>hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)</title>
-  <meta name="description" content="An unofficial terminal UI for herdr-core (hc) and coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode: sidebar status, clickable code/image/audio Quick Preview, inline Kitty graphics, Git worktrees, floats, and SSH.">
+  <meta name="description" content="An unofficial terminal UI for herdr-core (hc) and coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode: sidebar status, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, floats, and SSH.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0b0c14" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
@@ -13,14 +13,14 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://followcat.github.io/hc-tui/">
   <meta property="og:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
-  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc) built for coding agents: sidebar status, clickable code/image/audio Quick Preview, inline Kitty graphics, Git worktrees, splits, floats, and SSH.">
+  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc) built for coding agents: sidebar status, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, splits, floats, and SSH.">
   <meta property="og:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
   <meta property="og:image:width" content="1600">
   <meta property="og:image:height" content="900">
   <meta property="og:image:alt" content="hc-tui showing a sidebar of spaces and agents alongside three terminal panes">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
-  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc) for coding agents — sidebar status, clickable code/image/audio Quick Preview, inline Kitty graphics, Git worktrees, and SSH.">
+  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc) for coding agents — sidebar status, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, and SSH.">
   <meta name="twitter:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181825'/%3E%3Crect x='1' y='1' width='30' height='30' rx='5' fill='none' stroke='%2345475a' stroke-width='1.5'/%3E%3Ccircle cx='6' cy='8' r='2' fill='%23f9e2af'/%3E%3Ccircle cx='6' cy='15' r='2' fill='%23f38ba8'/%3E%3Ccircle cx='6' cy='22' r='2' fill='none' stroke='%23a6e3a1' stroke-width='1.5'/%3E%3Crect x='11' y='5' width='9' height='3' rx='1' fill='%2389b4fa'/%3E%3Crect x='11' y='10' width='17' height='17' rx='2' fill='%231e1e2e' stroke='%2389b4fa' stroke-width='1.5'/%3E%3C/svg%3E">
   <script>
@@ -143,6 +143,7 @@
           <div class="hero-chips" aria-label="Highlights">
             <span class="chip">Linux &amp; macOS</span>
             <span class="chip">Quick Preview</span>
+            <span class="chip">HTML Reports</span>
             <span class="chip">Pure-Rust Audio</span>
             <span class="chip">Kitty Graphics</span>
             <span class="chip">Git Worktrees</span>
@@ -187,27 +188,30 @@
                 <kbd>Ctrl+Click</kbd> to open <strong>Quick Preview</strong> in place.
               </p>
               <ul class="feature-list">
-                <li><strong>Code &amp; text:</strong> async cross-machine read (<code>file.read</code> / <code>machine.exec</code>), target line highlighting, <kbd>/</kbd> search (<kbd>n</kbd>/<kbd>N</kbd>), <kbd>c</kbd> OSC 52 path copy, <kbd>e</kbd> ephemeral <code>$EDITOR</code> popup on that host, and <kbd>o</kbd> custom <code>[ui] file_link_opener</code>.</li>
-                <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, and <code>.bmp</code> locally or over remote cores — full-res Kitty graphics when enabled, 24-bit TrueColor half-block fallback otherwise.</li>
+                <li><strong>Code &amp; text:</strong> async cross-machine read (<code>file.read</code> / <code>machine.exec</code>), automatic soft-wrap (<kbd>w</kbd>), target line highlighting, <kbd>/</kbd> search (<kbd>n</kbd>/<kbd>N</kbd>), <kbd>c</kbd> OSC 52 path copy, <kbd>e</kbd> ephemeral <code>$EDITOR</code> popup on that host, and <kbd>o</kbd> custom <code>[ui] file_link_opener</code>.</li>
+                <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, and <code>.bmp</code> locally or over remote cores — full-res Kitty graphics when supported, 24-bit TrueColor half-block fallback otherwise.</li>
                 <li><strong>Audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, and <code>.flac</code> decoded in pure Rust (<code>symphonia</code>, zero C deps) with live waveform, clickable seek bar, and chunked remote transfer.</li>
+                <li><strong>HTML:</strong> <code>.html</code> and <code>.htm</code> reports open zero-config in <strong>Gallery</strong> (embedded <code>data:image/*</code> in DOM or <code>&lt;script&gt;</code> plus local relative images with section captions via Kitty graphics or half-block), <strong>Reader</strong> (<kbd>t</kbd>, wrapped outline &amp; <kbd>/</kbd> search), and <strong>Source</strong> (<kbd>s</kbd>, base64 blobs collapsed), with <kbd>o</kbd> opening the host browser (local path or private <code>0600</code> remote temp copy cleaned up on exit).</li>
               </ul>
               <div class="key-strip">
                 <span><kbd>Ctrl+Click</kbd> preview</span>
                 <span><kbd>/</kbd> search</span>
+                <span><kbd>t</kbd> reader</span>
+                <span><kbd>s</kbd> source</span>
+                <span><kbd>o</kbd> browser</span>
                 <span><kbd>e</kbd> $EDITOR</span>
                 <span><kbd>Space</kbd> play/pause</span>
-                <span><kbd>←</kbd>/<kbd>→</kbd> ±5s</span>
               </div>
             </div>
 
             <figure class="term-window">
               <div class="term-bar" aria-hidden="true">
                 <span class="term-dots"><span></span><span></span><span></span></span>
-                <span class="term-title">Quick Preview · code · PNG · WAV</span>
+                <span class="term-title">Quick Preview · code · PNG · WAV · HTML</span>
                 <span class="term-tag">demo · 12fps</span>
               </div>
               <img src="images/quick-preview.gif" width="1120" height="630" loading="lazy" alt="Animation of Ctrl+Click Quick Preview opening a Rust file with live search, a 24-bit TrueColor PNG diagram, and a WAV audio file with live waveform playback">
-              <figcaption>Ctrl+Click opens code with range highlight + search, inline images, and pure-Rust audio playback.</figcaption>
+              <figcaption>Ctrl+Click opens soft-wrapped code with search, inline images, pure-Rust audio playback, and HTML report galleries/readers.</figcaption>
             </figure>
           </article>
 
@@ -355,7 +359,8 @@
           <article class="bento-card bento-span-6">
             <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Inline Kitty graphics in tiled panes</span></h3>
             <p>
-              Enable <code>[terminal] kitty_graphics = true</code> to render <code>kitten icat</code> and
+              Auto-enabled when your host terminal passes the startup capability probe (opt out with
+              <code>[terminal] kitty_graphics = false</code>) to render <code>kitten icat</code> and
               agent-generated images directly inside local or remote panes on Kitty-compatible terminals such as Ghostty
               and kitty.
             </p>
@@ -724,6 +729,10 @@ hc-tui --skill                          # print the coding-agent manual</code></
                       <td>Navigate workspaces</td>
                     </tr>
                     <tr>
+                      <td class="key-cell"><kbd>Alt+PageUp</kbd>, <kbd>Alt+PageDown</kbd></td>
+                      <td>Switch to previous / next workspace (<em>hc-tui default</em>)</td>
+                    </tr>
+                    <tr>
                       <td class="key-cell"><kbd>Ctrl+B</kbd> <kbd>c</kbd></td>
                       <td>New tab</td>
                     </tr>
@@ -773,7 +782,7 @@ hc-tui --skill                          # print the coding-agent manual</code></
                     </tr>
                     <tr>
                       <td class="key-cell"><kbd>Ctrl+Click</kbd></td>
-                      <td>Quick Preview file, image, or audio link (<em>hc-tui only</em>)</td>
+                      <td>Quick Preview code, image, audio, or HTML link (<em>hc-tui only</em>)</td>
                     </tr>
                   </tbody>
                 </table>
