@@ -121,7 +121,8 @@ impl Pane {
                                     Instant::now(),
                                 );
                             }
-                            if !live.paint_gate.await_paint()
+                            if !live.size_control
+                                && !live.paint_gate.await_paint()
                                 && let Some(vt) = &mut self.vt
                                 && let Err(error) = vt.resize(cols, rows)
                             {
@@ -166,7 +167,8 @@ impl Pane {
                                                 Instant::now(),
                                             );
                                         }
-                                        if !live.paint_gate.await_paint()
+                                        if !live.size_control
+                                            && !live.paint_gate.await_paint()
                                             && let Some(vt) = &mut self.vt
                                             && let Err(error) = vt.resize(cols, rows)
                                         {

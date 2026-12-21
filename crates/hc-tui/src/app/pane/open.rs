@@ -59,8 +59,13 @@ impl Pane {
         let core_grid = (term.cols.max(1), term.rows.max(1));
         self.vt_grid = core_grid;
         let negotiated = attach.resize_notifications();
+        let size_control = attach.size_control();
         let desired_facts = if spec.role != Role::Observe {
-            self.host.display()
+            if size_control && passive && requested_grid != self.allocated {
+                Some(self.display_facts_with_size())
+            } else {
+                self.display_facts(size_control)
+            }
         } else {
             None
         };
@@ -83,6 +88,7 @@ impl Pane {
             writer,
             core_grid,
             negotiated,
+            size_control,
             paint_gate: paint_gate::PaintGate::new(requested_history, self.scrollback_bytes),
             paint_fallback: None,
             paint_started: false,
@@ -116,7 +122,7 @@ impl Pane {
         {
             // A negotiated path reports through the stream, so the
             // inventory is no baseline there.
-            let reported = if live.negotiated {
+            let reported = if live.negotiated || live.size_control {
                 live.core_grid
             } else {
                 self.inventory_grid.unwrap_or(live.core_grid)

@@ -250,3 +250,6 @@ mod role_switch_tests;
 
 #[path = "intent_tests.rs"]
 mod intent_tests;
+
+#[path = "size_control_tests.rs"]
+mod size_control_tests;

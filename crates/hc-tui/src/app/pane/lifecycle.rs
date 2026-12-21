@@ -45,7 +45,7 @@ impl Pane {
             terminal: spec.terminal.clone(),
             observe: spec.role == Role::Observe,
             resize_notifications: true,
-            size_control: false,
+            size_control: true,
             quiet_human_release: spec.role == Role::Active,
             // A size holder discards wire DATA at the actor — paying for
             // serialized scrollback on its attach is pure waste. A warm

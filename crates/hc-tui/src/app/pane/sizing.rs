@@ -1,6 +1,33 @@
 //! Pane allocation, registered-grid tracking, and host-focus control.
 use super::*;
 
+pub(super) fn display_facts_with_size(
+    host: &HostFacts,
+    allocated: (u16, u16),
+) -> hc_proto::terminal::Display {
+    let mut display = host.display().unwrap_or_default();
+    display.size = Some(hc_proto::terminal::InitialSize {
+        cols: allocated.0,
+        rows: allocated.1,
+    });
+    display
+}
+
+pub(super) fn display_facts(
+    host: &HostFacts,
+    allocated: (u16, u16),
+    include_size: bool,
+) -> Option<hc_proto::terminal::Display> {
+    let mut display = host.display()?;
+    if include_size {
+        display.size = Some(hc_proto::terminal::InitialSize {
+            cols: allocated.0,
+            rows: allocated.1,
+        });
+    }
+    Some(display)
+}
+
 impl Pane {
     /// Records the pane's allocated inner area using the default claiming
     /// intent (deliberate local geometry change).
@@ -29,7 +56,15 @@ impl Pane {
                 }
             }
             State::Live(live) => {
-                if live.spec.role == Role::Observe || intent == SizeIntent::Passive {
+                if live.spec.role == Role::Observe {
+                    return;
+                }
+                if intent == SizeIntent::Passive {
+                    if live.size_control && changed {
+                        live.desired_facts =
+                            Some(display_facts_with_size(&self.host, self.allocated));
+                        self.push_controls();
+                    }
                     return;
                 }
                 live.size_owned = true;
@@ -48,6 +83,19 @@ impl Pane {
     /// The last layout allocation reported to this pane.
     pub(crate) fn allocated_size(&self) -> (u16, u16) {
         self.allocated
+    }
+
+    /// Host display facts paired with this pane's preferred grid (`FACTS.size`).
+    /// Only sent on negotiated `size_control` wires so older cores never see
+    /// the extra field.
+    pub(super) fn display_facts_with_size(&self) -> hc_proto::terminal::Display {
+        display_facts_with_size(&self.host, self.allocated)
+    }
+
+    /// Host display facts when probed, attaching preferred `size` only on
+    /// negotiated `size_control` wires so deduplication stays consistent.
+    pub(super) fn display_facts(&self, include_size: bool) -> Option<hc_proto::terminal::Display> {
+        display_facts(&self.host, self.allocated, include_size)
     }
 
     /// Returns `(terminal, grid)` while this pane actively owns PTY size for

@@ -9,7 +9,8 @@ impl Pane {
         self.host = host;
         if let State::Live(live) = &mut self.state
             && live.spec.role != Role::Observe
-            && let Some(display) = self.host.display()
+            && let Some(display) =
+                sizing::display_facts(&self.host, self.allocated, live.size_control)
             && live.sent_facts.as_ref() != Some(&display)
         {
             live.desired_facts = Some(display);
@@ -200,6 +201,7 @@ impl Pane {
         // negotiated path ignores it — stream ordering rules there.
         if let State::Live(live) = &mut self.state
             && !live.negotiated
+            && !live.size_control
             && let Some(term) = term
         {
             let grid = (term.cols.max(1), term.rows.max(1));

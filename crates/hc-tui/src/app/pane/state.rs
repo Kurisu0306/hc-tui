@@ -168,6 +168,9 @@ pub(super) struct Live {
     /// ordered RESIZE-before-paint. Without it the core grid comes
     /// from inventory sizes (legacy: no cross-connection ordering).
     pub(super) negotiated: bool,
+    /// The reply confirmed ordered `size_control` (kind 7 notices,
+    /// `FACTS.size`, and core-owned mode 2048 geometry replies).
+    pub(super) size_control: bool,
     /// First-paint gate: the retained screen still shows and input
     /// waits until `?9001` or the bounded fallback releases it —
     /// encoding under the old VT's modes would be wrong.

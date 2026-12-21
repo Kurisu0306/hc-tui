@@ -275,7 +275,37 @@ impl Pane {
                 leave_live(live);
                 self.arm_down(spec, why, 0, now);
             }
-            Output::SizeControl { .. } | Output::Control { .. } => {}
+            Output::SizeControl { cols, rows, leads } => {
+                // Ordered grid and leadership notice before subsequent DATA.
+                // Ordinary resizes do not trigger replacement paints; apply
+                // the grid in place to preserve soft wraps.
+                let grid = (cols.max(1), rows.max(1));
+                live.core_grid = grid;
+                live.resize_echoes.reported(grid);
+                if live.spec.role != Role::Observe {
+                    live.size_owned = leads;
+                    if leads {
+                        live.registered_grid = grid;
+                    } else if live.desired_focus == Some(true) {
+                        live.desired_focus = None;
+                    }
+                }
+                self.vt_grid = grid;
+                if live.paint_gate.await_paint() {
+                    if let Some(staging::Staging::Cold(cold)) = &mut live.staging
+                        && cold.vt.size() != Ok(grid)
+                        && let Err(e) = cold.vt.resize(grid.0, grid.1)
+                    {
+                        live.vt_broken = Some(format!("resize: {e}"));
+                    }
+                } else if let Some(vt) = &mut self.vt
+                    && vt.size() != Ok(grid)
+                    && let Err(e) = vt.resize(grid.0, grid.1)
+                {
+                    live.vt_broken = Some(format!("resize: {e}"));
+                }
+            }
+            Output::Control { .. } => {}
         }
         true
     }
