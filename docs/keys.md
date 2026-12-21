@@ -13,6 +13,7 @@ The defaults you'll use most:
 |---|---|
 | `Ctrl+B q` | Detach (`hc` keeps running) |
 | `Ctrl+B w` | Navigate workspaces |
+| `Alt+PageUp`, `Alt+PageDown` | Switch to previous / next workspace (hc-tui default; configurable via `keys.previous_workspace` / `keys.next_workspace`) |
 | `Ctrl+B g` | Jump to a space, tab, or agent (`goto`) |
 | `Ctrl+B m` | Machines popup: see each machine's state, log in or connect (hc-tui only) |
 | `Ctrl+B b` | Show or hide the sidebar |
@@ -54,7 +55,8 @@ and `goto` under `[keys]` configures the jump shortcut shown by the [compact sid
 not use them itself: a shell or a line editor on the normal screen, like a prompt that takes pasted
 text. A program on the alternate screen, one reporting the mouse, or a pager in application cursor
 mode gets the keys instead, so `less`, `vim` and similar apps keep their own paging. Modified page
-keys such as `Ctrl+PageUp` always reach the program, and any key the program does get jumps the view
+keys such as `Ctrl+PageUp` reach the program (unless bound as a shortcut such as the default
+`Alt+PageUp` / `Alt+PageDown` workspace switch), and any key the program does get jumps the view
 back to the bottom. The mouse wheel scrolls the pane the same way.
 
 Inside a persistent floating terminal (`type = "popup"`, `persistent = true`), the same rule pages the

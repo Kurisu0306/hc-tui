@@ -134,3 +134,30 @@ async fn any_forwarded_key_returns_the_viewport_to_the_bottom() {
     assert_eq!(scrolled_back(&app), 0);
     assert_eq!(app.pane.input_backlog().0, 1);
 }
+
+#[tokio::test]
+async fn alt_page_up_and_down_switch_workspaces_by_default() {
+    let mut app = app_with_spaces(&[("t1", "alpha"), ("t2", "beta"), ("t3", "gamma")]);
+    app.open_attach = Arc::new(|_| Box::pin(std::future::pending()));
+    app.pane = pane::Pane::new(app.pane_tx.clone(), app.open_attach.clone());
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    app.sync_target();
+
+    // Default bindings parse cleanly with no diagnostics.
+    let cfg = crate::config::Config::default();
+    assert!(cfg.collect_diagnostics().is_empty());
+
+    app.on_key(page(Key::PageDown, Mods::ALT, Action::Press), 80);
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+    assert_eq!(app.pane.input_backlog().0, 0);
+
+    app.on_key(page(Key::PageDown, Mods::ALT, Action::Press), 80);
+    assert_eq!(app.focused.as_deref(), Some("t3"));
+
+    app.on_key(page(Key::PageUp, Mods::ALT, Action::Press), 80);
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+
+    app.on_key(page(Key::PageUp, Mods::ALT, Action::Press), 80);
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+}
