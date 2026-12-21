@@ -71,6 +71,8 @@ pub(super) struct Shared {
     observe: bool,
     /// `true` only when the whole path confirms RESIZE-before-paint.
     resize_notifications: bool,
+    /// `true` only when request, hello, and attach reply all confirm `size_control`.
+    size_control: bool,
     /// `true` only when both `hello` and the reply accept AUTOMATIC_INPUT.
     automatic_input: bool,
     /// Request, hello and attach reply all confirmed quiet human releases.
@@ -114,6 +116,12 @@ impl Attach {
     /// paints — a confirmed `resize_notifications` result.
     pub fn resize_notifications(&self) -> bool {
         self.shared.resize_notifications
+    }
+
+    /// `true` only when request, `hello.features`, and the attach reply all
+    /// confirmed ordered `SIZE_CONTROL` (kind 7) end to end.
+    pub fn size_control(&self) -> bool {
+        self.shared.size_control
     }
 
     /// `true` when both `hello.features` and the attach reply confirmed

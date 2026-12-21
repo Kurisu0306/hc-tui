@@ -55,6 +55,8 @@ struct Event {
 }
 
 struct Inner {
+    /// Whether `size_control` was negotiated on this attach channel.
+    size_control: bool,
     /// The negotiated channel; `None` until `terminal.attach` replies.
     channel: Option<u32>,
     /// Non-control frames seen before install — replayed in order then.
@@ -81,10 +83,11 @@ enum End {
 impl Stream {
     /// `work` is the connection writer's shared wakeup: credit owed here
     /// wakes the one writer that flushes every channel's credit fairly.
-    pub(super) fn new(work: Arc<Notify>) -> Stream {
+    pub(super) fn new(work: Arc<Notify>, size_control: bool) -> Stream {
         let (events, _) = watch::channel(());
         Stream {
             inner: Mutex::new(Inner {
+                size_control,
                 channel: None,
                 held: VecDeque::new(),
                 queue: VecDeque::new(),
@@ -184,6 +187,12 @@ impl Stream {
                     return Err("malformed RESIZE frame".into());
                 };
                 self.queue_event(i, Output::Resize { cols, rows }, charged)?;
+            }
+            Kind::SizeControl if i.size_control => {
+                let Ok((cols, rows, leads)) = frame.parse_size_control() else {
+                    return Err("malformed SIZE_CONTROL frame".into());
+                };
+                self.queue_event(i, Output::SizeControl { cols, rows, leads }, charged)?;
             }
             Kind::Close => {
                 let reason = CloseReason::parse(&frame.payload);
@@ -370,7 +379,7 @@ mod tests {
     /// RESIZE and zero-payload Control surfaces used to leak theirs.
     #[tokio::test]
     async fn drained_events_release_their_charged_bytes() {
-        let stream = Stream::new(Arc::new(Notify::new()));
+        let stream = Stream::new(Arc::new(Notify::new()), false);
         stream.install(1).unwrap();
         for frame in [
             Frame::resize(1, 120, 40),

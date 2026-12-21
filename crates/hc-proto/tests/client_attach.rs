@@ -32,6 +32,7 @@ async fn attach_params_encode_for_the_core() {
         cell: Some([9, 18]),
         cursor: None,
         fg: Some("#ddeeff".into()),
+        size: None,
     });
     let server = tokio::spawn(async move {
         let req = core

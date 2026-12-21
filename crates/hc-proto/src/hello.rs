@@ -23,6 +23,9 @@ pub mod feature {
     /// Observers may opt in to core-to-viewer RESIZE before replacement
     /// paints.
     pub const RESIZE_NOTIFICATIONS: &str = "resize_notifications";
+    /// The attach path supports ordered SIZE_CONTROL (kind 7) frames and
+    /// `FACTS` preferred-size updates end to end.
+    pub const SIZE_CONTROL: &str = "size_control";
     /// `terminal.put_begin`/`put_chunk`/`put_finish`/`put_abort`: a file
     /// sent in acknowledged pieces instead of one `terminal.put`.
     pub const PUT_CHUNKS: &str = "put_chunks";

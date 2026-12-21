@@ -263,11 +263,13 @@ impl Conn {
             }));
         }
         let automatic_input = caps.has_feature(feature::AUTOMATIC_INPUT);
+        let size_control = params.size_control && caps.has_feature(feature::SIZE_CONTROL);
         let observe = params.observe;
         let quiet_human_release = params.quiet_human_release
             && !observe
             && caps.has_feature(feature::QUIET_HUMAN_RELEASE);
         let mut params = params.clone();
+        params.size_control = size_control;
         params.quiet_human_release = quiet_human_release;
         let params = serde_json::to_value(params).map_err(CallError::Shape)?;
         let result = self.attach_call(params).await?;
@@ -288,7 +290,8 @@ impl Conn {
         if result.channel == 0 {
             return Err(AttachError::Protocol("attach returned channel 0".into()));
         }
-        let stream = Arc::new(Stream::new(Arc::clone(&self.work)));
+        let negotiated_size_control = size_control && result.size_control;
+        let stream = Arc::new(Stream::new(Arc::clone(&self.work), negotiated_size_control));
         let data = Arc::new(DataQueue::new(Arc::clone(&self.work)));
         match lock(&self.channels).install(result.channel, Arc::clone(&stream), Arc::clone(&data)) {
             Install::Ok => self.work.notify_one(),
@@ -312,6 +315,7 @@ impl Conn {
                 channel: result.channel,
                 observe,
                 resize_notifications: result.resize_notifications,
+                size_control: negotiated_size_control,
                 automatic_input: automatic_input && result.automatic_input,
                 quiet_human_release: quiet_human_release && result.quiet_human_release,
                 wire: Arc::clone(&self.wire),

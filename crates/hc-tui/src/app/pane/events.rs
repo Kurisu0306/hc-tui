@@ -171,7 +171,7 @@ impl Pane {
                 parked.vt.take_clipboard_writes();
             }
             Output::Closed(_) | Output::Failed(_) => self.remove_parked(route),
-            Output::Resize { .. } | Output::Control { .. } => {}
+            Output::Resize { .. } | Output::SizeControl { .. } | Output::Control { .. } => {}
         }
     }
 
@@ -275,7 +275,7 @@ impl Pane {
                 leave_live(live);
                 self.arm_down(spec, why, 0, now);
             }
-            Output::Control { .. } => {}
+            Output::SizeControl { .. } | Output::Control { .. } => {}
         }
         true
     }

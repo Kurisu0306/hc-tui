@@ -166,6 +166,7 @@ async fn local_attaches_share_one_socket_hello_and_two_channels() {
         terminal: "t7".into(),
         observe,
         resize_notifications: true,
+        size_control: false,
         quiet_human_release: !observe,
         history: 0,
         cols: 80,

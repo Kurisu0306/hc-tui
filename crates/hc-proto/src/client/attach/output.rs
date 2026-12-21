@@ -13,6 +13,16 @@ pub enum Output {
     /// A core→observer grid change ahead of the paint it replaces —
     /// guaranteed only when `resize_notifications` was confirmed.
     Resize { cols: u16, rows: u16 },
+    /// Ordered core → viewer grid and leadership notice — emitted in stream
+    /// order before subsequent DATA when `size_control` was confirmed.
+    SizeControl {
+        /// Authoritative terminal columns.
+        cols: u16,
+        /// Authoritative terminal rows.
+        rows: u16,
+        /// `true` when this viewer currently leads PTY size control.
+        leads: bool,
+    },
     /// The core ended the stream: its reason, parsed or raw.
     Closed(CloseReason),
     /// A kind this version does not define, or a frame for another

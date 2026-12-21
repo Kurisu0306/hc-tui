@@ -194,6 +194,7 @@ async fn subscribe_then_run_read_attach_kill() {
             terminal: address.clone(),
             observe: false,
             resize_notifications: true,
+            size_control: false,
             quiet_human_release: false,
             history: 100,
             cols: 80,
@@ -214,7 +215,9 @@ async fn subscribe_then_run_read_attach_kill() {
                     attach.consume(bytes.len()).expect("credit first paint");
                     return;
                 }
-                Some(Output::Resize { .. }) | Some(Output::Control { .. }) => {}
+                Some(Output::Resize { .. })
+                | Some(Output::SizeControl { .. })
+                | Some(Output::Control { .. }) => {}
                 Some(Output::Closed(r)) => panic!("attach closed early: {r:?}"),
                 Some(Output::Failed(e)) => panic!("attach failed: {e}"),
                 None => panic!("attach stream ended before first paint"),
@@ -271,7 +274,9 @@ async fn data_until(attach: &Attach, needle: &str) {
                         return;
                     }
                 }
-                Some(Output::Resize { .. }) | Some(Output::Control { .. }) => {}
+                Some(Output::Resize { .. })
+                | Some(Output::SizeControl { .. })
+                | Some(Output::Control { .. }) => {}
                 other => panic!("attach ended before {needle:?}: {other:?}"),
             }
         }
@@ -309,6 +314,7 @@ async fn two_attaches_on_one_shared_connection() {
         terminal: address.clone(),
         observe,
         resize_notifications: true,
+        size_control: false,
         quiet_human_release: false,
         history: 100,
         cols: 80,

@@ -246,6 +246,7 @@ impl HostFacts {
             bg: self.theme.background.map(rgb_hex),
             cell: self.cell_px.map(|(w, h)| [w, h]),
             cursor: None,
+            size: None,
         };
         (display.fg.is_some() || display.bg.is_some() || display.cell.is_some()).then_some(display)
     }

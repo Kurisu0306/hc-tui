@@ -205,6 +205,13 @@ pub(super) async fn forward_stream(
                     continue;
                 }
                 match out {
+                    Output::SizeControl { .. } => {
+                        // Preserve exact stream order relative to buffered DATA.
+                        flush!();
+                        if !send_out(ev, generation, out).await {
+                            return;
+                        }
+                    }
                     Output::Resize { .. } => {
                         // The buffer precedes the resize in wire order;
                         // replacement paint then bypasses pacing until
