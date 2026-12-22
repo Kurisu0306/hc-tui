@@ -263,6 +263,7 @@ impl App {
             order: space.tabs.iter().map(|t| t.id.clone()).collect(),
             space_adoption: None,
             report_created: false,
+            register_herdr_app: self.shell.register_herdr_app_terminals && vertical.is_none(),
             promotion: promote.then(|| {
                 let key = crate::project::layout_key(machine, &space.id);
                 let proposal = crate::structure::Adoption {
@@ -428,6 +429,7 @@ impl App {
             },
             promotion: None,
             report_created: false,
+            register_herdr_app: self.shell.register_herdr_app_terminals,
             space_adoption: Some(crate::structure::Adoption {
                 machine: machine.map(str::to_owned),
                 space: raw_space,

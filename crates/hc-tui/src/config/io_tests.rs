@@ -86,6 +86,11 @@ fn nest_worker_terminals_parses_true_false_and_absent() {
 fn herdr_only_experimental_keys_are_accepted_and_ignored() {
     let loaded = load_text("[experimental]\npane_history = true\n");
     assert!(loaded.diagnostics.is_empty());
+    assert!(!loaded.config.experimental.register_herdr_app_terminals);
+
+    let enabled = load_text("[experimental]\nregister_herdr_app_terminals = true\n");
+    assert!(enabled.diagnostics.is_empty());
+    assert!(enabled.config.experimental.register_herdr_app_terminals);
 }
 
 /// `[advanced]` carries Herdr's own scrollback key and hc-tui's attach

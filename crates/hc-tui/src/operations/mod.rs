@@ -2,6 +2,7 @@
 //! writes and terminal creation are never automatically replayed.
 mod adoption;
 mod edit;
+mod herdr_app;
 mod keep;
 mod rebase;
 mod rpc;
@@ -27,6 +28,8 @@ pub struct Creation {
     /// Report the spawned terminal on `Written.created` — the `pane`
     /// command tracks it as an overlay that restores on exit.
     pub report_created: bool,
+    /// Opt-in: register newly created spaces and single-terminal tabs in `herdr-app`.
+    pub register_herdr_app: bool,
 }
 
 #[derive(Clone)]
@@ -341,6 +344,8 @@ pub struct Written {
     pub created: Option<String>,
     /// Local focus and geometry intention produced by this operation.
     pub local_effect: LocalLayoutEffect,
+    /// Non-fatal warning when post-creation `herdr-app` registration could not run.
+    pub herdr_app_warning: Option<String>,
 }
 
 pub struct Store {
@@ -358,6 +363,9 @@ pub struct Store {
 /// worktree lane like the branch probe's.
 fn action_deadline(action: &Action) -> std::time::Duration {
     match action {
+        Action::Create(creation) if creation.register_herdr_app => {
+            std::time::Duration::from_secs(20)
+        }
         Action::PutImage { .. } => std::time::Duration::from_secs(120),
         Action::WorktreeAdd { .. } => std::time::Duration::from_secs(130),
         Action::WorktreePrepare { .. } => std::time::Duration::from_secs(30),
@@ -421,6 +429,9 @@ mod machine_tests;
 
 #[cfg(test)]
 mod creation_tests;
+
+#[cfg(test)]
+mod herdr_app_tests;
 
 #[cfg(test)]
 mod ratio_tests;

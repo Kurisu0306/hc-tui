@@ -180,6 +180,9 @@ pub struct ClientShellConfig {
     /// Whether `kitty_graphics = true` was set explicitly in config (gating
     /// the one-time "Images unavailable" notice on unsupported hosts).
     pub kitty_graphics_explicit: bool,
+    /// `[experimental] register_herdr_app_terminals` — opt-in registration of
+    /// newly created workspaces and single-terminal tabs in `herdr-app`.
+    pub register_herdr_app_terminals: bool,
     pub right_click_passthrough_modifiers: Option<hc_vt::Mods>,
     pub prompt_new_tab_name: bool,
     pub prompt_new_workspace_name: bool,
@@ -308,6 +311,7 @@ impl ClientShellConfig {
             prompt_new_tab_name: ui.prompt_new_tab_name,
             prompt_new_workspace_name: ui.prompt_new_workspace_name,
             confirm_close: ui.confirm_close,
+            register_herdr_app_terminals: config.experimental.register_herdr_app_terminals,
             worktree_directory: config.worktrees.directory.clone(),
             toast_delivery: ui.toast.delivery,
             toast_delay_seconds: ui.toast.delay_seconds,

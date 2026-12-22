@@ -81,7 +81,9 @@ Unofficial. Not affiliated with or endorsed by the Herdr project.
   written with versioned `doc.set`; a conflict means re-read, then retry. It holds splits, focus,
   zoom, and tabs created in hc-tui. Every hc-tui client of the same core shares the same workspace,
   tab, split, and zoom structure while keeping its own independent focus after initial startup.
-- **Never write the `herdr-app` document** (herdrdev/herdr-app#43 is unresolved).
+- **Never write the `herdr-app` document by default** (herdrdev/herdr-app#43 is unresolved).
+  With `[experimental] register_herdr_app_terminals = true` (opt-in, default `false`), `hc-tui`
+  surgically registers newly created workspaces and single-terminal tabs in `herdr-app`.
 - **New terminals carry labels** (`herdr.space`, `herdr.tab`, `herdr.seen=0`) so herdr-app adopts
   them in the right place.
 

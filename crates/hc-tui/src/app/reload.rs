@@ -46,6 +46,11 @@ impl App {
                     loaded.config.kitty_graphics_explicit(),
                 ),
             };
+        next.register_herdr_app_terminals = if invalid("experimental") {
+            previous.register_herdr_app_terminals
+        } else {
+            loaded.config.experimental.register_herdr_app_terminals
+        };
         // Reload does not reset startup preferences or a user's current collapse state.
         next.sidebar_start_collapsed = previous.sidebar_start_collapsed;
         next.select_reporting_panes = previous.select_reporting_panes;

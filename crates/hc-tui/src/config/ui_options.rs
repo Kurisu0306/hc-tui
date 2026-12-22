@@ -243,4 +243,6 @@ pub struct ExperimentalConfig {
     pub switch_ascii_input_source_in_prefix: bool,
     /// Herdr-side session history flag; hc-tui accepts and ignores it.
     pub pane_history: Option<bool>,
+    /// Opt-in: register newly created spaces and single-terminal tabs in `herdr-app`.
+    pub register_herdr_app_terminals: bool,
 }

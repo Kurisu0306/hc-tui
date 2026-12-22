@@ -168,6 +168,9 @@ impl App {
                         seen: observed.is_some(),
                     });
                 }
+                if let Some(warning) = written.herdr_app_warning {
+                    self.show_notice("herdr-app registration skipped", &warning);
+                }
             }
             Some(Err(error)) => {
                 self.sizing.on_action_failed(seq);

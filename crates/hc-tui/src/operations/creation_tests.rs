@@ -106,6 +106,7 @@ async fn creation_uses_cas_agreed_adoption_and_preserves_foreign_labels() {
             stale_tabs: Default::default(),
         }),
         report_created: false,
+        register_herdr_app: false,
         order: vec![],
     };
     store
@@ -208,6 +209,7 @@ async fn creation_reuses_a_stored_tab_carried_only_by_a_current_member() {
             stale_tabs: Default::default(),
         }),
         report_created: false,
+        register_herdr_app: false,
         order: vec![],
     };
     store

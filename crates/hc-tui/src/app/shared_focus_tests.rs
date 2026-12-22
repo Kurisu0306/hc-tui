@@ -638,6 +638,7 @@ async fn pending_local_creation_claims_when_inventory_arrives_unless_superseded(
             geometry_changed: true,
             ..Default::default()
         },
+        herdr_app_warning: None,
     })))));
     assert_eq!(app.focused.as_deref(), Some("t1"));
 

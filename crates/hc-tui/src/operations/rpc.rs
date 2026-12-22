@@ -50,6 +50,7 @@ where
                     version: result.version,
                     created: None,
                     local_effect: LocalLayoutEffect::default(),
+                    herdr_app_warning: None,
                 });
             }
             Err(CallError::Rpc(error))
@@ -212,6 +213,8 @@ pub(super) async fn run(
                 .await
                 .map_err(|e| e.to_string())?;
             validate_creation(&creation, &Document::decode(current.value)?)?;
+            let raw_space_label = creation.params.labels.get("herdr.space").cloned();
+            let raw_tab_label = creation.params.labels.get("herdr.tab").cloned();
             let terminal = client
                 .terminal_run(creation.params)
                 .await
@@ -229,6 +232,7 @@ pub(super) async fn run(
                 };
             }
             let address = terminal.address.clone();
+            let cwd = terminal.cwd.clone();
             let mut edit = creation.edit;
             match &mut edit.change {
                 Change::Split { terminal: id, .. } | Change::NewTab { terminal: id, .. } => {
@@ -236,7 +240,12 @@ pub(super) async fn run(
                 }
                 _ => return Err("Invalid creation placement".into()),
             }
-            update(client, |document| {
+            let tab_name = match &edit.change {
+                Change::NewTab { name, .. } => Some(name.clone()),
+                _ => None,
+            };
+            let is_new_tab = tab_name.is_some();
+            let mut written = update(client, |document| {
                 edit.apply(document)?;
                 if let Some(proposal) = &creation.space_adoption {
                     document
@@ -244,7 +253,7 @@ pub(super) async fn run(
                         .entry(edit.space.clone())
                         .or_insert_with(|| proposal.clone());
                 }
-                if matches!(&edit.change, Change::NewTab { .. }) {
+                if is_new_tab {
                     let order = document
                         .order
                         .entry(edit.space.clone())
@@ -263,17 +272,39 @@ pub(super) async fn run(
                 }
                 Ok(())
             })
-            .await
-            .map(|mut written| {
-                written.local_effect = LocalLayoutEffect {
-                    focus: Some(address.clone()),
-                    claim_focus: true,
-                    geometry_changed: true,
-                    ..Default::default()
+            .await?;
+            written.local_effect = LocalLayoutEffect {
+                focus: Some(address.clone()),
+                claim_focus: true,
+                geometry_changed: true,
+                ..Default::default()
+            };
+            written.created = creation.report_created.then_some(address.clone());
+            if creation.register_herdr_app
+                && !creation.report_created
+                && let Some(tab_name) = tab_name
+                && let (Some(raw_space), Some(raw_tab)) = (raw_space_label, raw_tab_label)
+            {
+                let (machine, local_terminal) = address
+                    .split_once('/')
+                    .map_or((None, address.as_str()), |(m, t)| (Some(m.to_owned()), t));
+                let new_space = creation
+                    .space_adoption
+                    .as_ref()
+                    .map(|p| (p.name.clone(), cwd));
+                let reg = super::herdr_app::Registration {
+                    machine,
+                    local_terminal: local_terminal.to_owned(),
+                    raw_space,
+                    raw_tab,
+                    tab_name,
+                    new_space,
                 };
-                written.created = creation.report_created.then_some(address);
-                Outcome::Written(Box::new(written))
-            })
+                if let Err(warning) = super::herdr_app::register(client, reg).await {
+                    written.herdr_app_warning = Some(warning);
+                }
+            }
+            Ok(Outcome::Written(Box::new(written)))
         }
         Action::Forget {
             terminal,

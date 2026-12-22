@@ -63,7 +63,12 @@ Creating a tab or split uses `terminal.run`, with `herdr.space`, `herdr.tab`
 and `herdr.seen=0` labels. Opaque label identities for cwd-only groups are
 agreed by CAS before promotion. Concurrent clients reuse that agreement;
 old layout keys redirect to the adopted identities. Names and existing label
-fields are preserved. The foreign `herdr-app` document is never rewritten.
+fields are preserved. The foreign `herdr-app` document is never rewritten by
+default; when `[experimental] register_herdr_app_terminals = true` (hc-tui only,
+default `false`), newly created workspaces and single-terminal tabs are also
+surgically registered in the target machine's `herdr-app` document via CAS
+`doc.set`, preserving all unknown fields and leaving splits, renames, and
+temporary panes untouched.
 Placement and method/schema compatibility are checked before spawning.
 
 Closing records a tombstone and prunes the tree in the same CAS write. Focus

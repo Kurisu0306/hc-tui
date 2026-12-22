@@ -72,6 +72,7 @@ async fn confirmed_write_survives_older_watcher_and_pending_focus_does_not_roll_
                 focus: Some("t2".into()),
                 ..Default::default()
             },
+            herdr_app_warning: None,
         },
     )))));
     assert_eq!(app.focused.as_deref(), Some("t1"));

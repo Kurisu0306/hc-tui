@@ -225,6 +225,17 @@ async fn an_invalid_ui_section_does_not_discard_a_valid_terminal_change() {
 }
 
 #[tokio::test]
+async fn an_invalid_ui_section_does_not_discard_a_valid_experimental_change() {
+    let mut app = app();
+    let _root = config(
+        &mut app,
+        "[ui]\nsidebar_width = 'wide'\n[experimental]\nregister_herdr_app_terminals = true\n",
+    );
+    reload(&mut app);
+    assert!(app.shell.register_herdr_app_terminals);
+}
+
+#[tokio::test]
 async fn settings_binding_and_mobile_menu_open_the_settings_overlay() {
     let mut app = app();
     key(&mut app, 'b', hc_vt::Mods::CTRL);
