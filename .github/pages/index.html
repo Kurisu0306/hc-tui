@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-site-verification" content="VMh0BKvKyFv7e93j7x_5_znAgOtc02duDVnZamyynHg">
   <title>hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)</title>
-  <meta name="description" content="An unofficial terminal UI for herdr-core (hc) and coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode: sidebar status, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, floats, and SSH.">
+  <meta name="description" content="An unofficial terminal UI for herdr-core (hc) and coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode: zero-config multi-client sessions, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics with overlay cropping, Git worktrees, Docker, and SSH.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0b0c14" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
@@ -13,14 +13,14 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://followcat.github.io/hc-tui/">
   <meta property="og:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
-  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc) built for coding agents: sidebar status, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, splits, floats, and SSH.">
+  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc) built for coding agents: zero-config multi-client sessions, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, Docker, and SSH.">
   <meta property="og:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
   <meta property="og:image:width" content="1600">
   <meta property="og:image:height" content="900">
   <meta property="og:image:alt" content="hc-tui showing a sidebar of spaces and agents alongside three terminal panes">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
-  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc) for coding agents — sidebar status, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, and SSH.">
+  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc) for coding agents — zero-config multi-client sessions, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, Docker, and SSH.">
   <meta name="twitter:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181825'/%3E%3Crect x='1' y='1' width='30' height='30' rx='5' fill='none' stroke='%2345475a' stroke-width='1.5'/%3E%3Ccircle cx='6' cy='8' r='2' fill='%23f9e2af'/%3E%3Ccircle cx='6' cy='15' r='2' fill='%23f38ba8'/%3E%3Ccircle cx='6' cy='22' r='2' fill='none' stroke='%23a6e3a1' stroke-width='1.5'/%3E%3Crect x='11' y='5' width='9' height='3' rx='1' fill='%2389b4fa'/%3E%3Crect x='11' y='10' width='17' height='17' rx='2' fill='%231e1e2e' stroke='%2389b4fa' stroke-width='1.5'/%3E%3C/svg%3E">
   <script>
@@ -100,10 +100,10 @@
           <p class="hero-lead">
             A single-binary terminal UI for <a href="https://github.com/herdrdev/herdr-core">herdr-core</a>
             <span class="nowrap">(<code>hc</code>)</span> built for Claude Code, Codex, Gemini, Cursor, Devin,
-            OpenCode, GitHub Copilot, Cline, and Antigravity — locally, headless, or over plain SSH.
-            <code>hc</code> stays the status authority (OSC 7501 on official <code>hc</code>, plus screen-read status
-            on the <a href="https://github.com/followcat/herdr-core">followcat/herdr-core</a> fork);
-            <code>hc-tui</code> never scrapes terminal screens itself.
+            OpenCode, GitHub Copilot, Cline, and Antigravity — locally, inside Docker containers, headless, or over
+            plain SSH. Works out of the box with zero configuration while <code>hc</code> stays the status authority
+            (OSC 7501 on official <code>hc</code>, plus screen-read status on the
+            <a href="https://github.com/followcat/herdr-core">followcat/herdr-core</a> fork).
           </p>
 
           <div class="hero-install">
@@ -141,11 +141,12 @@
           </div>
 
           <div class="hero-chips" aria-label="Highlights">
-            <span class="chip">Linux &amp; macOS</span>
-            <span class="chip">Quick Preview</span>
+            <span class="chip">Zero-Config Multi-Client</span>
             <span class="chip">HTML Reports</span>
-            <span class="chip">Pure-Rust Audio</span>
+            <span class="chip">Quick Preview</span>
             <span class="chip">Kitty Graphics</span>
+            <span class="chip">Docker &amp; SSH</span>
+            <span class="chip">Pure-Rust Audio</span>
             <span class="chip">Git Worktrees</span>
             <span class="chip">24 Agent Profiles</span>
           </div>
@@ -154,11 +155,11 @@
         <figure class="term-window term-window--hero">
           <div class="term-bar" aria-hidden="true">
             <span class="term-dots"><span></span><span></span><span></span></span>
-            <span class="term-title">hc-tui — local · storefront</span>
+            <span class="term-title">hc-tui v0.1.51 — local · acme-shop (main ↑2 ↓1)</span>
             <span class="term-tag term-tag--live">multi-pane · live</span>
           </div>
-          <img src="images/hc-tui.png" width="1600" height="900" fetchpriority="high" alt="hc-tui interface showing a sidebar with spaces and agents on the left and three split terminal panes on the right">
-          <figcaption>Sidebar of spaces and agents beside a three-pane workspace sharing spaces and tabs with Herdr.</figcaption>
+          <img src="images/hc-tui.png" width="1600" height="900" fetchpriority="high" alt="hc-tui interface showing a sidebar with spaces, linked worktrees, and live agent status messages alongside three split terminal panes">
+          <figcaption>Zero-config sidebar with Git ↑N ↓M counts, linked worktrees, and live agent status messages beside a three-pane workspace.</figcaption>
         </figure>
       </div>
     </section>
@@ -176,11 +177,11 @@
         </div>
 
         <div class="spotlights">
-          <!-- Spotlight 1: Quick Preview GIF -->
+          <!-- Spotlight 1: Quick Preview GIF (Code, Image, Audio) -->
           <article class="spotlight">
             <div class="spotlight-copy">
-              <span class="badge">NEW · hc-tui only</span>
-              <h3>Clickable file links &amp; built-in Quick Preview</h3>
+              <span class="badge">hc-tui only</span>
+              <h3>Clickable file links &amp; Quick Preview (code, images &amp; audio)</h3>
               <p>
                 Hold <kbd>Ctrl</kbd> (or <kbd>Super</kbd>) over any OSC 8 <code>file://</code> URI or plain-text path
                 printed by an agent — including <code>src/app.rs:14-24</code>, <code>#L10-L25</code>,
@@ -188,48 +189,84 @@
                 <kbd>Ctrl+Click</kbd> to open <strong>Quick Preview</strong> in place.
               </p>
               <ul class="feature-list">
-                <li><strong>Code &amp; text:</strong> async cross-machine read (<code>file.read</code> / <code>machine.exec</code>), automatic soft-wrap (<kbd>w</kbd>), target line highlighting, <kbd>/</kbd> search (<kbd>n</kbd>/<kbd>N</kbd>), <kbd>c</kbd> OSC 52 path copy, <kbd>e</kbd> ephemeral <code>$EDITOR</code> popup on that host, and <kbd>o</kbd> custom <code>[ui] file_link_opener</code>.</li>
+                <li><strong>Soft-wrapped code &amp; text:</strong> async cross-machine read (<code>file.read</code> / <code>machine.exec</code>), automatic soft-wrap (<kbd>w</kbd>) with CJK &amp; resize handling, target line highlighting, <kbd>/</kbd> search (<kbd>n</kbd>/<kbd>N</kbd>), <kbd>c</kbd> OSC 52 copy, <kbd>e</kbd> ephemeral <code>$EDITOR</code> on that host, and <kbd>o</kbd> custom <code>[ui] file_link_opener</code>.</li>
                 <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, and <code>.bmp</code> locally or over remote cores — full-res Kitty graphics when supported, 24-bit TrueColor half-block fallback otherwise.</li>
-                <li><strong>Audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, and <code>.flac</code> decoded in pure Rust (<code>symphonia</code>, zero C deps) with live waveform, clickable seek bar, and chunked remote transfer.</li>
-                <li><strong>HTML:</strong> <code>.html</code> and <code>.htm</code> reports open zero-config in <strong>Gallery</strong> (embedded <code>data:image/*</code> in DOM or <code>&lt;script&gt;</code> plus local relative images with section captions via Kitty graphics or half-block), <strong>Reader</strong> (<kbd>t</kbd>, wrapped outline &amp; <kbd>/</kbd> search), and <strong>Source</strong> (<kbd>s</kbd>, base64 blobs collapsed), with <kbd>o</kbd> opening the host browser (local path or private <code>0600</code> remote temp copy cleaned up on exit).</li>
+                <li><strong>Pure-Rust audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, and <code>.flac</code> decoded via <code>symphonia</code> (zero C deps) with live waveform, clickable seek bar, and chunked remote transfer.</li>
               </ul>
               <div class="key-strip">
                 <span><kbd>Ctrl+Click</kbd> preview</span>
+                <span><kbd>w</kbd> soft-wrap</span>
                 <span><kbd>/</kbd> search</span>
-                <span><kbd>t</kbd> reader</span>
-                <span><kbd>s</kbd> source</span>
-                <span><kbd>o</kbd> browser</span>
                 <span><kbd>e</kbd> $EDITOR</span>
                 <span><kbd>Space</kbd> play/pause</span>
+                <span><kbd>←</kbd>/<kbd>→</kbd> seek ±5s</span>
               </div>
             </div>
 
             <figure class="term-window">
               <div class="term-bar" aria-hidden="true">
                 <span class="term-dots"><span></span><span></span><span></span></span>
-                <span class="term-title">Quick Preview · code · PNG · WAV · HTML</span>
+                <span class="term-title">Quick Preview · code · PNG · WAV</span>
                 <span class="term-tag">demo · 12fps</span>
               </div>
-              <img src="images/quick-preview.gif" width="1120" height="630" loading="lazy" alt="Animation of Ctrl+Click Quick Preview opening a Rust file with live search, a 24-bit TrueColor PNG diagram, and a WAV audio file with live waveform playback">
-              <figcaption>Ctrl+Click opens soft-wrapped code with search, inline images, pure-Rust audio playback, and HTML report galleries/readers.</figcaption>
+              <img src="images/quick-preview.gif" width="1120" height="630" loading="lazy" alt="Animation of Ctrl+Click Quick Preview opening auto soft-wrapped Rust code with live search, a 24-bit TrueColor PNG diagram, and a WAV audio file with live waveform playback">
+              <figcaption>Ctrl+Click opens auto soft-wrapped code with search, inline images, and pure-Rust audio waveform playback.</figcaption>
             </figure>
           </article>
 
-          <!-- Spotlight 2: Worktrees, Tabs & Machines GIF -->
+          <!-- Spotlight 2: Zero-Config HTML Report Preview GIF -->
           <article class="spotlight spotlight--reverse">
             <div class="spotlight-copy">
-              <span class="badge badge--teal">NEW · official hc &amp; fork</span>
-              <h3>Sidebar tab trees, Git worktrees &amp; Machines popup</h3>
+              <span class="badge">NEW · zero config</span>
+              <h3>Built-in HTML report preview: Gallery, Reader &amp; Source</h3>
               <p>
-                Keep parallel agents organized across branches and remote boxes without bouncing out to extra shells.
-                Git metadata and worktree overlays run on both official <code>hc</code> and the fork.
+                Agents frequently output self-contained <code>.html</code> / <code>.htm</code> review reports and
+                <code>sandbox:/...</code> artifact links with embedded screenshots. <kbd>Ctrl+Click</kbd> opens them
+                instantly in-terminal across local or remote machines — with zero external browser setup required.
               </p>
               <ul class="feature-list">
-                <li><strong>Expandable tab &amp; agent trees:</strong> enable <code>[ui] workspace_tab_rows = true</code> <em>(hc-tui only)</em> to list every workspace's tabs and multi-agent panes right under it in the sidebar with click-to-focus.</li>
-                <li><strong>Git branches &amp; worktrees:</strong> shows live branch and upstream ahead/behind counts (<code>↑N ↓M</code>), nests linked worktrees under their main repo, and provides built-in <strong>New</strong>, <strong>Open</strong>, and safe <strong>Delete</strong> overlays (checking dirty files &amp; unpushed submodules).</li>
-                <li><strong>Machines popup (<kbd>Ctrl+B</kbd> <kbd>m</kbd>):</strong> live machine states (<code>! needs login</code>, <code>· unreachable</code>), full-width <code>hc machine login</code> popup (ideal for Tailscale SSH check mode), and <kbd>n</kbd> to spawn a new workspace on any online host.</li>
+                <li><strong>Gallery mode (default when figures exist):</strong> extracts embedded <code>data:image/*</code> in DOM <code>&lt;img&gt;</code> tags or inline <code>&lt;script&gt;</code> data plus local relative images, pairing each slide with its section heading, note, and <code>&lt;figcaption&gt;</code> above Kitty graphics or 24-bit half-block rendering.</li>
+                <li><strong>Reader (<kbd>t</kbd>) &amp; Source (<kbd>s</kbd>):</strong> switch to a soft-wrapped outline of headings, bullets, and tables with <kbd>/</kbd> search, or inspect raw HTML with long base64 payloads collapsed for readability.</li>
+                <li><strong>One-key host browser (<kbd>o</kbd>):</strong> opens local HTML directly or materializes remote HTML into a private <code>0600</code> temp file (auto-cleaned on exit) via <code>xdg-open</code> / <code>open</code>.</li>
               </ul>
               <div class="key-strip">
+                <span><kbd>←</kbd>/<kbd>→</kbd> slide</span>
+                <span><kbd>t</kbd> reader / gallery</span>
+                <span><kbd>s</kbd> source</span>
+                <span><kbd>/</kbd> search</span>
+                <span><kbd>o</kbd> host browser</span>
+                <span><kbd>e</kbd> $EDITOR</span>
+              </div>
+            </div>
+
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">HTML Quick Preview · Gallery · Reader · Source</span>
+                <span class="term-tag term-tag--live">demo · 12fps</span>
+              </div>
+              <img src="images/html-preview.gif" width="1120" height="630" loading="lazy" alt="Animation of Ctrl+Click opening an HTML acceptance report in Gallery mode with two embedded charts, switching to Reader mode with headings and tables and live search, then Source mode with collapsed base64 data">
+              <figcaption>Browse embedded report figures in Gallery, search structured tables in Reader (t), or inspect collapsed base64 in Source (s).</figcaption>
+            </figure>
+          </article>
+
+          <!-- Spotlight 3: Worktrees, Tabs & Machines GIF -->
+          <article class="spotlight">
+            <div class="spotlight-copy">
+              <span class="badge badge--teal">official hc &amp; fork</span>
+              <h3>Sidebar tab trees, status messages, Git worktrees &amp; Machines</h3>
+              <p>
+                Keep parallel agents organized across branches, remote SSH hosts, and peer-to-peer Herdr networks
+                without bouncing out to extra shells. Git metadata and worktree overlays run on both official
+                <code>hc</code> and the fork.
+              </p>
+              <ul class="feature-list">
+                <li><strong>Live status messages &amp; expandable trees:</strong> agent rows show reported task titles or shell counts by default alongside <code>◌ waiting</code>; enable <code>[ui] workspace_tab_rows = true</code> <em>(hc-tui only)</em> for clickable tab and multi-agent subtrees, and jump workspaces with <kbd>Alt+PageUp</kbd>/<kbd>PageDown</kbd>.</li>
+                <li><strong>Git branches &amp; worktrees:</strong> shows live branch and upstream ahead/behind counts (<code>↑N ↓M</code>), nests linked worktrees under their main repo (distinguishing submodules cleanly), and provides <strong>New</strong>, <strong>Open</strong>, and safe <strong>Delete</strong> overlays.</li>
+                <li><strong>Machines popup (<kbd>Ctrl+B</kbd> <kbd>m</kbd>):</strong> displays online, <code>! needs login</code>, and peer-to-peer <code>network</code> states (<kbd>Enter</kbd> runs <code>machine.connect</code> on offline peers or <code>hc machine login</code> on SSH hosts; <kbd>n</kbd> spawns a new workspace).</li>
+              </ul>
+              <div class="key-strip">
+                <span><kbd>Alt+PgUp</kbd>/<kbd>PgDn</kbd> workspaces</span>
                 <span><kbd>Ctrl+B</kbd> <kbd>m</kbd> machines</span>
                 <span><kbd>n</kbd> new workspace</span>
                 <span><kbd>/</kbd> filter worktrees</span>
@@ -241,10 +278,10 @@
               <div class="term-bar" aria-hidden="true">
                 <span class="term-dots"><span></span><span></span><span></span></span>
                 <span class="term-title">workspace_tab_rows · worktrees · machines</span>
-                <span class="term-tag term-tag--live">demo · 12fps</span>
+                <span class="term-tag">demo · 12fps</span>
               </div>
-              <img src="images/worktrees-tabs.gif" width="1120" height="630" loading="lazy" alt="Animation of clicking tabs and agents in the expanded sidebar tree, filtering the Open Worktree modal, and inspecting remote machines in the Machines popup">
-              <figcaption>Click tabs and multi-agent rows directly in the sidebar, filter Git worktrees, and manage remote machines.</figcaption>
+              <img src="images/worktrees-tabs.gif" width="1120" height="630" loading="lazy" alt="Animation of clicking tabs and agents with live status messages in the expanded sidebar tree, switching workspaces with Alt+PageDown, filtering the Open Worktree modal, and inspecting SSH and peer-to-peer network machines in the Machines popup">
+              <figcaption>Click tabs and multi-agent rows, switch workspaces with Alt+PageDown, filter Git worktrees, and connect SSH or P2P machines.</figcaption>
             </figure>
           </article>
         </div>
@@ -266,11 +303,13 @@
         <div class="bento-grid">
           <!-- Bento 1: Sidebar & 24 agents -->
           <article class="bento-card bento-span-7">
-            <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Live sidebar &amp; 24 canonical agent profiles</span></h3>
+            <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Zero-config sidebar &amp; 24 canonical agent profiles</span></h3>
             <p>
               Reads spaces and tabs from the same read-only <code>herdr-app</code> document the desktop app uses,
-              grouping machines added via <code>hc machine add</code> in one unified sidebar. Sidebar width, split,
-              priority/spaces sort toggle, and collapses persist per endpoint.
+              grouping SSH and peer-to-peer machines in one unified sidebar. Out of the box, <code>hc-tui</code>
+              enables pinned agents, space headers, folded worker helpers, and live agent <code>status_message</code>
+              rows (such as <code>2 shells still running</code> or Claude Code's task title) while persisting layout
+              preferences per endpoint.
             </p>
             <div class="agent-tags" aria-label="Canonical agent profiles">
               <span class="agent-tag">Claude Code</span>
@@ -357,68 +396,78 @@
 
           <!-- Bento 3: Inline Kitty Graphics -->
           <article class="bento-card bento-span-6">
-            <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Inline Kitty graphics in tiled panes</span></h3>
+            <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Inline Kitty graphics with overlay cropping</span></h3>
             <p>
               Auto-enabled when your host terminal passes the startup capability probe (opt out with
               <code>[terminal] kitty_graphics = false</code>) to render <code>kitten icat</code> and
-              agent-generated images directly inside local or remote panes on Kitty-compatible terminals such as Ghostty
-              and kitty.
+              agent-generated images directly inside local or remote panes on Ghostty, kitty, and compatible terminals.
             </p>
             <dl class="mini-kv">
               <div>
-                <dt>Zlib uploads, SHA-256 dedup &amp; 64 MiB LRU cache</dt>
-                <dd>Large RGB/RGBA frames compress automatically (<code>o=z</code>), deduplicate by SHA-256 digest, and cache up to 16 off-screen images so scrolling back never retransmits pixels.</dd>
+                <dt>Seamless overlay cropping &amp; alt-screen replay</dt>
+                <dd>Inline images crop cleanly around popups, peeks, floats, menus, dialogs, Quick Preview, toasts, and selections without re-uploading pixels, and survive tab switches in full-screen apps (like Neovim with <code>snacks.nvim</code>).</dd>
               </div>
               <div>
-                <dt>Smooth trackpad scrolling</dt>
-                <dd>Linear-time synchronized output (<code>?2026</code>) and bounded mouse/wheel batching keep two-finger scrolling responsive even around large inline images.</dd>
+                <dt>Zlib uploads, SHA-256 dedup &amp; 64 MiB LRU cache</dt>
+                <dd>Large frames compress automatically (<code>o=z</code>), deduplicate by SHA-256, and cache up to 16 off-screen images alongside linear-time <code>?2026</code> synchronized output for smooth scrolling.</dd>
               </div>
             </dl>
           </article>
 
-          <!-- Bento 4: SSH & Remote Image Paste -->
+          <!-- Bento 4: Zero-Config Multi-Client Sessions -->
           <article class="bento-card bento-span-6">
-            <h3><span class="dot dot--done" aria-hidden="true"></span><span>Plain SSH &amp; remote clipboard image paste</span></h3>
+            <h3><span class="dot dot--done" aria-hidden="true"></span><span>Zero-config multi-client sessions</span></h3>
             <p>
-              Attach over SSH with <code>hc-tui --remote host-a --session work</code> using your existing
-              <code>~/.ssh/config</code>, keys, SSH agent, and <code>ProxyJump</code> over one shared 10-minute OpenSSH
-              control socket — no passwords stored, and detached sessions stay alive on the server.
+              Attach to the same <code>hc</code> core from a laptop, desktop, and SSH terminal at once with zero
+              configuration — no layout thrashing or focus fights.
+            </p>
+            <dl class="mini-kv">
+              <div>
+                <dt>Independent per-client focus, shared structure</dt>
+                <dd>Each client restores the last shared focus once on startup and then navigates workspaces and tabs independently while keeping spaces, splits, and zoom synced.</dd>
+              </div>
+              <div>
+                <dt>Ordered <code>SIZE_CONTROL</code> &amp; passive PTY sizing</dt>
+                <dd>Viewing, switching tabs, or resizing on a second device stays passive (<code>FACTS.size</code> + warm VT reuse) and never steals PTY geometry or triggers redraw churn until you type or click.</dd>
+              </div>
+            </dl>
+          </article>
+
+          <!-- Bento 5: Plain SSH, Docker Containers & Remote Image Paste -->
+          <article class="bento-card bento-span-6">
+            <h3><span class="dot dot--working" aria-hidden="true"></span><span>Plain SSH, Docker containers &amp; image paste</span></h3>
+            <p>
+              Attach over SSH (<code>hc-tui --remote host-a --session work</code>) using your existing
+              <code>~/.ssh/config</code>, keys, and <code>ProxyJump</code> over a shared 10-minute OpenSSH control
+              socket — or attach directly inside containers with
+              <code>hc-tui --remote docker://[user@]&lt;container&gt;</code> via the local <code>docker</code> CLI.
             </p>
             <dl class="mini-kv">
               <div>
                 <dt><kbd>Ctrl+V</kbd> clipboard image upload</dt>
-                <dd>Over SSH or in a remote machine pane (<code>machine/tN</code>), uploads PNG, JPEG, GIF, WebP, or BMP up to 8 MB via <code>terminal.put</code> / chunked <code>put_chunks</code> (<code>wl-paste</code> or <code>xclip</code> on Linux) and pastes the remote path. <kbd>Ctrl+Shift+V</kbd> stays text paste.</dd>
+                <dd>Over SSH, Docker, or in a remote machine pane (<code>machine/tN</code>), uploads PNG, JPEG, GIF, WebP, or BMP up to 8 MB via <code>put_chunks</code> / <code>terminal.put</code> (<code>wl-paste</code> or <code>xclip</code> on Linux) and pastes the remote path. <kbd>Ctrl+Shift+V</kbd> stays text paste.</dd>
               </div>
             </dl>
           </article>
 
-          <!-- Bento 5: Update check & --upgrade -->
+          <!-- Bento 6: Update check, --skill & External Focus -->
           <article class="bento-card bento-span-6">
-            <h3><span class="dot dot--working" aria-hidden="true"></span><span>Update check &amp; in-client <code>--upgrade</code></span></h3>
+            <h3><span class="dot dot--idle" aria-hidden="true"></span><span>In-client <code>--upgrade</code>, <code>--skill</code> &amp; focus API</span></h3>
             <p>
-              Runs one async, 5-second-bounded <code>HEAD</code> request to GitHub <code>releases/latest</code> on
-              startup (cached 24 hours, silent on failure; opt out with <code>update.version_check = false</code> or
-              <code>HC_TUI_NO_UPDATE_CHECK=1</code>).
+              24h-cached startup release check (opt out via <code>update.version_check = false</code> or
+              <code>HC_TUI_NO_UPDATE_CHECK=1</code>), plus <kbd>Ctrl+B</kbd> <kbd>u</kbd> to read release notes and
+              restart in place (safely refusing mise, Nix, cargo, and dev builds).
             </p>
-            <p class="note">
-              Press <kbd>Ctrl+B</kbd> <kbd>u</kbd> (or click the <code>↑v…</code> badge) to inspect release notes,
-              update locally, and restart in place. mise, Nix, cargo, and dev builds are refused safely with their native
-              command printed instead.
-            </p>
-          </article>
-
-          <!-- Bento 6: Agent Skill -->
-          <article class="bento-card bento-span-6">
-            <h3><span class="dot dot--idle" aria-hidden="true"></span><span>Coding-agent manual (<code>--skill</code>)</span></h3>
-            <p>
-              Agents running inside an <code>hc</code> terminal can run <code>hc-tui --skill</code> to understand how
-              spaces, tabs, panes, worktrees, and sidebar status markers map to what you see on screen.
-            </p>
-            <p class="note">
-              Install it as a reusable agent skill by copying
-              <a href="https://github.com/followcat/hc-tui/blob/main/skills/hc-tui/SKILL.md"><code>skills/hc-tui</code></a>
-              into your agent's skills directory.
-            </p>
+            <dl class="mini-kv">
+              <div>
+                <dt>Coding-agent manual (<code>hc-tui --skill</code>)</dt>
+                <dd>Install <a href="https://github.com/followcat/hc-tui/blob/main/skills/hc-tui/SKILL.md"><code>skills/hc-tui</code></a> so agents understand your spaces, worktrees, and sidebar status markers.</dd>
+              </div>
+              <div>
+                <dt>External focus control (<code>hc-tui-focus</code>)</dt>
+                <dd>Scripts and agents can programmatically focus a terminal, space/tab, or sidebar index by writing a <code>schema: 1</code> request to the <code>hc-tui-focus</code> document via <code>doc.set</code>.</dd>
+              </div>
+            </dl>
           </article>
         </div>
 
@@ -473,9 +522,10 @@
             <div class="gallery-card-head">
               <h4><span class="dot dot--working" aria-hidden="true"></span><span>Mouse selection &amp; vi copy mode</span></h4>
               <p>
-                Drag to select and auto-copy via OSC 52 (<kbd>Shift+Drag</kbd> bypasses mouse-reporting TUIs like vim or
-                coding agents), or press <kbd>Ctrl+B</kbd> <kbd>[</kbd> for vi
-                <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md#copy-mode">copy mode</a> with
+                Drag to select and auto-copy via OSC 52: hold <kbd>Shift+Drag</kbd> inside mouse-reporting TUIs (vim,
+                coding agents), or toggle <strong>Select text with plain left drag</strong> in the pane right-click menu
+                (saved per endpoint while keeping clicks forwarded to the program). Press <kbd>Ctrl+B</kbd> <kbd>[</kbd>
+                for vi <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md#copy-mode">copy mode</a> with
                 <kbd>/</kbd> search and <kbd>y</kbd> yank.
               </p>
             </div>
@@ -704,12 +754,13 @@
         <div class="start-grid">
           <div class="cmd-box cmd-box--multi">
             <div class="cmd-scroll">
-              <pre><code>hc-tui                                  # default local session
+              <pre><code>hc-tui                                          # default local session
 hc-tui --session work
-hc-tui --remote host-a --session work   # attach over SSH
-hc-tui --skill                          # print the coding-agent manual</code></pre>
+hc-tui --remote host-a --session work           # attach over plain SSH
+hc-tui --remote docker://dev-box --session work # attach inside Docker container
+hc-tui --skill                                  # print the coding-agent manual</code></pre>
             </div>
-            <button class="copy-btn" type="button" hidden data-copy="hc-tui&#10;hc-tui --session work&#10;hc-tui --remote host-a --session work&#10;hc-tui --skill" aria-label="Copy startup commands">copy</button>
+            <button class="copy-btn" type="button" hidden data-copy="hc-tui&#10;hc-tui --session work&#10;hc-tui --remote host-a --session work&#10;hc-tui --remote docker://dev-box --session work&#10;hc-tui --skill" aria-label="Copy startup commands">copy</button>
           </div>
 
           <div class="keys-layout">
@@ -856,6 +907,18 @@ hc-tui --skill                          # print the coding-agent manual</code></
                 <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>yes</span></td>
                 <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>yes</span></td>
                 <td>Identical behaviour.</td>
+              </tr>
+              <tr>
+                <td>Ordered <code>size_control</code> &amp; <code>FACTS.size</code></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>post-0.1.23</span></td>
+                <td><span class="cell-status"><span class="dot dot--working" aria-hidden="true"></span>passive fallback</span></td>
+                <td>Negotiated via <code>hello.features</code>; older cores &amp; fork fall back cleanly and keep <code>quiet_human_release</code>.</td>
+              </tr>
+              <tr>
+                <td>Peer-to-peer <code>network</code> &amp; <code>--hidden</code> machines</td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>post-0.1.23</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>optional fields</span></td>
+                <td>Down peers run <code>machine.connect</code>; <code>blocked</code> / <code>inbound_only</code> / <code>needs_update</code> badges show cleanly; older cores ignore optional fields.</td>
               </tr>
               <tr>
                 <td>Chunked image paste (<code>put_chunks</code>)</td>
