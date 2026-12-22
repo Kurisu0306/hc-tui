@@ -155,6 +155,7 @@ impl App {
                     .map(str::to_owned),
                 has_manual_label: pane.label.is_some(),
                 right_click_passthrough: self.right_click_panes.contains(pane_id),
+                select_reporting_panes: self.shell.select_reporting_panes,
             },
             x: point.0,
             y: point.1,
@@ -326,6 +327,11 @@ impl App {
                         if !self.right_click_panes.remove(pane_id) {
                             self.right_click_panes.insert(pane_id.clone());
                         }
+                    }
+                    ContextMenuAction::ToggleSelectReportingPanes => {
+                        self.shell.select_reporting_panes = !self.shell.select_reporting_panes;
+                        self.select_reporting_panes_manual = true;
+                        self.persist_chrome_preferences();
                     }
                     ContextMenuAction::ClosePane => {
                         if let Some(tab_id) = &tab_id {

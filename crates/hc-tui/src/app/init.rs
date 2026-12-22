@@ -65,6 +65,10 @@ impl App {
             .map(|split| split.clamp(0.1, 0.9))
             .unwrap_or(0.5);
         let mut shell = shell;
+        let select_reporting_panes_manual = preferences.select_reporting_panes.is_some();
+        if let Some(select_reporting_panes) = preferences.select_reporting_panes {
+            shell.select_reporting_panes = select_reporting_panes;
+        }
         if let Some(sort) = preferences.agent_panel_sort {
             shell.agent_panel_sort = sort;
         }
@@ -226,6 +230,7 @@ impl App {
             sidebar_width,
             sidebar_width_manual,
             sidebar_collapsed_manual,
+            select_reporting_panes_manual,
             sidebar_section_split_manual,
             agent_panel_sort_manual,
             chrome_drag: None,

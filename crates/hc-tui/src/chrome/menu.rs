@@ -32,6 +32,7 @@ pub(crate) enum ContextMenuAction {
     SplitDown,
     Zoom,
     ToggleRightClickPassthrough,
+    ToggleSelectReportingPanes,
     ClosePane,
     MachineAdd,
     MachineConnect,
@@ -70,6 +71,7 @@ pub(crate) enum ContextMenuTarget {
         source_pane_id: Option<String>,
         has_manual_label: bool,
         right_click_passthrough: bool,
+        select_reporting_panes: bool,
     },
     /// `None` is the Local row; `Some(name)` a `machine.list` entry.
     /// `connected` decides whether the row offers New workspace and hides
@@ -173,6 +175,7 @@ impl ContextMenu {
                 source_pane_id,
                 has_manual_label,
                 right_click_passthrough,
+                select_reporting_panes,
                 ..
             } => {
                 let mut items = vec![item("Rename pane", Action::RenamePane)];
@@ -193,6 +196,14 @@ impl ContextMenu {
                             "Send right-clicks to pane"
                         },
                         Action::ToggleRightClickPassthrough,
+                    ),
+                    item(
+                        if *select_reporting_panes {
+                            "Send plain left drags to pane"
+                        } else {
+                            "Select text with plain left drag"
+                        },
+                        Action::ToggleSelectReportingPanes,
                     ),
                     item("Close pane", Action::ClosePane),
                 ]);

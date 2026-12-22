@@ -97,6 +97,7 @@ fn pane_items_match_reference() {
         source_pane_id: None,
         has_manual_label: false,
         right_click_passthrough: false,
+        select_reporting_panes: false,
     });
     assert_eq!(
         labels(&pane),
@@ -106,6 +107,7 @@ fn pane_items_match_reference() {
             "Split down",
             "Zoom",
             "Send right-clicks to pane",
+            "Select text with plain left drag",
             "Close pane",
         ]
     );
@@ -115,6 +117,7 @@ fn pane_items_match_reference() {
         source_pane_id: Some("q".into()),
         has_manual_label: true,
         right_click_passthrough: true,
+        select_reporting_panes: true,
     });
     assert_eq!(
         labels(&full),
@@ -126,6 +129,7 @@ fn pane_items_match_reference() {
             "Split down",
             "Zoom",
             "Use Herdr right-click menu",
+            "Send plain left drags to pane",
             "Close pane",
         ]
     );

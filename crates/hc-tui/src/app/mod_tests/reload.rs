@@ -257,3 +257,14 @@ async fn reload_preserves_manually_selected_agent_order() {
     );
     assert_eq!(app.shell.theme_name, "nord");
 }
+
+#[tokio::test]
+async fn reload_keeps_plain_drag_selection_while_applying_ui_changes() {
+    let mut app = app();
+    let _root = config(&mut app, "[ui]\ncopy_on_select = false\n");
+    app.shell.select_reporting_panes = true;
+    app.select_reporting_panes_manual = true;
+    app.on_action(crate::input::KeybindAction::ReloadConfig, 120);
+    assert!(!app.shell.copy_on_select);
+    assert!(app.shell.select_reporting_panes);
+}

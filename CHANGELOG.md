@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- hc-tui only: Enable **Select text with plain left drag** in the pane context menu to select text in mouse-reporting tiled panes while keeping clicks available to the program. The choice is saved per endpoint and defaults to off.
+
 ## 0.1.51 — 2026-12-21
 
 ### Added

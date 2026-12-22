@@ -61,6 +61,9 @@ impl App {
             .collect::<Vec<_>>();
         collapsed_endpoints.sort();
         let preferences = ClientChromePreferences {
+            select_reporting_panes: self
+                .select_reporting_panes_manual
+                .then_some(self.shell.select_reporting_panes),
             sidebar_width: self.sidebar_width_manual.then_some(self.sidebar_width),
             sidebar_section_split: self
                 .sidebar_section_split_manual

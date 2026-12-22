@@ -144,8 +144,12 @@ fn backlog(app: &App) -> usize {
 }
 
 #[tokio::test]
-async fn shift_left_bypasses_reporting_and_unshifted_forwards() {
-    let (mut app, _) = routing_app(&["t1"], b"\x1b[?1000;1006h", "alice@host-a");
+async fn plain_and_shift_left_bypass_reporting_for_local_selection() {
+    let (mut app, _) = routing_app_with(
+        &["t1"],
+        &|| mouse_vt(b"\x1b[?1000;1006h", "alice@host-a"),
+        |shell| shell.select_reporting_panes = true,
+    );
     let r = hit(&app, "t1").inner_rect;
     assert!(
         !app.route_pane_mouse(ev(L_DOWN, r.x + 1, r.y, Mods::SHIFT))
@@ -158,8 +162,104 @@ async fn shift_left_bypasses_reporting_and_unshifted_forwards() {
         app.route_pane_mouse(ev(L_DOWN, r.x + 1, r.y, Mods::NONE))
             .is_handled()
     );
+    assert_eq!(backlog(&app), 0);
+    assert!(app.pane_mouse_gesture.is_some());
+    app.route_pane_mouse(ev(L_UP, r.x + 1, r.y, Mods::NONE));
+    assert_eq!(backlog(&app), 2);
+    assert!(app.pane_mouse_gesture.is_none());
+}
+
+#[tokio::test]
+async fn plain_left_still_forwards_by_default() {
+    let (mut app, _) = routing_app(&["t1"], b"\x1b[?1000;1006h", "alice@host-a");
+    let r = hit(&app, "t1").inner_rect;
+    assert!(
+        app.route_pane_mouse(ev(L_DOWN, r.x + 1, r.y, Mods::NONE))
+            .is_handled()
+    );
     assert_eq!(app.pane.input_backlog(), (1, 0));
     assert!(app.pane_mouse_gesture.is_some());
+}
+
+#[tokio::test]
+async fn opt_in_plain_drag_selects_and_copies_without_child_packets() {
+    let (mut app, host_out) = routing_app_with(
+        &["t1"],
+        &|| mouse_vt(b"\x1b[?1000;1006h", "hello world"),
+        |shell| shell.select_reporting_panes = true,
+    );
+    let r = hit(&app, "t1").inner_rect;
+    app.on_mouse(ev(L_DOWN, r.x, r.y, Mods::NONE));
+    app.on_mouse(ev(L_DRAG, r.x + 4, r.y, Mods::NONE));
+    app.on_mouse(ev(L_UP, r.x + 4, r.y, Mods::NONE));
+    assert_eq!(backlog(&app), 0);
+    assert_eq!(
+        *host_out.lock().unwrap(),
+        crate::selection::osc52_sequence(b"hello").as_bytes()
+    );
+}
+
+#[tokio::test]
+async fn deferred_click_cancellation_sends_no_packets() {
+    let (mut app, _) = routing_app_with(
+        &["t1"],
+        &|| mouse_vt(b"\x1b[?1000;1006h", "hello"),
+        |shell| shell.select_reporting_panes = true,
+    );
+    let r = hit(&app, "t1").inner_rect;
+    app.on_mouse(ev(L_DOWN, r.x, r.y, Mods::NONE));
+    app.release_pane_mouse();
+    assert_eq!(backlog(&app), 0);
+    assert!(app.pane_mouse_gesture.is_none());
+}
+
+#[tokio::test]
+async fn same_cell_pixel_jitter_preserves_a_deferred_click() {
+    let (mut app, _) = routing_app_with(
+        &["t1"],
+        &|| mouse_vt(b"\x1b[?1000;1016h", "hello"),
+        |shell| shell.select_reporting_panes = true,
+    );
+    let r = hit(&app, "t1").inner_rect;
+    app.route_pane_mouse(ev(L_DOWN, r.x, r.y, Mods::NONE));
+    app.route_pane_mouse(ev(L_DRAG, r.x, r.y, Mods::NONE));
+    assert!(app.pane_mouse_gesture.is_some());
+    assert_eq!(backlog(&app), 0);
+    app.route_pane_mouse(ev(L_UP, r.x, r.y, Mods::NONE));
+    assert_eq!(backlog(&app), 2);
+}
+
+#[tokio::test]
+async fn generation_change_cancels_deferred_drag() {
+    let (mut app, _) = routing_app_with(
+        &["t1"],
+        &|| mouse_vt(b"\x1b[?1000;1006h", "hello"),
+        |shell| shell.select_reporting_panes = true,
+    );
+    let r = hit(&app, "t1").inner_rect;
+    app.on_mouse(ev(L_DOWN, r.x, r.y, Mods::NONE));
+    app.invalidate_pending_pane_gesture_for_test();
+    app.on_mouse(ev(L_DRAG, r.x + 4, r.y, Mods::NONE));
+    assert!(app.selection.is_none());
+    assert_eq!(backlog(&app), 0);
+}
+
+#[tokio::test]
+async fn opt_in_drag_retains_highlight_when_copy_is_disabled() {
+    let (mut app, _) = routing_app_with(
+        &["t1"],
+        &|| mouse_vt(b"\x1b[?1000;1006h", "hello world"),
+        |shell| {
+            shell.select_reporting_panes = true;
+            shell.copy_on_select = false;
+        },
+    );
+    let r = hit(&app, "t1").inner_rect;
+    app.on_mouse(ev(L_DOWN, r.x, r.y, Mods::NONE));
+    app.on_mouse(ev(L_DRAG, r.x + 4, r.y, Mods::NONE));
+    app.on_mouse(ev(L_UP, r.x + 4, r.y, Mods::NONE));
+    assert!(app.selection.is_some());
+    assert_eq!(backlog(&app), 0);
 }
 
 #[tokio::test]
@@ -339,4 +439,22 @@ async fn cell_1006_and_pixel_1016_shift_bypass_send_zero_packets() {
         app.on_host_mouse(m_ev);
     }
     assert_eq!(app.pane.input_backlog().0, 3);
+}
+
+#[tokio::test]
+async fn pending_plain_press_suppresses_hover_until_release() {
+    let (mut app, _) = routing_app_with(
+        &["t1"],
+        &|| mouse_vt(b"\x1b[?1003;1006h", "hello"),
+        |shell| shell.select_reporting_panes = true,
+    );
+    let r = hit(&app, "t1").inner_rect;
+    let hover = ev(MouseEventKind::Moved, r.x + 2, r.y, Mods::NONE);
+    app.on_mouse(ev(L_DOWN, r.x, r.y, Mods::NONE));
+    app.on_mouse(hover);
+    assert_eq!(backlog(&app), 0);
+    app.on_mouse(ev(L_UP, r.x, r.y, Mods::NONE));
+    assert_eq!(backlog(&app), 2);
+    app.on_mouse(hover);
+    assert_eq!(backlog(&app), 3);
 }

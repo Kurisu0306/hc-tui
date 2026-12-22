@@ -160,6 +160,9 @@ pub struct ClientShellConfig {
     /// `ui.copy_on_select` — release copies a dragged selection and
     /// clears it; `false` retains the highlight for Ctrl+C.
     pub copy_on_select: bool,
+    /// Client preference — use plain left-drag for local selection even when
+    /// the child has enabled mouse reporting.
+    pub select_reporting_panes: bool,
     pub draw_host_cursor: bool,
     pub window_title: Option<crate::config::WindowTitleTemplate>,
     pub tab_bar_right: Vec<crate::config::TabBarRightEntryConfig>,
@@ -272,6 +275,7 @@ impl ClientShellConfig {
             keybinds: config.live_keybinds(),
             mouse_capture: ui.mouse_capture,
             copy_on_select: ui.copy_on_select,
+            select_reporting_panes: false,
             window_title: crate::config::WindowTitleTemplate::parse(&ui.window_title)
                 .ok()
                 .flatten(),

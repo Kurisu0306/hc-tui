@@ -72,6 +72,22 @@ async fn agent_panel_sort_defaults_to_priority() {
 }
 
 #[tokio::test]
+async fn plain_drag_selection_toggle_persists_per_endpoint() {
+    let root = scratch();
+    let path = root.join("prefs.json");
+    let mut app = app_with_shell(shell_with_preferences(&path));
+    app.shell.select_reporting_panes = true;
+    app.select_reporting_panes_manual = true;
+    app.persist_chrome_preferences();
+    let saved = crate::preferences::load(&path).expect("toggle writes the file");
+    assert_eq!(saved.select_reporting_panes, Some(true));
+
+    let restarted = app_with_shell(shell_with_preferences(&path));
+    assert!(restarted.shell.select_reporting_panes);
+    assert!(restarted.select_reporting_panes_manual);
+}
+
+#[tokio::test]
 async fn clicked_sort_persists_and_a_fresh_app_remembers_it() {
     let root = scratch();
     let path = root.join("prefs.json");

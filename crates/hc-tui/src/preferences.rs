@@ -32,6 +32,9 @@ pub struct ClientRemoteCollapsedGroups {
 /// what was actually chosen.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct ClientChromePreferences {
+    /// Whether plain left-drag selects text in mouse-reporting panes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select_reporting_panes: Option<bool>,
     /// The sidebar width the user last dragged to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_width: Option<u16>,

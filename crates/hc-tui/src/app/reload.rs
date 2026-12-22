@@ -48,6 +48,7 @@ impl App {
             };
         // Reload does not reset startup preferences or a user's current collapse state.
         next.sidebar_start_collapsed = previous.sidebar_start_collapsed;
+        next.select_reporting_panes = previous.select_reporting_panes;
         // The endpoint's preferences file and its loaded choices carry
         // over: `from_config` starts them empty.
         next.preferences = previous.preferences.clone();

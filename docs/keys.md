@@ -106,10 +106,11 @@ highlight stays visible until cleared and `Ctrl+C` copies it once.
 When the program inside a tiled pane reports mouse events (`1000`, `1002`, `1003`, `1006`, or
 `1016`), plain clicks and drags go to the program. Hold exact `Shift` (`Mods::SHIFT`) with
 left-press (`Shift+left-drag`) to focus the pane if unfocused and select locally without sending
-mouse packets to the child program, even if `Shift` is lifted before the drag ends. Only exact
-`Shift+left-button` triggers this bypass: `Ctrl+Left`, `Ctrl+Shift+Left`, `Alt+Shift+Left`,
-`Shift+Middle`, `Shift+Right`, and wheel events keep their normal child/menu behavior, and
-floating or popup terminals keep existing mouse-reporting forwarding.
+mouse packets to the child program, even if `Shift` is lifted before the drag ends. The pane context
+menu can enable plain left-drag selection as a client-local preference. A plain click still goes to
+the child and only a drag switches to local selection. This opt-in is useful for the herdr 0.9.5-style
+drag-to-copy workflow. Modified clicks, other buttons, wheel events, and floating or popup terminals
+keep their normal behavior.
 
 ## Hyperlinks
 

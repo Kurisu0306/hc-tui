@@ -68,6 +68,7 @@ mod notifications_focus;
 mod pane;
 mod pane_geometry;
 mod pane_mouse;
+mod pane_mouse_gesture;
 mod pane_selection;
 pub(crate) mod popup;
 mod popup_selection;
@@ -344,9 +345,11 @@ pub struct App {
     /// persisted as `preferences.sidebar_section_split`.
     sidebar_section_split_manual: bool,
     agent_panel_sort_manual: bool,
+    /// Whether plain left-drag selection was changed in client preferences.
+    select_reporting_panes_manual: bool,
     /// Active chrome drag grab (`ChromeDrag`).
     chrome_drag: Option<mouse::ChromeDrag>,
-    pane_mouse_gesture: Option<pane_mouse::Gesture>,
+    pane_mouse_gesture: Option<pane_mouse_gesture::Gesture>,
     /// Pane text selection — the reference's `state.selection`. Anchors
     /// live on absolute screen rows, so scrolling and new output don't
     /// move the selected text.

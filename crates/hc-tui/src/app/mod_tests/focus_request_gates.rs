@@ -97,6 +97,7 @@ fn context_menu(app: &mut App) {
             source_pane_id: None,
             has_manual_label: false,
             right_click_passthrough: false,
+            select_reporting_panes: false,
         },
         x: 0,
         y: 0,

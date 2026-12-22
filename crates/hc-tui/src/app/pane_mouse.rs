@@ -1,7 +1,6 @@
 // Derived from herdr src/client/shell/mouse.rs (Apache-2.0).
 //! Content gestures stay with their original attach generation through release.
 use hc_vt::{Mods, MouseAction, MousePosition};
-use ratatui::layout::Position;
 
 use super::App;
 use super::input::{MouseButton, MouseEventKind, MouseInput};
@@ -22,15 +21,6 @@ impl MouseOutcome {
     pub(crate) fn is_handled(self) -> bool {
         self != Self::Unhandled
     }
-}
-
-pub(super) struct Gesture {
-    hit: PaneHit,
-    generation: u64,
-    button: MouseButton,
-    stripped: Mods,
-    last: MouseInput,
-    pixels: Option<crate::mouse_geometry::HostPixels>,
 }
 
 impl App {
@@ -87,227 +77,10 @@ impl App {
     /// Routes a mouse event to a pane before chrome routing.
     /// `Forwarded` means the event was handled without changing any visible
     /// client state (so no redraw is needed until child output arrives).
-    pub(super) fn route_pane_mouse(&mut self, mouse: MouseInput) -> MouseOutcome {
-        if let Some(mut gesture) = self.pane_mouse_gesture.take() {
-            let matches = matches!(mouse.kind,
-                MouseEventKind::Drag(button) | MouseEventKind::Up(button) if button == gesture.button);
-            if matches {
-                let hit = self
-                    .hit_map
-                    .panes
-                    .iter()
-                    .find(|hit| hit.pane_id == gesture.hit.pane_id)
-                    .cloned()
-                    .unwrap_or_else(|| gesture.hit.clone());
-                let mut changed = false;
-                if gesture.generation == self.pane.generation() {
-                    let mut event = mouse;
-                    event.mods = event.mods.difference(gesture.stripped);
-                    changed = self.send_pane_mouse(&hit, event);
-                }
-                gesture.last = mouse;
-                gesture.pixels = self.host_mouse_pixels;
-                if !matches!(mouse.kind, MouseEventKind::Up(_)) {
-                    self.pane_mouse_gesture = Some(gesture);
-                }
-                return if changed {
-                    MouseOutcome::Changed
-                } else {
-                    MouseOutcome::Forwarded
-                };
-            }
-            self.pane_mouse_gesture = Some(gesture);
-            if matches!(
-                mouse.kind,
-                MouseEventKind::Down(_) | MouseEventKind::Up(_) | MouseEventKind::Drag(_)
-            ) {
-                return MouseOutcome::Forwarded;
-            }
-        }
-        if self.help || self.file_preview.is_some() {
-            return MouseOutcome::Unhandled;
-        }
-        let Some(hit) = self
-            .hit_map
-            .panes
-            .iter()
-            .find(|hit| hit.inner_rect.contains(Position::new(mouse.col, mouse.row)))
-            .cloned()
-        else {
-            return MouseOutcome::Unhandled;
-        };
-        let reporting = self
-            .displayed_pane(&hit.pane_id)
-            .and_then(|p| p.vt_ref())
-            .is_some_and(|vt| vt.mouse_tracking());
-        // Right-click: the pane owns it only while reporting AND (the pane's
-        // passthrough toggle is on with a bare click OR the click matches the
-        // configured modifier set exactly). Otherwise the context menu opens.
-        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Right)) {
-            let pane_owns = self.right_click_panes.contains(&hit.pane_id) && mouse.mods.is_empty();
-            let configured = self
-                .shell
-                .right_click_passthrough_modifiers
-                .is_some_and(|mods| mods == mouse.mods);
-            if !(reporting && (pane_owns || configured)) {
-                return MouseOutcome::Unhandled;
-            }
-            let focus_changed = self.focused.as_deref() != Some(&hit.pane_id);
-            if focus_changed {
-                self.focus_pane(hit.pane_id.clone());
-            }
-            let stripped = if pane_owns {
-                Mods::NONE
-            } else {
-                self.shell
-                    .right_click_passthrough_modifiers
-                    .unwrap_or(Mods::NONE)
-            };
-            let mut event = mouse;
-            event.mods = event.mods.difference(stripped);
-            let changed = self.send_pane_mouse(&hit, event);
-            self.pane_mouse_gesture = Some(Gesture {
-                hit,
-                generation: self.pane.generation(),
-                button: MouseButton::Right,
-                stripped,
-                last: mouse,
-                pixels: self.host_mouse_pixels,
-            });
-            return if focus_changed || changed {
-                MouseOutcome::Changed
-            } else {
-                MouseOutcome::Forwarded
-            };
-        }
-        let mut focus_changed = false;
-        if self.focused.as_deref() != Some(&hit.pane_id) {
-            if matches!(
-                mouse.kind,
-                MouseEventKind::Down(MouseButton::Left)
-                    | MouseEventKind::ScrollUp
-                    | MouseEventKind::ScrollDown
-                    | MouseEventKind::ScrollLeft
-                    | MouseEventKind::ScrollRight
-            ) {
-                self.focus_pane(hit.pane_id.clone());
-                focus_changed = true;
-            } else {
-                return MouseOutcome::Forwarded;
-            }
-        }
-        if is_link_activation_press(mouse)
-            && let Some(link) = self
-                .displayed_pane(&hit.pane_id)
-                .and_then(|p| p.vt_ref())
-                .and_then(|vt| {
-                    crate::file_links::resolve_pane_link(
-                        vt,
-                        mouse.col.saturating_sub(hit.inner_rect.x),
-                        mouse.row.saturating_sub(hit.inner_rect.y),
-                    )
-                })
-        {
-            match link {
-                crate::file_links::ResolvedLink::Web(url) => self.open_resolved_url(&url),
-                crate::file_links::ResolvedLink::File(file) => {
-                    self.activate_file_link(&hit.pane_id, file)
-                }
-            }
-            return MouseOutcome::Changed;
-        }
-        match mouse.kind {
-            // `Down(Right)` never reaches here — handled above.
-            // Exact `Mods::SHIFT` + left-press is the local-selection escape
-            // hatch in tiled panes; preserve `Ctrl+Shift`/`Alt+Shift` app
-            // shortcuts and other buttons for the reporting child.
-            MouseEventKind::Down(button) if reporting && !is_local_selection_press(mouse) => {
-                let changed = self.send_pane_mouse(&hit, mouse);
-                self.pane_mouse_gesture = Some(Gesture {
-                    hit,
-                    generation: self.pane.generation(),
-                    button,
-                    stripped: Mods::NONE,
-                    last: mouse,
-                    pixels: self.host_mouse_pixels,
-                });
-                if focus_changed || changed {
-                    MouseOutcome::Changed
-                } else {
-                    MouseOutcome::Forwarded
-                }
-            }
-            MouseEventKind::Moved if reporting && self.active_selection_pane().is_none() => {
-                let changed = self.send_pane_mouse(&hit, mouse);
-                if changed {
-                    MouseOutcome::Changed
-                } else {
-                    MouseOutcome::Forwarded
-                }
-            }
-            MouseEventKind::ScrollUp
-            | MouseEventKind::ScrollDown
-            | MouseEventKind::ScrollLeft
-            | MouseEventKind::ScrollRight => {
-                let mut changed = focus_changed;
-                if reporting {
-                    changed |= self.send_pane_mouse(&hit, mouse);
-                } else if self
-                    .displayed_pane(&hit.pane_id)
-                    .and_then(|p| p.vt_ref())
-                    .is_some_and(|vt| {
-                        vt.alt_screen().unwrap_or(false) && vt.mode(1007).unwrap_or(false)
-                    })
-                {
-                    let key = match mouse.kind {
-                        MouseEventKind::ScrollUp => Some(hc_vt::Key::ArrowUp),
-                        MouseEventKind::ScrollDown => Some(hc_vt::Key::ArrowDown),
-                        _ => None,
-                    };
-                    if let Some(key) = key {
-                        let before_backlog = self.pane.input_backlog();
-                        let before_notice = self.pane.notice().is_some();
-                        let accepted =
-                            self.pane
-                                .key(&super::input::TerminalKey::new(hc_vt::KeyInput {
-                                    key,
-                                    mods: Mods::NONE,
-                                    action: hc_vt::Action::Press,
-                                }));
-                        let after_backlog = self.pane.input_backlog();
-                        let after_notice = self.pane.notice().is_some();
-                        changed |= !accepted
-                            || before_backlog != after_backlog
-                            || before_notice != after_notice;
-                    }
-                } else {
-                    let delta = match mouse.kind {
-                        MouseEventKind::ScrollUp => -(self.shell.mouse_scroll_lines as isize),
-                        MouseEventKind::ScrollDown => self.shell.mouse_scroll_lines as isize,
-                        _ => 0,
-                    };
-                    if delta != 0
-                        && let Some(vt) = self.displayed_pane_mut(&hit.pane_id).and_then(|p| p.vt())
-                    {
-                        let before = vt.scrollbar();
-                        vt.scroll_delta(delta);
-                        changed |= vt.scrollbar() != before;
-                    }
-                }
-                if changed {
-                    MouseOutcome::Changed
-                } else {
-                    MouseOutcome::Forwarded
-                }
-            }
-            _ => MouseOutcome::Unhandled,
-        }
-    }
-
     /// Forwards a mouse event to the active pane. Returns `true` only if
     /// visible client state changed (scrolled-back viewport jumped to bottom,
     /// backlog badge changed, or input was rejected).
-    fn send_pane_mouse(&mut self, hit: &PaneHit, mouse: MouseInput) -> bool {
+    pub(super) fn send_pane_mouse(&mut self, hit: &PaneHit, mouse: MouseInput) -> bool {
         // The source gates pane input on hit.mouse_reporting alone — shell
         // modes (Navigate, Resize) only reroute keyboard input.
         // Source replays an unclaimed Ctrl-click after link activation without
@@ -355,20 +128,6 @@ impl App {
         changed
     }
 
-    /// Source releases the captured button before changing the target/focus.
-    pub(super) fn release_pane_mouse(&mut self) {
-        if let Some(gesture) = self.pane_mouse_gesture.take()
-            && gesture.generation == self.pane.generation()
-        {
-            let mut mouse = gesture.last;
-            mouse.kind = MouseEventKind::Up(gesture.button);
-            mouse.mods = mouse.mods.difference(gesture.stripped);
-            self.host_mouse_pixels = gesture.pixels;
-            self.send_pane_mouse(&gesture.hit, mouse);
-            self.host_mouse_pixels = None;
-        }
-    }
-
     pub(super) fn open_resolved_url(&mut self, url: &str) {
         if let Err(error) = (self.open_url)(url) {
             self.show_notice("Open link failed", &error);
@@ -381,7 +140,11 @@ pub(super) fn is_link_activation_press(mouse: MouseInput) -> bool {
         && (mouse.mods == Mods::CTRL || mouse.mods == Mods::SUPER)
 }
 
-fn is_local_selection_press(mouse: MouseInput) -> bool {
+pub(super) fn is_local_selection_press(mouse: MouseInput) -> bool {
+    mouse.kind == MouseEventKind::Down(MouseButton::Left) && mouse.mods.is_empty()
+}
+
+pub(super) fn is_shift_selection_press(mouse: MouseInput) -> bool {
     mouse.kind == MouseEventKind::Down(MouseButton::Left) && mouse.mods == Mods::SHIFT
 }
 
