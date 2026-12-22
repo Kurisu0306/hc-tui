@@ -54,7 +54,8 @@ async fn two_views_share_zoom_and_split_geometry_with_independent_client_focus()
 
 #[tokio::test]
 async fn recent_observers_keep_their_wire_and_evict_the_oldest_off_tab() {
-    let ids = (1..=36).map(|n| format!("t{n}")).collect::<Vec<_>>();
+    let cap = super::super::multipane::RECENT_PANES;
+    let ids = (1..=(cap + 4)).map(|n| format!("t{n}")).collect::<Vec<_>>();
     let refs = ids.iter().map(String::as_str).collect::<Vec<_>>();
     let mut app = app_with(&refs);
     pending(&mut app);
@@ -62,17 +63,17 @@ async fn recent_observers_keep_their_wire_and_evict_the_oldest_off_tab() {
     app.refresh_projection();
     app.sync_observers();
     let route = app.observers["t1"].generation();
-    for id in &ids[1..33] {
+    for id in &ids[1..=cap] {
         app.focused = Some(id.clone());
         app.refresh_projection();
         app.sync_observers();
     }
-    assert_eq!(app.observers.len(), 33);
+    assert_eq!(app.observers.len(), cap + 1);
     assert_eq!(app.observers["t1"].generation(), route);
-    app.focused = Some("t34".into());
+    app.focused = Some(ids[cap + 1].clone());
     app.refresh_projection();
     app.sync_observers();
-    assert_eq!(app.observers.len(), 33);
+    assert_eq!(app.observers.len(), cap + 1);
     assert!(!app.observers.contains_key("t1"));
     assert!(app.observers.contains_key("t2"));
 }

@@ -7,14 +7,21 @@
 //! A cold `herdr-core` `Terminal::paint` with scrollback (`history > 0`,
 //! beginning with `\x18\x1b[!p`) routinely exceeds 256 KiB and spans many
 //! wire chunks over a remote link. Recognizing its header lets the gate
-//! hold through a full styled history replay — refreshing the 200 ms idle
-//! clock as chunks arrive up to a hard ceiling — while keeping the tighter
-//! 256 KiB / 200 ms fallback for screen-only paints and non-core streams.
+//! hold through a full styled history replay — refreshing a wider inter-chunk
+//! idle clock as chunks arrive up to a hard ceiling — while keeping the
+//! tighter 256 KiB / 200 ms fallback for screen-only paints and non-core
+//! streams.
 use super::*;
 
 /// Longest idle gap the gate waits once DATA is flowing — an idle shell's
 /// single prompt chunk must still release human input.
 pub(super) const PAINT_FALLBACK_DELAY: Duration = Duration::from_millis(200);
+/// Longest idle gap between chunks of a confirmed `herdr-core` cold history
+/// replay (`\x18\x1b[!p`, `history > 0`). Remote SSH/Wi-Fi jitter can pause
+/// past 200 ms mid-replay; waiting longer prevents promoting half-replayed
+/// history onto the visible screen while `COLD_HISTORY_MAX_DELAY` still
+/// bounds total wait.
+pub(super) const COLD_HISTORY_IDLE_DELAY: Duration = Duration::from_millis(1500);
 /// Hard total wait ceiling for an actively streaming core history replay.
 pub(super) const COLD_HISTORY_MAX_DELAY: Duration = Duration::from_secs(5);
 /// Default DATA cap before releasing without `?9001` (screen-only paints
@@ -179,7 +186,7 @@ impl PaintGate {
         let started = *self.started_at.get_or_insert(now);
         if self.is_core_history() {
             let cap = started + COLD_HISTORY_MAX_DELAY;
-            self.deadline = Some((now + PAINT_FALLBACK_DELAY).min(cap));
+            self.deadline = Some((now + COLD_HISTORY_IDLE_DELAY).min(cap));
         } else {
             self.deadline.get_or_insert(now + PAINT_FALLBACK_DELAY);
         }

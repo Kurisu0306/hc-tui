@@ -659,9 +659,12 @@ impl App {
                                 .filter(|popup| popup.terminal == hit.pane_id)
                                 .and_then(|popup| popup.pane.vt_ref())
                             {
-                                if vt.mouse_tracking() {
+                                let shift_primary = super::pane_mouse::is_shift_scroll(*mouse)
+                                    && matches!(vt.alt_screen(), Ok(false));
+                                if !shift_primary && vt.mouse_tracking() {
                                     report = true;
-                                } else if vt.alt_screen().unwrap_or(false)
+                                } else if !shift_primary
+                                    && vt.alt_screen().unwrap_or(false)
                                     && vt.mode(1007).unwrap_or(false)
                                 {
                                     key = match mouse.kind {

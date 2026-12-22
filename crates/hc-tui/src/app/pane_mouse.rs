@@ -148,6 +148,13 @@ pub(super) fn is_shift_selection_press(mouse: MouseInput) -> bool {
     mouse.kind == MouseEventKind::Down(MouseButton::Left) && mouse.mods == Mods::SHIFT
 }
 
+pub(super) fn is_shift_scroll(mouse: MouseInput) -> bool {
+    matches!(
+        mouse.kind,
+        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+    ) && mouse.mods == Mods::SHIFT
+}
+
 pub(super) fn native_input(hit: &PaneHit, mouse: MouseInput) -> hc_vt::MouseInput {
     use hc_vt::MouseButton as B;
     let button = |b| match b {

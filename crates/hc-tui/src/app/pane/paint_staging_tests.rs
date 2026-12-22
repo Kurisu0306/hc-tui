@@ -156,7 +156,9 @@ async fn cold_core_history_paint_extends_idle_deadline_while_streaming_and_caps_
     assert!(pane.paint_fallback().is_none());
     assert!(vt_text(&mut pane).contains("done"));
 
-    // An idle gap still trips the 200 ms fallback and promotes the staged VT.
+    // An inter-chunk SSH jitter pause well above 200 ms stays staged for a
+    // confirmed core history replay, while an idle gap past
+    // COLD_HISTORY_IDLE_DELAY still trips fallback and promotes the staged VT.
     let (mut idle_pane, mut idle_rx, mut idle_accept) = rig();
     idle_pane.want(Some(spec(Role::Active)));
     let mut idle_core = serve(&mut idle_accept, true).await;
@@ -171,7 +173,9 @@ async fn cold_core_history_paint_extends_idle_deadline_while_streaming_and_caps_
     )
     .await;
     let due = idle_pane.next_wake().expect("idle fallback deadline");
-    assert_eq!(due, t1 + paint_gate::PAINT_FALLBACK_DELAY);
+    assert_eq!(due, t1 + paint_gate::COLD_HISTORY_IDLE_DELAY);
+    assert!(!idle_pane.fire_retry(t1 + Duration::from_millis(500)));
+    assert!(!idle_pane.is_painted());
     assert!(!idle_pane.fire_retry(due - Duration::from_millis(1)));
     assert!(idle_pane.fire_retry(due));
     assert!(idle_pane.is_painted());

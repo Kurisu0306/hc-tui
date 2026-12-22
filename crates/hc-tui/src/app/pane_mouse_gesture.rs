@@ -3,7 +3,8 @@
 use super::App;
 use super::input::{MouseButton, MouseEventKind, MouseInput};
 use super::pane_mouse::{
-    MouseOutcome, is_link_activation_press, is_local_selection_press, is_shift_selection_press,
+    MouseOutcome, is_link_activation_press, is_local_selection_press, is_shift_scroll,
+    is_shift_selection_press,
 };
 use crate::chrome::render::PaneHit;
 use hc_vt::Mods;
@@ -273,7 +274,27 @@ impl App {
             | MouseEventKind::ScrollLeft
             | MouseEventKind::ScrollRight => {
                 let mut changed = focus_changed;
-                if reporting {
+                let primary_screen = self
+                    .displayed_pane(&hit.pane_id)
+                    .and_then(|p| p.vt_ref())
+                    .is_some_and(|vt| matches!(vt.alt_screen(), Ok(false)));
+                // Shift+wheel forces local scrollback on the primary screen,
+                // matching Shift+drag selection when a program leaves mouse
+                // tracking enabled outside the alternate screen.
+                if is_shift_scroll(mouse) && primary_screen {
+                    let delta = match mouse.kind {
+                        MouseEventKind::ScrollUp => -(self.shell.mouse_scroll_lines as isize),
+                        MouseEventKind::ScrollDown => self.shell.mouse_scroll_lines as isize,
+                        _ => 0,
+                    };
+                    if delta != 0
+                        && let Some(vt) = self.displayed_pane_mut(&hit.pane_id).and_then(|p| p.vt())
+                    {
+                        let before = vt.scrollbar();
+                        vt.scroll_delta(delta);
+                        changed |= vt.scrollbar() != before;
+                    }
+                } else if reporting {
                     changed |= self.send_pane_mouse(&hit, mouse);
                 } else if self
                     .displayed_pane(&hit.pane_id)

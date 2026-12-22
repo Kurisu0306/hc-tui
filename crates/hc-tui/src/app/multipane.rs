@@ -7,7 +7,7 @@ use hc_proto::client::Output;
 
 /// The current tab is pinned; retain at most this many off-tab VTs. Every
 /// cached VT wire is observe-only. Scrollback remains bounded per Pane.
-pub(super) const RECENT_PANES: usize = 32;
+pub(super) const RECENT_PANES: usize = 64;
 
 /// An event routed to a pane the frame can show. A `RouteClosed`
 /// without error retires a drained wire — bookkeeping only — and a

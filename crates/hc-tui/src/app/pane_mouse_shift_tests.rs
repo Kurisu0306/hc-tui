@@ -458,3 +458,44 @@ async fn pending_plain_press_suppresses_hover_until_release() {
     app.on_mouse(hover);
     assert_eq!(backlog(&app), 3);
 }
+
+#[tokio::test]
+async fn shift_wheel_scrolls_primary_screen_when_mouse_reporting_is_on() {
+    let mut lines = String::new();
+    for i in 1..=30 {
+        lines.push_str(&format!("line-{i:02}\r\n"));
+    }
+    let (mut app, _) = routing_app(&["t1"], b"\x1b[?1002;1003;1006h", &lines);
+    let r = hit(&app, "t1").inner_rect;
+    let scrolled_back = |app: &App| {
+        let bar = app.pane.vt_ref().and_then(|vt| vt.scrollbar()).unwrap();
+        bar.total - bar.offset - bar.len
+    };
+    assert_eq!(scrolled_back(&app), 0);
+
+    // Unmodified wheel still forwards to the reporting child.
+    app.on_mouse(ev(MouseEventKind::ScrollUp, r.x + 1, r.y + 1, Mods::NONE));
+    assert_eq!(backlog(&app), 1);
+    assert_eq!(scrolled_back(&app), 0);
+
+    // Shift+wheel scrolls local scrollback on the primary screen without
+    // forwarding wheel packets to the child.
+    app.on_mouse(ev(MouseEventKind::ScrollUp, r.x + 1, r.y + 1, Mods::SHIFT));
+    assert_eq!(backlog(&app), 1);
+    assert!(scrolled_back(&app) > 0);
+    let after_up = scrolled_back(&app);
+
+    app.on_mouse(ev(
+        MouseEventKind::ScrollDown,
+        r.x + 1,
+        r.y + 1,
+        Mods::SHIFT,
+    ));
+    assert_eq!(backlog(&app), 1);
+    assert!(scrolled_back(&app) < after_up);
+
+    // On the alternate screen there is no scrollback: Shift+wheel forwards.
+    app.pane.vt().unwrap().feed(b"\x1b[?1049h\x1b[?1002;1006h");
+    app.on_mouse(ev(MouseEventKind::ScrollUp, r.x + 1, r.y + 1, Mods::SHIFT));
+    assert_eq!(backlog(&app), 2);
+}

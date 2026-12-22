@@ -92,8 +92,34 @@ async fn modified_page_up_still_reaches_the_program() {
     app.on_key(page(Key::PageUp, Mods::CTRL, Action::Press), 80);
     assert_eq!(app.pane.input_backlog().0, 1, "Ctrl+PageUp forwards");
     assert_eq!(scrolled_back(&app), 0);
-    app.on_key(page(Key::PageUp, Mods::SHIFT, Action::Press), 80);
-    assert_eq!(app.pane.input_backlog().0, 2, "Shift+PageUp forwards");
+    app.on_key(
+        page(Key::PageUp, Mods::CTRL.union(Mods::SHIFT), Action::Press),
+        80,
+    );
+    assert_eq!(app.pane.input_backlog().0, 2, "Ctrl+Shift+PageUp forwards");
+    assert_eq!(scrolled_back(&app), 0);
+}
+
+#[tokio::test]
+async fn shift_page_keys_scroll_primary_screen_even_under_mouse_reporting_and_app_cursor() {
+    for setup in [b"\x1b[?1002;1003;1006h".as_slice(), b"\x1b[?1h".as_slice()] {
+        let mut app = page_app(scrollback_vt(setup));
+        app.on_key(page(Key::PageUp, Mods::SHIFT, Action::Press), 80);
+        app.on_key(page(Key::PageUp, Mods::SHIFT, Action::Repeat), 80);
+        app.on_key(page(Key::PageUp, Mods::SHIFT, Action::Release), 80);
+        assert_eq!(app.pane.input_backlog().0, 0);
+        assert_eq!(scrolled_back(&app), 10);
+
+        app.on_key(page(Key::PageDown, Mods::SHIFT, Action::Press), 80);
+        app.on_key(page(Key::PageDown, Mods::SHIFT, Action::Release), 80);
+        assert_eq!(app.pane.input_backlog().0, 0);
+        assert_eq!(scrolled_back(&app), 5);
+    }
+
+    // Alternate screen has no scrollback: Shift+PageUp still reaches the program.
+    let mut alt = page_app(scrollback_vt(b"\x1b[?1049h\x1b[?1002;1006h"));
+    alt.on_key(page(Key::PageUp, Mods::SHIFT, Action::Press), 80);
+    assert_eq!(alt.pane.input_backlog().0, 1);
 }
 
 #[tokio::test]
