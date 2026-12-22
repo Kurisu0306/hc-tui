@@ -6,10 +6,18 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.52 — 2026-12-22
+
 ### Added
 
-- hc-tui only: Enable **Select text with plain left drag** in the pane context menu to select text in mouse-reporting tiled panes while keeping clicks available to the program. The choice is saved per endpoint and defaults to off.
-- hc-tui only: `[experimental] register_herdr_app_terminals = true` (default `false`) opts in to registering newly created workspaces and single-terminal tabs in the target machine's `herdr-app` document via CAS `doc.set` while preserving all unknown fields, so headless `hc-tui` + Herdr mobile setups stay in sync without `herdr-app` desktop running (#168).
+- hc-tui only: Enable **Select text with plain left drag** in the pane context menu to select text in mouse-reporting tiled panes while keeping clicks available to the program. The choice is saved per endpoint and defaults to off (#167).
+- hc-tui only: `[experimental] register_herdr_app_terminals = true` (default `false`) opts in to registering newly created workspaces and single-terminal tabs in the target machine's `herdr-app` document via CAS `doc.set` while preserving all unknown fields, so headless `hc-tui` + Herdr mobile setups stay in sync without `herdr-app` desktop running (#168, #169).
+- `Shift+Wheel` and `Shift+PageUp`/`Shift+PageDown` now always scroll local scrollback on the primary screen (in both tiled panes and persistent floats), providing a consistent escape hatch alongside `Shift+Drag` when a program leaves mouse tracking or application-cursor mode enabled outside the alternate screen.
+
+### Fixed
+
+- Fast tab switches (`A -> B -> A` before the background observer's attach opens) now preserve the in-flight warm incarnation ticket instead of falling back to a cold history replay.
+- Raised the off-tab cached observer limit (`RECENT_PANES`) from 32 to 64 and widened the inter-chunk idle tolerance for confirmed `herdr-core` cold history replays (`\x18\x1b[!p`) from 200 ms to 1500 ms (within the 5 s ceiling) so remote SSH/Wi-Fi jitter does not spill partial history onto the visible screen.
 
 ## 0.1.51 — 2026-12-21
 
