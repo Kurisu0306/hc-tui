@@ -273,3 +273,34 @@ async fn take_control_sends_explicit_resize_even_when_registered_grid_matches() 
     let resize = read_kind(&mut core, CH, Kind::Resize).await;
     assert_eq!(resize.payload.as_slice(), &[80, 0, 24, 0]);
 }
+
+#[tokio::test]
+async fn claiming_allocate_at_same_grid_upgrades_passive_opening_attach() {
+    let (mut pane, mut rx, mut accept) = rig();
+    pane.allocated(100, 30);
+    pane.want_with_intent(Some(spec(Role::Active)), OpenIntent::PASSIVE);
+
+    // While the passive attach is still Opening at (100, 30), a local creation
+    // confirmation calls allocate(100, 30, Claim) at the exact same grid.
+    pane.allocate(100, 30, SizeIntent::Claim);
+    assert_eq!(pane.size_owned_grid(), Some(("t7", (100, 30))));
+
+    let (mut core, params) = timeout(T, accept.recv()).await.unwrap().unwrap();
+    assert!(params.resumed);
+    assert_eq!((params.cols, params.rows), (100, 30));
+    // Core replies with a smaller existing PTY grid (80x24).
+    core.serve_attach(testcore::attach_result(
+        CH,
+        testcore::minimal_terminal(),
+        true,
+    ))
+    .await;
+    step_until_live(&mut pane, &mut rx).await;
+    paint(&mut pane, &mut rx, &mut core, b"ready").await;
+
+    // The upgraded attach must claim (100, 30) on the wire and mark ownership.
+    let resize = read_kind(&mut core, CH, Kind::Resize).await;
+    assert_eq!(resize.payload.as_slice(), &[100, 0, 30, 0]);
+    assert_eq!(pane.size_owned_grid(), Some(("t7", (100, 30))));
+    assert_eq!(pane.is_passive_size(), None);
+}

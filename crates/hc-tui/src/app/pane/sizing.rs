@@ -50,7 +50,17 @@ impl Pane {
         self.allocated = (cols, rows);
         match &mut self.state {
             State::Idle => {}
-            State::Opening { .. } | State::Down { .. } | State::Gone { .. } => {
+            State::Opening {
+                intent: open_intent,
+                ..
+            } => {
+                if intent == SizeIntent::Claim
+                    && (changed || open_intent.size == SizeIntent::Passive)
+                {
+                    self.allocation_changed_disconnected = true;
+                }
+            }
+            State::Down { .. } | State::Gone { .. } => {
                 if changed && intent == SizeIntent::Claim {
                     self.allocation_changed_disconnected = true;
                 }

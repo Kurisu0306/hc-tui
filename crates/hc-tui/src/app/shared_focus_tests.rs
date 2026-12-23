@@ -689,3 +689,297 @@ async fn pending_local_creation_claims_when_inventory_arrives_unless_superseded(
     app.reconcile_published_view();
     assert_eq!(app.focused.as_deref(), Some("t2"));
 }
+
+#[tokio::test]
+async fn owned_pane_alt_screen_scrollbar_toggle_resizes_without_banner_while_unowned_stays_passive()
+{
+    let (mut app, mut requests) = test_app(vec![make_term("t1", "tab1", 1, 93, 39)]);
+    assert!(app.shell.pane_scrollbars, "default pane_scrollbars is true");
+    let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+
+    // Claim `t1` locally and settle at primary-screen width (with 1-col scrollbar gutter).
+    app.sizing.record_written(
+        1,
+        "id-host-a".into(),
+        LocalLayoutEffect {
+            focus: Some("t1".into()),
+            claim_focus: true,
+            geometry_changed: true,
+            ..Default::default()
+        },
+    );
+    app.reconcile_published_view();
+    let (mut active, params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(!params.resumed);
+    active
+        .send_stream(CH, Kind::Data, b"\x1b[?9001lprimary")
+        .await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    let (mut lease, _) = serve_until(&mut requests, &app, "t1", false).await;
+    drain_events(&mut app).await;
+    let primary_grid = app.pane.allocated_size();
+    assert_eq!(primary_grid, (93, 39));
+    let mut echo = Vec::with_capacity(4);
+    echo.extend_from_slice(&primary_grid.0.to_le_bytes());
+    echo.extend_from_slice(&primary_grid.1.to_le_bytes());
+    assert!(app.pane.notice().is_none());
+    assert!(app.sizing.owns("t1"));
+
+    // Program enters alt-screen (e.g. nvim / less): scrollbar gutter drops (+1 col).
+    // Even with local_geometry cleared by the previous frame, the owned pane
+    // claims the 1-col resize on both active wire and lease with no banner.
+    active
+        .send_stream(CH, Kind::Data, b"\x1b[?1049h\x1b[H\x1b[2Jnvim")
+        .await;
+    while !app
+        .pane
+        .vt_ref()
+        .is_some_and(|vt| vt.alt_screen() == Ok(true))
+    {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    let alt_grid = (primary_grid.0 + 1, primary_grid.1);
+    assert_eq!(app.pane.allocated_size(), alt_grid);
+    let active_resize = read_kind(&mut active, Kind::Resize).await;
+    assert_eq!(
+        (
+            u16::from_le_bytes([active_resize.payload[0], active_resize.payload[1]]),
+            u16::from_le_bytes([active_resize.payload[2], active_resize.payload[3]])
+        ),
+        alt_grid
+    );
+    let lease_resize = read_kind(&mut lease, Kind::Resize).await;
+    assert_eq!(
+        (
+            u16::from_le_bytes([lease_resize.payload[0], lease_resize.payload[1]]),
+            u16::from_le_bytes([lease_resize.payload[2], lease_resize.payload[3]])
+        ),
+        alt_grid
+    );
+    let mut alt_echo = Vec::with_capacity(4);
+    alt_echo.extend_from_slice(&alt_grid.0.to_le_bytes());
+    alt_echo.extend_from_slice(&alt_grid.1.to_le_bytes());
+    active.send_stream(CH, Kind::Resize, &alt_echo).await;
+    while app.pane.notice().is_some() {
+        drive_one(&mut app).await;
+    }
+    assert!(app.pane.notice().is_none());
+
+    // Exiting alt-screen restores the 1-col gutter and resizes back cleanly.
+    active.send_stream(CH, Kind::Data, b"\x1b[?1049l").await;
+    while !app
+        .pane
+        .vt_ref()
+        .is_some_and(|vt| vt.alt_screen() == Ok(false))
+    {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    assert_eq!(app.pane.allocated_size(), primary_grid);
+    let back_resize = read_kind(&mut active, Kind::Resize).await;
+    assert_eq!(
+        (
+            u16::from_le_bytes([back_resize.payload[0], back_resize.payload[1]]),
+            u16::from_le_bytes([back_resize.payload[2], back_resize.payload[3]])
+        ),
+        primary_grid
+    );
+    active.send_stream(CH, Kind::Resize, &echo).await;
+    while app.pane.notice().is_some() {
+        drive_one(&mut app).await;
+    }
+    assert!(app.pane.notice().is_none());
+
+    // Unowned / passive pane toggling alt-screen must NOT claim or send RESIZE.
+    let (mut passive_app, mut passive_req) = test_app(vec![make_term("t2", "tab2", 2, 150, 45)]);
+    let mut passive_term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    passive_app.focused = Some("t2".into());
+    passive_app.refresh_projection();
+    passive_app.sync_target();
+    let (mut p_active, p_params) = serve_until(&mut passive_req, &passive_app, "t2", false).await;
+    assert!(p_params.resumed);
+    p_active
+        .send_stream(CH, Kind::Data, b"\x1b[?9001lprimary")
+        .await;
+    while !passive_app.pane.has_fresh_paint() {
+        drive_one(&mut passive_app).await;
+    }
+    draw_now(&mut passive_app, &mut passive_term);
+    drain_events(&mut passive_app).await;
+    p_active.send_stream(CH, Kind::Data, b"\x1b[?1049h").await;
+    while !passive_app
+        .pane
+        .vt_ref()
+        .is_some_and(|vt| vt.alt_screen() == Ok(true))
+    {
+        drive_one(&mut passive_app).await;
+    }
+    draw_now(&mut passive_app, &mut passive_term);
+    assert_no_claiming_or_focus_frames(&mut p_active, 40).await;
+}
+
+#[tokio::test]
+async fn closing_locally_owned_split_via_shell_exit_expands_owned_sibling_without_banner() {
+    let (mut app, mut requests) = test_app(vec![make_term("t1", "tab1", 1, 93, 38)]);
+    app.shell.pane_scrollbars = false;
+    let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+
+    // Locally create `t1`, then split locally to add `t2` so both are owned.
+    app.sizing.record_written(
+        1,
+        "id-host-a".into(),
+        LocalLayoutEffect {
+            focus: Some("t1".into()),
+            claim_focus: true,
+            geometry_changed: true,
+            ..Default::default()
+        },
+    );
+    app.reconcile_published_view();
+    let (mut t1_active, _) = serve_until(&mut requests, &app, "t1", false).await;
+    t1_active
+        .send_stream(CH, Kind::Data, b"\x1b[?9001lt1")
+        .await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    let (mut t1_lease, _) = serve_until(&mut requests, &app, "t1", false).await;
+    drain_events(&mut app).await;
+    let full_grid = app.pane.allocated_size();
+    // Drain the initial claiming RESIZE (93x38 -> full_grid).
+    let init_lease = read_kind(&mut t1_lease, Kind::Resize).await;
+    assert_eq!(
+        (
+            u16::from_le_bytes([init_lease.payload[0], init_lease.payload[1]]),
+            u16::from_le_bytes([init_lease.payload[2], init_lease.payload[3]])
+        ),
+        full_grid
+    );
+    t1_lease
+        .send_stream(CH, Kind::Resize, &init_lease.payload)
+        .await;
+    drain_events(&mut app).await;
+
+    let tab_id = app.projection.snapshot.focused_tab_id.clone().unwrap();
+    let key = crate::project::layout_key(None, &tab_id);
+    let split_doc = json!({
+        "schema": 1,
+        "focus": "t2",
+        "tabs": {
+            key.clone(): {
+                "root": {
+                    "type": "split",
+                    "vertical": true,
+                    "ratio": 0.5,
+                    "first": {"type": "pane", "terminal": "t1"},
+                    "second": {"type": "pane", "terminal": "t2"}
+                }
+            }
+        }
+    });
+    app.view.inventory_mut().replace(
+        2,
+        vec![
+            make_term("t1", "tab1", 1, full_grid.0 / 2, full_grid.1),
+            make_term("t2", "tab1", 2, full_grid.0 / 2, full_grid.1),
+        ],
+    );
+    set_layout_doc(&mut app, 2, split_doc);
+    app.sizing.record_written(
+        2,
+        "id-host-a".into(),
+        LocalLayoutEffect {
+            focus: Some("t2".into()),
+            claim_focus: true,
+            geometry_changed: true,
+            ..Default::default()
+        },
+    );
+    app.reconcile_published_view();
+    let (mut t2_active, t2_params) = serve_until(&mut requests, &app, "t2", false).await;
+    assert!(!t2_params.resumed);
+    t2_active
+        .send_stream(CH, Kind::Data, b"\x1b[?9001lt2")
+        .await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    let (_t2_lease, _) = serve_until(&mut requests, &app, "t2", false).await;
+    let half_t1 = read_kind(&mut t1_lease, Kind::Resize).await;
+    let half_grid = (
+        u16::from_le_bytes([half_t1.payload[0], half_t1.payload[1]]),
+        u16::from_le_bytes([half_t1.payload[2], half_t1.payload[3]]),
+    );
+    assert!(half_grid.0 < full_grid.0);
+    t1_lease
+        .send_stream(CH, Kind::Resize, &half_t1.payload)
+        .await;
+    drain_events(&mut app).await;
+    assert!(app.sizing.owns("t1"));
+    assert!(app.sizing.owns("t2"));
+
+    // User exits `t2` with Ctrl+D: `t2` leaves inventory naturally with no
+    // layout tombstone. Surviving sibling `t1` must keep ownership and expand
+    // to full width automatically without showing the take-control banner.
+    app.view.inventory_mut().replace(
+        3,
+        vec![make_term("t1", "tab1", 1, half_grid.0, half_grid.1)],
+    );
+    app.reconcile_published_view();
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    let (mut t1_back, t1_back_params) = serve_until(&mut requests, &app, "t1", false).await;
+    assert!(
+        !t1_back_params.resumed,
+        "surviving locally owned sibling must reopen claiming after Ctrl+D exit"
+    );
+    assert_eq!((t1_back_params.cols, t1_back_params.rows), full_grid);
+    t1_back
+        .send_stream(CH, Kind::Data, b"\x1b[?9001lback")
+        .await;
+    while !app.pane.has_fresh_paint() {
+        drive_one(&mut app).await;
+    }
+    draw_now(&mut app, &mut term);
+    let lease_full = read_kind(&mut t1_lease, Kind::Resize).await;
+    assert_eq!(
+        (
+            u16::from_le_bytes([lease_full.payload[0], lease_full.payload[1]]),
+            u16::from_le_bytes([lease_full.payload[2], lease_full.payload[3]])
+        ),
+        full_grid
+    );
+    assert!(app.sizing.owns("t1"));
+
+    // Remote-tombstoned close of `t2` (document.closed set by another client)
+    // must still stay passive rather than claiming ownership.
+    let (mut remote_app, mut remote_req) = test_app(vec![
+        make_term("t1", "tab1", 1, 50, 38),
+        make_term("t2", "tab1", 2, 50, 38),
+    ]);
+    remote_app.focused = Some("t2".into());
+    remote_app.refresh_projection();
+    remote_app.sync_target();
+    let _ = serve_until(&mut remote_req, &remote_app, "t2", false).await;
+    set_layout_doc(
+        &mut remote_app,
+        2,
+        json!({"schema": 1, "closed": {"t2": 2}}),
+    );
+    remote_app
+        .view
+        .inventory_mut()
+        .replace(2, vec![make_term("t1", "tab1", 1, 50, 38)]);
+    remote_app.reconcile_published_view();
+    assert_eq!(remote_app.focused.as_deref(), Some("t1"));
+    let (_rt1, rt1_params) = serve_until(&mut remote_req, &remote_app, "t1", false).await;
+    assert!(
+        rt1_params.resumed,
+        "remote close fallback must remain passive"
+    );
+}

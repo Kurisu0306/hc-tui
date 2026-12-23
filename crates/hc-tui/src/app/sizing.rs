@@ -31,6 +31,9 @@ struct OwnedSize {
     /// Previous inventory grid before our latest request, retained while the
     /// watcher inventory may still report the pre-resize grid.
     previous: Option<(u16, u16)>,
+    /// Outer tile inner grid (`pane_inner_rect(info.rect, info.borders)`) when
+    /// this client last sized the terminal, before scrollbar-gutter reservation.
+    tile: Option<(u16, u16)>,
 }
 
 /// Tracks per-terminal PTY size ownership and pending local layout intent.
@@ -239,6 +242,7 @@ impl SizingState {
                 if entry.requested != grid {
                     entry.previous = Some(entry.requested);
                     entry.requested = grid;
+                    entry.tile = None;
                 } else if inv_grid == Some(grid) {
                     entry.previous = None;
                 }
@@ -249,9 +253,23 @@ impl SizingState {
                     OwnedSize {
                         requested: grid,
                         previous: inv_grid.filter(|&g| g != grid),
+                        tile: None,
                     },
                 );
             }
+        }
+    }
+
+    fn record_claimed_tile(
+        &mut self,
+        terminal: &str,
+        grid: (u16, u16),
+        tile: (u16, u16),
+        view: &View,
+    ) {
+        self.record_claimed(terminal, grid, view);
+        if let Some(entry) = self.owned.get_mut(terminal) {
+            entry.tile = Some(tile);
         }
     }
 
@@ -279,10 +297,17 @@ impl SizingState {
     }
 
     /// Per-pane sizing and new-lease open intent for one visible tiled pane.
+    ///
+    /// When a locally owned pane's outer tile (`tile_grid`) is unchanged and
+    /// only its inner `alloc` changed (for example, `stable_scrollbar_gutter`
+    /// toggling 1 column on alt-screen entry/exit), the client still claims the
+    /// resize without requiring an external `local_geometry` event — while a
+    /// remote layout split or ratio change alters `tile_grid` and stays passive.
     pub(super) fn tiled_pane_intent(
         &mut self,
         id: &str,
         alloc: (u16, u16),
+        tile_grid: (u16, u16),
         settling: bool,
         view: &View,
     ) -> (SizeIntent, OpenIntent) {
@@ -290,13 +315,24 @@ impl SizingState {
             return (SizeIntent::Passive, OpenIntent::PASSIVE);
         }
         let authorized = self.claim_next.remove(id);
+        let gutter_change = self
+            .owned
+            .get(id)
+            .is_some_and(|entry| entry.requested != alloc && entry.tile == Some(tile_grid));
         let claim = self.local_layout_geometry
             || authorized
+            || gutter_change
             || (self.local_geometry && self.owned.contains_key(id));
         if claim {
-            self.record_claimed(id, alloc, view);
+            self.record_claimed_tile(id, alloc, tile_grid, view);
             (SizeIntent::Claim, OpenIntent::LOCAL)
         } else {
+            if let Some(entry) = self.owned.get_mut(id)
+                && entry.requested == alloc
+                && entry.tile.is_none()
+            {
+                entry.tile = Some(tile_grid);
+            }
             (SizeIntent::Passive, OpenIntent::PASSIVE)
         }
     }
@@ -318,7 +354,6 @@ impl SizingState {
         }
     }
 
-    #[cfg(test)]
     pub(super) fn owns(&self, terminal: &str) -> bool {
         self.owned.contains_key(terminal)
     }

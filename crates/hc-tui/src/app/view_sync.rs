@@ -90,6 +90,25 @@ impl App {
         // layout write that names the real successor.
         let previous_tab = self.projection.snapshot.focused_tab_id.clone();
         let previous_workspace = self.projection.snapshot.focused_workspace_id.clone();
+        let previous_tab_panes: Vec<String> = previous_tab
+            .as_ref()
+            .map(|tab_id| {
+                self.projection
+                    .snapshot
+                    .panes
+                    .iter()
+                    .filter(|p| &p.tab_id == tab_id)
+                    .map(|p| p.pane_id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let focused_owned_exited = self
+            .focused
+            .clone()
+            .is_some_and(|id| self.pane_was_locally_owned(&id) && self.exited_naturally(&id));
+        let owned_pane_exited_in_tab = previous_tab_panes
+            .iter()
+            .any(|id| self.pane_was_locally_owned(id) && self.exited_naturally(id));
         // If the focused terminal fell out of the projected panes,
         // prefer a sibling in the same tab, then the same workspace —
         // never a global first pane that could ack another space's work.
@@ -121,13 +140,22 @@ impl App {
                 .or_else(|| panes.first())
                 .map(|p| p.pane_id.clone());
             if fallback != self.focused {
-                if self.focused.is_some() || self.sizing.is_bootstrapped() {
+                let keep_local = focused_owned_exited
+                    && fallback
+                        .as_deref()
+                        .is_some_and(|id| self.pane_was_locally_owned(id));
+                if keep_local {
+                    self.sizing.authorize_local_focus();
+                } else if self.focused.is_some() || self.sizing.is_bootstrapped() {
                     self.sizing.mark_passive_focus();
                 } else if fallback.is_some() {
                     self.sizing.mark_bootstrapped();
                 }
                 self.focused = fallback;
             }
+        }
+        if owned_pane_exited_in_tab {
+            self.sizing.authorize_local_geometry();
         }
         // Probe bookkeeping precedes the reprojection so a fingerprint
         // the publish just invalidated cannot paint a stale Waiting.
@@ -242,6 +270,31 @@ impl App {
                         .iter()
                         .any(|pane| pane.pane_id == focused)
             }
+        }
+    }
+
+    /// Whether `id` was locally owned for PTY sizing before the latest
+    /// inventory publish pruned vanished terminals.
+    fn pane_was_locally_owned(&self, id: &str) -> bool {
+        self.sizing.owns(id)
+            || self
+                .pane
+                .size_owned_grid()
+                .is_some_and(|(target, _)| target == id)
+            || self
+                .size_leases
+                .get(id)
+                .and_then(pane::Pane::size_owned_grid)
+                .is_some()
+    }
+
+    /// Whether `id` exited on its own (e.g. `Ctrl+D` / `exit`), rather than
+    /// being closed via a layout-document tombstone from another client.
+    fn exited_naturally(&mut self, id: &str) -> bool {
+        let own = self.project_cache.own_document(&self.view);
+        match self.view.inventory.get(id) {
+            None => !own.closed.contains_key(id),
+            Some(term) => term.state == "finished" && own.closed.get(id) != Some(&term.created_ms),
         }
     }
 
