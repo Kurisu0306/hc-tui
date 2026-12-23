@@ -6,9 +6,11 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.53 — 2026-12-23
+
 ### Changed
 
-- A session without workspaces no longer stays blank: like herdr 0.9.5, `hc-tui` creates a default workspace when it starts on an empty core, when the last workspace is closed and when its last shell exits. Several clients on one core create one between them.
+- A session without workspaces no longer stays blank: like herdr 0.9.5, `hc-tui` creates a default workspace when it starts on an empty core, when the last workspace is closed and when its last shell exits. Several clients on one core create one between them (#170).
 
 ## 0.1.52 — 2026-12-22
 

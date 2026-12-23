@@ -95,7 +95,7 @@ Installs `hc-tui` into `~/.local/bin` without `sudo`, verifies the archive again
 
 ```sh
 curl -fsSL https://followcat.github.io/hc-tui/install.sh \
-  | HC_TUI_VERSION=v0.1.52 HC_TUI_INSTALL_DIR=~/.local/bin HC_TUI_SKIP_CORE=1 sh
+  | HC_TUI_VERSION=v0.1.53 HC_TUI_INSTALL_DIR=~/.local/bin HC_TUI_SKIP_CORE=1 sh
 ```
 
 See [docs/install.md](docs/install.md) for checksum tools, package-manager safeguards, and uninstall instructions.
