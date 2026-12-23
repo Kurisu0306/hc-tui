@@ -192,17 +192,14 @@ fn block_lines(block: &Block, p: &Palette, width: usize, out: &mut Vec<Line<'sta
             inline_cells(spans, p, &mut cells);
             push_wrapped(&cells, width, 1, out);
         }
-        Block::Code(code) => out.extend(code_rows(
-            code,
-            Style::default().fg(p.text).bg(p.surface1),
-            width,
-            p,
-        )),
+        Block::Code(code) => out.extend(code_rows(code, text(p), width, p)),
     }
 }
 
-/// Fenced-code rows: the `▏` gutter, then the text wrapped to the body
-/// width, every row filled to that width on `surface1`.
+/// Fenced-code rows: a `surface1`-painted box spanning the full row width
+/// with `▏` at column 1, wrapping text to the body width and painting every
+/// cell (including caller styles and wrapped continuation indents) on
+/// `surface1`.
 pub(crate) fn code_rows(code: &str, style: Style, width: usize, p: &Palette) -> Vec<Line<'static>> {
     let box_bg = Style::default().bg(p.surface1);
     let gutter = Style::default().fg(p.accent).bg(p.surface1);
@@ -210,14 +207,17 @@ pub(crate) fn code_rows(code: &str, style: Style, width: usize, p: &Palette) -> 
     wrap_rows(&styled(code, style), width - 3, 2)
         .into_iter()
         .map(|row| {
-            let mut cells = styled(" ", Style::default());
+            let mut cells = styled(" ", box_bg);
             cells.extend(styled("▏", gutter));
             cells.extend(styled(" ", box_bg));
-            cells.extend(row);
-            while cells.len() < width {
-                cells.push((' ', box_bg));
+            cells.extend(row.into_iter().map(|(c, s)| (c, s.bg(p.surface1))));
+            let mut line = to_line(&cells);
+            let used = line.width();
+            if used < width {
+                line.spans
+                    .push(Span::styled(" ".repeat(width - used), box_bg));
             }
-            to_line(&cells)
+            line
         })
         .collect()
 }
@@ -265,8 +265,19 @@ pub(crate) fn wrap_rows(cells: &[Cell], width: usize, indent: usize) -> Vec<Vec<
             row.extend(std::iter::repeat_n((' ', Style::default()), indent));
             used = indent;
             for rest_cell in rest {
-                used += rest_cell.0.width().unwrap_or(0);
+                let rw = rest_cell.0.width().unwrap_or(0);
+                if used + rw > width && row.len() > indent {
+                    rows.push(std::mem::take(&mut row));
+                    row.extend(std::iter::repeat_n((' ', Style::default()), indent));
+                    used = indent;
+                }
+                used += rw;
                 row.push(rest_cell);
+            }
+            if used + w > width && row.len() > indent {
+                rows.push(std::mem::take(&mut row));
+                row.extend(std::iter::repeat_n((' ', Style::default()), indent));
+                used = indent;
             }
         }
         if cell.0 == ' ' {

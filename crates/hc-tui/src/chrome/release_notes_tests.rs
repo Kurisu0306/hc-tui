@@ -97,6 +97,44 @@ fn fenced_blocks_are_gutter_rows_filled_to_the_width() {
         .expect("the gutter is its own run");
     assert_eq!(gutter.style.bg, Some(p.surface1));
     assert_eq!(gutter.style.fg, Some(p.accent));
+    for span in &lines[1].spans {
+        assert_eq!(span.style.bg, Some(p.surface1), "span {span:?}");
+    }
+}
+
+#[test]
+fn code_rows_paints_surface1_across_wrapped_indents_wide_chars_and_graphemes() {
+    let p = palette();
+    let fg_only = ratatui::style::Style::default().fg(p.red);
+    let rows = super::code_rows("alpha beta gamma delta epsilon", fg_only, 20, &p);
+    assert!(rows.len() >= 2, "expected wrapped rows: {rows:?}");
+    for row in &rows {
+        assert_eq!(row.width(), 20);
+        for span in &row.spans {
+            assert_eq!(span.style.bg, Some(p.surface1), "span {span:?}");
+        }
+    }
+
+    // Wide characters and ZWJ grapheme clusters pad to the exact rendered width.
+    for sample in ["ＡＢＣＤ", "👩\u{200d}💻 ok"] {
+        let wide = super::code_rows(sample, fg_only, 20, &p);
+        assert_eq!(wide.len(), 1, "{sample:?}");
+        assert_eq!(wide[0].width(), 20, "{sample:?}");
+        for span in &wide[0].spans {
+            assert_eq!(span.style.bg, Some(p.surface1), "wide span {span:?}");
+        }
+    }
+
+    // Moving a long word onto a continuation indent must recheck capacity so
+    // a trailing wide character wraps cleanly instead of overflowing `width`.
+    let wrapped_wide = super::code_rows("x 12345678901234Ａ", fg_only, 20, &p);
+    assert_eq!(wrapped_wide.len(), 3, "{wrapped_wide:?}");
+    for row in &wrapped_wide {
+        assert_eq!(row.width(), 20, "{row:?}");
+        for span in &row.spans {
+            assert_eq!(span.style.bg, Some(p.surface1), "span {span:?}");
+        }
+    }
 }
 
 #[test]
