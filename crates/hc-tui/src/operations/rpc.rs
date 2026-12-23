@@ -2,7 +2,7 @@ use super::*;
 use hc_proto::{
     client::{CallError, Client},
     doc::{DocGetParams, DocSetParams},
-    terminal::TerminalParams,
+    terminal::{Terminal, TerminalParams},
 };
 
 /// A fresh read on every attempt preserves opaque fields and unrelated
@@ -204,22 +204,11 @@ pub(super) async fn run(
             })
         }
         Action::Create(mut creation) => {
-            super::adoption::prepare(client, &mut creation).await?;
-            let current = client
-                .doc_get(DocGetParams {
-                    name: "hc-tui".into(),
-                    on: None,
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-            validate_creation(&creation, &Document::decode(current.value)?)?;
+            let Some(terminal) = start_terminal(client, &mut creation).await? else {
+                return Ok(Outcome::Done);
+            };
             let raw_space_label = creation.params.labels.get("herdr.space").cloned();
             let raw_tab_label = creation.params.labels.get("herdr.tab").cloned();
-            let terminal = client
-                .terminal_run(creation.params)
-                .await
-                .map_err(|e| format!("Creation failed: {e}; the request was not replayed"))?
-                .terminal;
             if let Some(proposal) = &mut creation.space_adoption
                 && !proposal.custom_label
                 && proposal.name.is_empty()
@@ -247,6 +236,7 @@ pub(super) async fn run(
             let is_new_tab = tab_name.is_some();
             let mut written = update(client, |document| {
                 edit.apply(document)?;
+                super::default_workspace::release(document, &edit.space);
                 if let Some(proposal) = &creation.space_adoption {
                     document
                         .adoptions
@@ -442,6 +432,43 @@ pub(super) async fn rm_after_kill(client: &Client, terminal: &str) -> Result<(),
         }
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// Start the new terminal. `None`: this was to be the default workspace, and
+/// another client is creating it or the core is no longer empty.
+async fn start_terminal(
+    client: &Client,
+    creation: &mut Creation,
+) -> Result<Option<Terminal>, String> {
+    let Some(known) = &creation.only_if_empty else {
+        return spawn(client, creation).await.map(Some);
+    };
+    let space = creation.edit.space.clone();
+    if !super::default_workspace::claim(client, &space, known).await? {
+        return Ok(None);
+    }
+    let spawned = spawn(client, creation).await;
+    if spawned.is_err() {
+        super::default_workspace::abandon(client, &space).await;
+    }
+    spawned.map(Some)
+}
+
+async fn spawn(client: &Client, creation: &mut Creation) -> Result<Terminal, String> {
+    super::adoption::prepare(client, creation).await?;
+    let current = client
+        .doc_get(DocGetParams {
+            name: "hc-tui".into(),
+            on: None,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    validate_creation(creation, &Document::decode(current.value)?)?;
+    client
+        .terminal_run(creation.params.clone())
+        .await
+        .map(|started| started.terminal)
+        .map_err(|e| format!("Creation failed: {e}; the request was not replayed"))
 }
 
 fn validate_creation(creation: &Creation, document: &Document) -> Result<(), String> {

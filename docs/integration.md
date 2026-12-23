@@ -25,10 +25,11 @@ HC_TUI_TEST_CORE=$PWD/target/test-core/herdr-core \
 ```
 
 `crates/hc-tui/tests/real_core_smoke.rs` drives the real `hc-tui` binary in
-a PTY over the same scratch isolation. It covers idle start, sidebar rows,
-attach and echo, pane cycling, tab and split creation, an OSC 7501 report, and
-a clean detach with restored terminal modes. It asserts only facts both cores
-share, so the same suite covers fork and official builds:
+a PTY over the same scratch isolation. It covers the default
+workspace of an empty core (with two clients as well), sidebar rows, attach and
+echo, pane cycling, tab and split creation, an OSC 7501 report, and a clean
+detach with restored terminal modes. It asserts only facts both cores share, so
+the same suite covers fork and official builds:
 
 ```sh
 HC_TUI_TEST_CORE=$(command -v hc) \

@@ -71,6 +71,16 @@ surgically registered in the target machine's `herdr-app` document via CAS
 temporary panes untouched.
 Placement and method/schema compatibility are checked before spawning.
 
+The [default workspace](parity.md) of an empty core is created by one client.
+It first writes a `default_workspace` claim to the document by CAS, then lists
+the terminals again, and only then spawns; the layout write that follows drops
+the claim. A client that finds a claim, or a terminal it did not know, creates
+nothing. A creation that fails drops its claim at once. The claim stays when the
+client died, or when the spawn timed out or lost its connection and the shell
+may still appear; it then expires after 20 seconds. It carries wall-clock time,
+so clients whose clocks differ by more than that can still create one workspace
+each when they act at the same moment.
+
 Closing records a tombstone and prunes the tree in the same CAS write. Focus
 stays in a surviving pane, then moves to the adjacent tab. Close confirmation
 captures membership and core identity; submission checks the current view,

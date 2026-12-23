@@ -101,6 +101,9 @@ pub struct View {
     /// `machine.list` as last seen. `None` while never fetched or the
     /// method is missing — `notes["machine.list"]` says which.
     pub machines: Option<Vec<MachineView>>,
+    /// The connected core answered that it has no `machine.list`: `machines`
+    /// stays `None` for this connection. A failed fetch does not set it.
+    pub machines_unsupported: bool,
     /// Watched documents by `(machine, name)`: the last good value plus
     /// the last fetch's error, if any. `Arc`-shared like `inventory`,
     /// and every `Document` is `Arc`-shared too — a publish that only

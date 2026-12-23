@@ -21,6 +21,7 @@ pub(crate) mod copy_mode;
 mod copy_move;
 mod copy_render;
 pub(crate) mod creation;
+mod default_workspace;
 mod dialogs;
 mod draw;
 mod endpoint_navigation;
@@ -242,6 +243,7 @@ pub struct App {
     last_applied_focus_id: Option<String>,
     operations: Option<crate::operations::Store>,
     pending_actions: usize,
+    default_workspace: default_workspace::DefaultWorkspace,
     layout_confirmed: Option<(String, Arc<hc_proto::watch::Document>)>,
     prefix: input::Prefix,
     mode: Mode,

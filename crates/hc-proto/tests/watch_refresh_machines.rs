@@ -275,9 +275,35 @@ async fn refresh_machines_is_noop_when_machines_feature_is_disabled() {
         v.inventory.get("t7").is_some_and(|t| t.title == "after")
     })
     .await;
-    assert!(settled.machines.is_none());
+    assert!(settled.machines.is_none() && settled.machines_unsupported);
     assert!(settled.notes.contains_key("machine.list"));
     assert_eq!(list_calls.load(Ordering::SeqCst), 0);
+
+    watcher.stop();
+    fake.abort();
+}
+
+/// A `machine.list` that fails leaves a note too, but the core has the method:
+/// its machines are unknown, not absent.
+#[tokio::test]
+async fn a_failed_machine_list_is_not_an_unsupported_one() {
+    let (watcher, accepted) = watcher(vec![]);
+    let fake = spawn_fake(accepted, move |mut core, framed| {
+        Box::pin(async move {
+            if framed {
+                serve_rpc(core, METHODS, |req| match req["method"].as_str() {
+                    Some("machine.list") => Some(Err(("busy".into(), "try again".into()))),
+                    _ => Some(Ok(Value::Null)),
+                })
+                .await;
+            } else {
+                serve_subscribe(&mut core, METHODS, json!({"seq": 1, "terminals": []})).await;
+                std::future::pending::<()>().await;
+            }
+        })
+    });
+    let view = await_view(&watcher, |v| v.notes.contains_key("machine.list")).await;
+    assert!(view.machines.is_none() && !view.machines_unsupported);
 
     watcher.stop();
     fake.abort();

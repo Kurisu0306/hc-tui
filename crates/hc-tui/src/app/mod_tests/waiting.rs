@@ -204,8 +204,11 @@ async fn an_idle_agent_with_a_tool_shell_descendant_shows_waiting() {
 async fn no_eligible_terminal_opens_no_connection() {
     let (mut app, mut rpc_rx) = waiting_app();
     // A live view with no eligible terminal: the worker must not even
-    // open the shared conn for a cycle.
-    publish(&mut app, vec![]);
+    // open the shared conn for a cycle. The plain shell has no folder, so the
+    // branch probe stays quiet too.
+    let mut shell = crate::sidebar::fixture::term("t1");
+    shell.cwd.clear();
+    publish(&mut app, vec![shell]);
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert!(
         rpc_rx.try_recv().is_err(),

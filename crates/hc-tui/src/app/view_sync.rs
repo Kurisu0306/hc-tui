@@ -158,6 +158,7 @@ impl App {
         self.synthesize_alerts(Instant::now());
         self.share_seen();
         self.reap_exited();
+        self.ensure_default_workspace();
     }
 
     /// Move focus off a live unplaced worker that nesting hides, climbing

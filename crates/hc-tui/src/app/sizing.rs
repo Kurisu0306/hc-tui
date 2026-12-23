@@ -301,14 +301,17 @@ impl SizingState {
         }
     }
 
+    /// A confirmed creation whose terminal the inventory does not list yet.
+    pub(super) fn awaits_creation(&self) -> bool {
+        self.pending_effect
+            .as_ref()
+            .is_some_and(|effect| effect.focus.is_some())
+    }
+
     /// Consumes geometry authorization after a settled draw pass once no
     /// creation focus is still waiting to land.
     pub(super) fn finish_geometry_pass(&mut self, settling: bool) {
-        let awaiting_creation = self
-            .pending_effect
-            .as_ref()
-            .is_some_and(|effect| effect.focus.is_some());
-        if !settling && !awaiting_creation {
+        if !settling && !self.awaits_creation() {
             self.local_geometry = false;
             self.local_layout_geometry = false;
             self.bootstrapped = true;

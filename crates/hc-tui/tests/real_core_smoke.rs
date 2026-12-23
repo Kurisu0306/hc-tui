@@ -184,6 +184,50 @@ async fn terminal_count(client: &Client) -> usize {
         .len()
 }
 
+/// Pump until the core lists exactly one terminal other than `old`, whose
+/// shell is on screen, and return its address.
+async fn only_terminal(tui: &Tui, vt: &mut Vt, client: &Client, old: &str) -> String {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        tui.pump(vt);
+        let terminals = client
+            .terminal_list(ListParams::default())
+            .await
+            .expect("terminal.list")
+            .terminals;
+        if let [terminal] = terminals.as_slice()
+            && terminal.address != old
+        {
+            return terminal.address.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no single new terminal; screen was:\n{}",
+            screen(vt)
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// Type `keys` until the core no longer lists `terminal`; the attach may
+/// still be opening when the first ones arrive.
+async fn type_until_gone(tui: &Tui, vt: &mut Vt, client: &Client, terminal: &str, keys: &[u8]) {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let listed = client
+            .terminal_list(ListParams::default())
+            .await
+            .expect("terminal.list")
+            .terminals;
+        if listed.iter().all(|t| t.address != terminal) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{terminal} never ended");
+        tui.type_keys(keys);
+        settle(tui, vt, Duration::from_millis(400)).await;
+    }
+}
+
 /// `terminal.read` for one terminal — just the text.
 async fn read_text(client: &Client, terminal: &str) -> String {
     client
@@ -253,7 +297,7 @@ async fn real_core_smoke() {
     let mut tui = spawn_tui(&scratch);
     let mut vt = Vt::new(COLS, ROWS, 4096);
 
-    // 1. No terminals: the UI still renders — chrome, not an error.
+    // 1. No terminals: the client brings the default workspace itself.
     until_screen(
         &tui,
         &mut vt,
@@ -261,6 +305,7 @@ async fn real_core_smoke() {
         "initial UI render",
     )
     .await;
+    let default = only_terminal(&tui, &mut vt, &client, "").await;
 
     // 2. Two shells: both names reach the sidebar.
     run(&scratch, &client, "smoke-a", reporter("idle")).await;
@@ -275,6 +320,8 @@ async fn real_core_smoke() {
         "both terminals in the sidebar",
     )
     .await;
+    // Leave the default workspace: with others around none replaces it.
+    type_until_gone(&tui, &mut vt, &client, &default, b"exit\r").await;
 
     // 3. Type at the focused pane: the marker lands in one of the two
     // shells; `terminal.read` on each name tells which.
@@ -379,5 +426,34 @@ async fn real_core_smoke() {
 
     drop(client);
     drop(tui);
+    scratch.finish().expect("scratch teardown");
+}
+
+/// Two clients on one core: whichever way its last workspace goes, one new
+/// default workspace replaces it and both show it.
+#[tokio::test]
+#[ignore = "needs HC_TUI_TEST_CORE: a real pinned herdr-core binary"]
+async fn real_core_never_stays_empty_and_two_clients_agree() {
+    let scratch = ScratchCore::spawn().await;
+    let client = connect(&scratch).await;
+    let tuis = [spawn_tui(&scratch), spawn_tui(&scratch)];
+    let mut vts = [Vt::new(COLS, ROWS, 4096), Vt::new(COLS, ROWS, 4096)];
+    let mut last = String::new();
+    // Started empty, the last shell ended, the last workspace closed
+    // (prefix+shift+d and its confirmation).
+    for keys in [b"".as_slice(), b"exit\r", b"\x02D\r"] {
+        if !keys.is_empty() {
+            type_until_gone(&tuis[0], &mut vts[0], &client, &last, keys).await;
+        }
+        last = only_terminal(&tuis[0], &mut vts[0], &client, &last).await;
+        for (tui, vt) in tuis.iter().zip(&mut vts) {
+            settle(tui, vt, Duration::from_secs(2)).await;
+            let shown = screen(vt);
+            assert!(shown.contains(['$', '#']), "{shown}");
+        }
+        assert_eq!(terminal_count(&client).await, 1);
+    }
+    drop(client);
+    drop(tuis);
     scratch.finish().expect("scratch teardown");
 }

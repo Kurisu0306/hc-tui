@@ -264,6 +264,7 @@ impl App {
             space_adoption: None,
             report_created: false,
             register_herdr_app: self.shell.register_herdr_app_terminals && vertical.is_none(),
+            only_if_empty: None,
             promotion: promote.then(|| {
                 let key = crate::project::layout_key(machine, &space.id);
                 let proposal = crate::structure::Adoption {
@@ -430,6 +431,7 @@ impl App {
             promotion: None,
             report_created: false,
             register_herdr_app: self.shell.register_herdr_app_terminals,
+            only_if_empty: None,
             space_adoption: Some(crate::structure::Adoption {
                 machine: machine.map(str::to_owned),
                 space: raw_space,

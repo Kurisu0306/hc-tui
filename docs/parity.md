@@ -677,6 +677,23 @@ Everything else on the compared surfaces still diffs normally.
   machine; the highlight is the only keyboard-reachable machine selection,
   so no context-menu key was added (the reference opens context menus by
   right-click only).
+- **Default workspace.** As in herdr 0.9.5 (`ensure_default_workspace`), a
+  session without workspaces gets one while a client is attached: at startup,
+  after the last workspace is closed, and after its last shell exits. No name
+  prompt appears. herdr's server creates it; the hc core leaves that to its
+  clients, which leads to these differences:
+  - It opens where `new workspace` on an empty core does, in the core's default
+    folder. herdr uses the server's home, or `terminal.new_cwd`.
+  - It is made on the connected core only, and only when no known machine has a
+    workspace either. herdr fills each server on its own. `hc-tui` waits while a
+    machine is still `connecting`, and does not wait for an unreachable one, nor
+    on a core without `machine.list`.
+  - A failed attempt shows one notice and is not repeated until a workspace has
+    existed again. A default workspace that ends within two seconds is not
+    replaced, so a shell that cannot start does not loop.
+  - Several clients create one workspace between them (see
+    [layout](layout.md)). Any of them may be the one, and the others show it at
+    its size until they take control.
 - **Global command menu.** The sidebar footer's `menu` launcher opens the
   reference's menu — `settings`, `keybinds`, `reload config`, an
   `update ready`/`what's new` row while an update or its notes are known,

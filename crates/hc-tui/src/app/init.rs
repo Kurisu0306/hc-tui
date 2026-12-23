@@ -168,6 +168,7 @@ impl App {
             last_applied_focus_id: None,
             operations: None,
             pending_actions: 0,
+            default_workspace: Default::default(),
             layout_confirmed: None,
             prefix: input::Prefix::default(),
             mode: Mode::Normal,

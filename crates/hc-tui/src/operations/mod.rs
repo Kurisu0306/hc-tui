@@ -1,6 +1,7 @@
 //! Bounded, owned RPC work. Only CAS conflicts rebase and retry; ambiguous
 //! writes and terminal creation are never automatically replayed.
 mod adoption;
+mod default_workspace;
 mod edit;
 mod herdr_app;
 mod keep;
@@ -30,6 +31,9 @@ pub struct Creation {
     pub report_created: bool,
     /// Opt-in: register newly created spaces and single-terminal tabs in `herdr-app`.
     pub register_herdr_app: bool,
+    /// Set for the default workspace of an empty core: the terminals seen when
+    /// it was found empty. The create stands down when another client is first.
+    pub only_if_empty: Option<BTreeMap<String, u64>>,
 }
 
 #[derive(Clone)]

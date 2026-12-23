@@ -127,6 +127,7 @@ async fn stale_split_placement_is_rejected_before_terminal_run() {
             space_adoption: None,
             report_created: false,
             register_herdr_app: false,
+            only_if_empty: None,
             order: vec![],
         }))))
         .unwrap();

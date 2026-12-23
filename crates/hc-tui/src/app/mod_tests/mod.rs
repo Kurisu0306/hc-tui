@@ -10,6 +10,7 @@ mod branch_probe_worktree;
 mod cases_1;
 mod cases_2;
 mod command_env;
+mod default_workspace;
 mod docker_endpoint;
 mod empty_core_workspace;
 mod endpoint_nav;
