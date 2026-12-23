@@ -36,6 +36,7 @@ does nothing until a request with a new `id` arrives:
 {
   "schema": 1,
   "id": "req-1",
+  "from": "t42",
   "target": { "machine": "host-a", "terminal": "t7" }
 }
 ```
@@ -50,11 +51,21 @@ does nothing until a request with a new `id` arrives:
   - A top-level `machine` is also read for `terminal` and `space`; the one
     inside `target` wins. A `machine` that contradicts a full address
     (`"machine": "host-b"` with `"host-a/t7"`) rejects the request.
+- **Popup-originated requests (`from`, optional):** top-level `"from"` names
+  the terminal sending the request (`$HC_TERMINAL_ID` on the local core, or
+  `"host-a/t42"` when running on a remote machine). When `"from"` matches the
+  currently open popup's terminal address — and no other blocker is active —
+  `hc-tui` allows the request once its target resolves, closes an ephemeral
+  popup (or hides a persistent float without auto-restoring it on tab return),
+  and moves focus immediately without waiting for the popup process to exit.
+  Requests without a matching `"from"` are still dropped while any popup is
+  open.
 - **Viewers:** every `hc-tui` connected to that core follows, silently.
 - **Dropped, never deferred:** a request whose target is not in the view when it
   arrives, and any request that arrives while the keyboard is locked, outside
-  Normal mode, during an armed prefix chord, or while a dialog, overlay, popup,
-  peek or menu is open. Its `id` still counts as seen, so it never replays.
+  Normal mode, during an armed prefix chord, or while a dialog, overlay,
+  unmatched popup, peek or menu is open. Its `id` still counts as seen, so it
+  never replays.
 - **Startup and reconnects:** a request already stored when `hc-tui` starts, or
   when it switches to a different core, becomes the baseline and is not applied.
   The last applied `id` survives reconnects to the same core.

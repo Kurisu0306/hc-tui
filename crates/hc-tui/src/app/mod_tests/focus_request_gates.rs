@@ -161,3 +161,190 @@ async fn every_blocking_state_drops_the_request_without_replay() {
         );
     }
 }
+
+fn open_ephemeral_popup(app: &mut App, terminal: &str) {
+    let pane = pane::Pane::new(app.pane_tx.clone(), app.open_attach.clone());
+    app.popup = Some(popup::PopupState {
+        pane,
+        terminal: terminal.into(),
+        width: None,
+        height: None,
+        owner_tab: app.projection.snapshot.focused_tab_id.clone(),
+        persistent: false,
+        key: None,
+        created_ms: 1,
+        seen: false,
+        worker: None,
+    });
+}
+
+fn open_persistent_popup(app: &mut App, terminal: &str) -> super::super::float::FloatKey {
+    let key = super::super::float::FloatKey {
+        owner: app.focused_owner_key().unwrap(),
+        command: "perchd --popup --resident".into(),
+    };
+    let pane = pane::Pane::new(app.pane_tx.clone(), app.open_attach.clone());
+    app.popup = Some(popup::PopupState {
+        pane,
+        terminal: terminal.into(),
+        width: None,
+        height: None,
+        owner_tab: None,
+        persistent: true,
+        key: Some(key.clone()),
+        created_ms: 1,
+        seen: false,
+        worker: None,
+    });
+    key
+}
+
+#[tokio::test]
+async fn matching_from_allows_ephemeral_popup_to_jump_and_close() {
+    let mut app = ready();
+    open_ephemeral_popup(&mut app, "t42");
+
+    // Wrong `from` is still blocked while the popup is open.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-wrong", "from": "t99", "target": {"terminal": "t2"}}),
+        2,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    assert_eq!(app.popup.as_ref().map(|p| p.terminal.as_str()), Some("t42"));
+
+    // Matching `from` with a missing target leaves the popup open.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-miss", "from": "t42", "target": {"terminal": "t999"}}),
+        3,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    assert_eq!(app.popup.as_ref().map(|p| p.terminal.as_str()), Some("t42"));
+
+    // Matching `from` with a valid target closes the popup and focuses immediately.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-ok", "from": "t42", "target": {"terminal": "t2"}}),
+        4,
+    );
+    assert!(app.popup.is_none());
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+
+    // Same-tab jump from a popup also dismisses the popup.
+    open_ephemeral_popup(&mut app, "t43");
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-same", "from": "t43", "target": {"terminal": "t2"}}),
+        5,
+    );
+    assert!(app.popup.is_none());
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+}
+
+#[tokio::test]
+async fn matching_from_hides_persistent_float_without_auto_restore_or_kill() {
+    let mut app = ready();
+    let key = open_persistent_popup(&mut app, "t42");
+
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-float", "from": "t42", "target": {"terminal": "t2"}}),
+        2,
+    );
+    assert!(app.popup.is_none());
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+    let entry = app.floats.get(&key).expect("float stays parked alive");
+    assert_eq!(entry.terminal, "t42");
+    assert!(
+        !entry.restore,
+        "jumping out of a persistent popup must not pop it back up on return"
+    );
+
+    // Returning to the original tab keeps the persistent popup hidden.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-back", "target": {"terminal": "t1"}}),
+        3,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    assert!(app.popup.is_none());
+}
+
+#[tokio::test]
+async fn matching_from_respects_other_blockers_remote_scope_and_all_target_kinds() {
+    let mut app = ready();
+    let mut terms = app
+        .view
+        .inventory
+        .terminals()
+        .values()
+        .cloned()
+        .collect::<Vec<_>>();
+    for t in &mut terms {
+        t.argv = vec!["claude".into()];
+        t.status = Some(serde_json::from_value(json!({"state": "idle"})).unwrap());
+    }
+    app.view.inventory_mut().replace(2, terms);
+    app.refresh_projection();
+
+    // Another active blocker still drops the request even when `from` matches.
+    open_ephemeral_popup(&mut app, "t42");
+    app.keyboard_locked = true;
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-locked", "from": "t42", "target": {"terminal": "t2"}}),
+        2,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    assert!(app.popup.is_some());
+    app.keyboard_locked = false;
+
+    // Bare local id never matches a remote popup address.
+    open_ephemeral_popup(&mut app, "host-a/t42");
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-bare", "from": "t42", "target": {"terminal": "t2"}}),
+        3,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+    assert_eq!(
+        app.popup.as_ref().map(|p| p.terminal.as_str()),
+        Some("host-a/t42")
+    );
+
+    // Exact remote address matches and works with `space` target.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-remote-space", "from": "host-a/t42", "target": {"space": "docs"}}),
+        4,
+    );
+    assert!(app.popup.is_none());
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+
+    // Out-of-range `index` does not dismiss the popup; valid `index` does.
+    open_ephemeral_popup(&mut app, "t44");
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-idx-bad", "from": "t44", "target": {"index": 99}}),
+        5,
+    );
+    assert!(app.popup.is_some());
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-idx-ok", "from": "t44", "target": {"index": 1}}),
+        6,
+    );
+    assert!(app.popup.is_none());
+    assert_eq!(app.focused.as_deref(), Some("t1"));
+
+    // Sending `from` when no popup is open still works normally.
+    publish_focus_doc(
+        &mut app,
+        json!({"schema": 1, "id": "req-no-popup", "from": "t1", "target": {"terminal": "t2"}}),
+        7,
+    );
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+}

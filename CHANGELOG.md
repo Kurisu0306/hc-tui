@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- External focus requests via the `hc-tui-focus` document now accept an optional top-level `"from"` terminal address (such as `$HC_TERMINAL_ID`). When `"from"` matches the currently open popup and its target resolves, `hc-tui` closes an ephemeral popup (or hides a persistent float without auto-restoring on return) and jumps focus immediately, letting popup-hosted switchers and hubs jump without polling for exit or sleeping; unrelated requests while a popup is open remain blocked.
+
 ### Fixed
 
 - OSC 7501 `error` status records now map to a first-class urgent `Error` status (red `●` / `!`, ranked right behind `Blocked` and above `Done`/`Working`/`Idle`) instead of `Unknown`, preventing auxiliary named records (such as `idle` or `working`) from overriding and hiding agent failures in the sidebar, tab/workspace dots, pane borders, navigator, and mobile summary.

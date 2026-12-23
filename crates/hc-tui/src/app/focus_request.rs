@@ -17,6 +17,8 @@ struct FocusRequest {
     schema: u32,
     id: String,
     #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
     machine: Option<String>,
     target: FocusTarget,
 }
@@ -51,6 +53,7 @@ fn parse_focus_request(value: &Value) -> Option<FocusRequest> {
     if req.id.is_empty() {
         return None;
     }
+    req.from = non_empty_trimmed(req.from.as_deref()).map(str::to_owned);
     // `target.machine` takes precedence over the top-level `machine`.
     let machine = non_empty_trimmed(req.target.machine.as_deref())
         .or_else(|| non_empty_trimmed(req.machine.as_deref()))
@@ -140,25 +143,48 @@ impl App {
         }
         self.last_applied_focus_id = Some(req.id.clone());
 
-        if !self.can_apply_external_focus() {
+        let from_open_popup = self.matches_open_popup(req.from.as_deref());
+        if !self.can_apply_external_focus(from_open_popup) {
             return;
         }
 
         if let Some(terminal) = req.target.terminal.as_deref() {
-            self.apply_focus_terminal(terminal, req.machine.as_deref());
+            self.apply_focus_terminal(terminal, req.machine.as_deref(), from_open_popup);
         } else if let Some(index) = req.target.index {
-            self.apply_focus_agent_index(index);
+            self.apply_focus_agent_index(index, from_open_popup);
         } else if let Some(space) = req.target.space.as_deref() {
-            self.apply_focus_space_tab(space, req.target.tab.as_deref(), req.machine.as_deref());
+            self.apply_focus_space_tab(
+                space,
+                req.target.tab.as_deref(),
+                req.machine.as_deref(),
+                from_open_popup,
+            );
         }
     }
 
-    fn can_apply_external_focus(&self) -> bool {
+    fn matches_open_popup(&self, from: Option<&str>) -> bool {
+        let Some(from) = from else {
+            return false;
+        };
+        self.popup
+            .as_ref()
+            .is_some_and(|popup| popup.terminal == from)
+    }
+
+    fn dismiss_focus_source_popup(&mut self) {
+        match self.popup.as_ref() {
+            Some(popup) if popup.persistent => self.demote_float(false),
+            Some(_) => self.close_popup(),
+            None => {}
+        }
+    }
+
+    fn can_apply_external_focus(&self, allow_open_popup: bool) -> bool {
         self.mode == Mode::Normal
             && !self.keyboard_locked
             && !self.prefix.armed()
             && !self.quitting
-            && self.popup.is_none()
+            && (allow_open_popup || self.popup.is_none())
             && self.popup_pending.is_none()
             && self.peek.is_none()
             && self.dialog.is_none()
@@ -175,7 +201,12 @@ impl App {
             && self.command_overlay.is_none()
     }
 
-    fn apply_focus_terminal(&mut self, terminal: &str, machine: Option<&str>) {
+    fn apply_focus_terminal(
+        &mut self,
+        terminal: &str,
+        machine: Option<&str>,
+        dismiss_source_popup: bool,
+    ) {
         let addr = match (machine, terminal.split_once('/')) {
             (Some(m), Some((existing, _))) if existing != m => return,
             (Some(m), None) => format!("{m}/{terminal}"),
@@ -197,22 +228,53 @@ impl App {
         if !in_panes && !self.worker_popup_agent(&addr) {
             return;
         }
+        if dismiss_source_popup {
+            self.dismiss_focus_source_popup();
+        }
         let endpoint_id = Self::endpoint_of(&addr);
         self.unfold_agent_space_of(&endpoint_id, &addr);
         self.activate_agent(&addr);
     }
 
-    fn apply_focus_agent_index(&mut self, index_1_based: usize) {
+    fn apply_focus_agent_index(&mut self, index_1_based: usize, dismiss_source_popup: bool) {
         let Some(index) = index_1_based.checked_sub(1) else {
             return;
         };
+        let target_exists = if self.projection.endpoints.len() > 1 {
+            index
+                < crate::chrome::endpoints::online_agent_targets(
+                    &self.projection.endpoints,
+                    &self.projection.active_endpoint_id,
+                    self.shell.agent_panel_sort,
+                )
+                .len()
+        } else {
+            index
+                < crate::chrome::agents::ordered_agent_pane_ids(
+                    &self.projection.snapshot,
+                    self.shell.agent_panel_sort,
+                )
+                .len()
+        };
+        if !target_exists {
+            return;
+        }
+        if dismiss_source_popup {
+            self.dismiss_focus_source_popup();
+        }
         let action = A::FocusAgent(index);
         if !self.endpoint_navigation(action) {
             self.layout_action(action);
         }
     }
 
-    fn apply_focus_space_tab(&mut self, space: &str, tab: Option<&str>, machine: Option<&str>) {
+    fn apply_focus_space_tab(
+        &mut self,
+        space: &str,
+        tab: Option<&str>,
+        machine: Option<&str>,
+        dismiss_source_popup: bool,
+    ) {
         let matching_endpoints: Vec<usize> = if let Some(machine) = machine {
             self.projection
                 .endpoints
@@ -304,6 +366,9 @@ impl App {
                     .map(|p| p.pane_id.clone())
             };
             if let Some(pane_id) = pane_id {
+                if dismiss_source_popup {
+                    self.dismiss_focus_source_popup();
+                }
                 self.focus_pane(pane_id);
                 self.reveal_workspace(&nav_target);
                 self.shell_state.reveal_focused_workspace = true;
