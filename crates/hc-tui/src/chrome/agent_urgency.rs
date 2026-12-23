@@ -92,8 +92,15 @@ mod tests {
         let urgency = urgency_by_pane(&agents);
         assert_eq!(
             ["a", "b", "c", "d", "e"].map(|id| urgency.of(id)),
-            [5, 5, 5, 4, 3]
+            [6, 6, 6, 4, 3]
         );
+        let with_error = [
+            agent("a", None, Idle),
+            agent("b", Some("a"), Error),
+            agent("c", None, Done),
+        ];
+        let urgency = urgency_by_pane(&with_error);
+        assert_eq!(["a", "b", "c"].map(|id| urgency.of(id)), [5, 5, 4]);
     }
 
     #[test]
@@ -114,7 +121,7 @@ mod tests {
             agent("c", Some("gone"), Done),
         ];
         let urgency = urgency_by_pane(&cycle);
-        assert_eq!(["a", "b", "c"].map(|id| urgency.of(id)), [5, 5, 4]);
+        assert_eq!(["a", "b", "c"].map(|id| urgency.of(id)), [6, 6, 4]);
         assert_eq!(urgency.of("gone"), 0);
     }
 }

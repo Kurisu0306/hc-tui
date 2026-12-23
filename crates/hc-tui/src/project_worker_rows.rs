@@ -6,12 +6,11 @@ use crate::structure::Space;
 
 /// A hidden worker's record word as a status, as the Herdr app reads a child
 /// with no pane: a finished child (`done`, `ready`, `finished`) is `Idle`,
-/// not an unseen completion of the parent's tab, and `error` is `Blocked`.
-/// Every other word reads as it does for any terminal.
+/// not an unseen completion of the parent's tab. Every other word — including
+/// `error` — reads as it does for any terminal.
 fn hidden_status_from_word(word: &str) -> AgentStatus {
     match word {
         "done" | "ready" | "finished" => AgentStatus::Idle,
-        "error" => AgentStatus::Blocked,
         word => agent_status_from_word(word),
     }
 }

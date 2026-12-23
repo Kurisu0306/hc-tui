@@ -93,7 +93,7 @@ fn reveal_plan_with_pin_context(
 
     let ancestors_to_expand = if fold_helpers
         && raw_depths[pos] > 0
-        && ordered_agents[pos].agent_status != AgentStatus::Blocked
+        && !ordered_agents[pos].agent_status.needs_attention()
     {
         enclosing_ancestors(&ordered_agents, &raw_depths, pos)
     } else {

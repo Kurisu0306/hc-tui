@@ -63,10 +63,11 @@ adapt its word to the reference presentation:
 |---|---|
 | `working` | Working |
 | `blocked` | Blocked |
+| `error` | Error (hc-tui extension: urgent red, ranks right after Blocked and before Done, so auxiliary `working`/`done`/`idle` records cannot hide a failure; `●` in dots style, `!` in symbols style) |
 | `idle` | Idle when acknowledged; Done after an unacknowledged completion |
 | `done` | Idle without an unseen authoritative completion marker; Done with one |
 | `ready`, `finished` | Legacy display aliases do not establish completion without a core marker |
-| `error` or an unfamiliar word | Unknown; the reference has no separate error/unfamiliar-word status |
+| An unfamiliar word | Unknown; the reference has no separate unfamiliar-word status |
 | No report | No agent status inferred from terminal contents |
 
 The record's raw word and extensions stay in the inventory. The reference
@@ -960,13 +961,14 @@ Everything else on the compared surfaces still diffs normally.
     have, else the `pane` and terminal-title slots, else `agent`. In the
     `workspace` slot the row's `tab` is empty, since it would be the
     parent's. A name shown in one slot is not repeated in the `agent` slot.
-  - **Status.** For a worker with no pane, `done` reads as idle and `error`
-    as blocked, so a helper finishing does not mark its parent's tab as
-    finished-unseen. The parent's tab and space dots take the most urgent
-    status of the parent and its workers. In the priority panel, and in
-    previous/next agent, a row ranks by the most urgent status among itself
-    and its workers, at any depth. Whether the app's own tab and space dots
-    count a child with no pane is not verified.
+  - **Status.** For a worker with no pane, `done` reads as idle so a helper
+    finishing does not mark its parent's tab as finished-unseen, while `error`
+    reads as `error` (urgent red, ranking right behind `blocked`). The parent's
+    tab and space dots take the most urgent status of the parent and its
+    workers. In the priority panel, and in previous/next agent, a row ranks by
+    the most urgent status among itself and its workers, at any depth. Whether
+    the app's own tab and space dots count a child with no pane is not
+    verified.
   - **Popup.** Clicking the row (or reaching it with previous/next agent or
     the mobile switcher) opens the worker in an interactive popup over the
     current tab, without changing focus. Its title bar shows the status
@@ -1005,8 +1007,7 @@ Everything else on the compared surfaces still diffs normally.
     builds trees only under listed agents. One parent's workers do not fold.
   - The popup says `blocked` where the app's peek says `needs you`, and
     shows the mapped status: a raw `done` reads `idle` here, where the
-    app's peek shows `finished`, and a raw `error` reads `blocked`, where
-    it shows `error`.
+    app's peek shows `finished`, and a raw `error` reads `error` in both.
 - **Persistent float default for a shell popup.** Deliberate: an hc-tui
   `[[keys.command]]` with `type = "popup"` whose command is a bare
   interactive shell is the tab's persistent float unless the entry says

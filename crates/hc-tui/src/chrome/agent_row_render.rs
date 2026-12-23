@@ -86,6 +86,7 @@ pub(crate) fn render_agent_row(
 pub(super) fn sidebar_status_text(status: AgentStatus) -> &'static str {
     match status {
         AgentStatus::Blocked => "blocked",
+        AgentStatus::Error => "error",
         AgentStatus::Done => "done",
         AgentStatus::Working => "working",
         AgentStatus::Waiting => "waiting",

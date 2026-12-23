@@ -62,8 +62,8 @@ pub(crate) fn navigator_rows(
     navigator: &NavigatorState,
 ) -> Vec<NavigatorRow> {
     let query = navigator.query.trim().to_lowercase();
-    let filter = |status| match navigator.filter {
-        Some(NavigatorFilter::Blocked) => status == AgentStatus::Blocked,
+    let filter = |status: AgentStatus| match navigator.filter {
+        Some(NavigatorFilter::Blocked) => status.needs_attention(),
         // Waiting is work still in flight (`fold_idle_agents` keeps it out
         // of the idle group too): it lists with working.
         Some(NavigatorFilter::Working) => {

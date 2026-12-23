@@ -18,21 +18,30 @@ pub enum AgentStatus {
     Idle,
     Working,
     Blocked,
+    Error,
     Done,
     Unknown,
     Waiting,
+}
+
+impl AgentStatus {
+    /// Whether this status requires immediate attention (`Blocked` or `Error`).
+    pub(crate) fn needs_attention(self) -> bool {
+        matches!(self, Self::Blocked | Self::Error)
+    }
 }
 
 pub(crate) fn status_icon(status: AgentStatus, style: StatusIndicatorStyle) -> &'static str {
     match (style, status) {
         (
             StatusIndicatorStyle::Dots,
-            AgentStatus::Working | AgentStatus::Blocked | AgentStatus::Done,
+            AgentStatus::Working | AgentStatus::Blocked | AgentStatus::Error | AgentStatus::Done,
         ) => "●",
         (StatusIndicatorStyle::Dots, AgentStatus::Idle) => "○",
         (StatusIndicatorStyle::Dots, AgentStatus::Waiting) => "◌",
         (StatusIndicatorStyle::Dots, AgentStatus::Unknown) => "·",
         (StatusIndicatorStyle::Symbols, AgentStatus::Blocked) => "×",
+        (StatusIndicatorStyle::Symbols, AgentStatus::Error) => "!",
         (StatusIndicatorStyle::Symbols, AgentStatus::Working) => "◐",
         (StatusIndicatorStyle::Symbols, AgentStatus::Done) => "✓",
         (StatusIndicatorStyle::Symbols, AgentStatus::Idle) => "○",
@@ -43,7 +52,8 @@ pub(crate) fn status_icon(status: AgentStatus, style: StatusIndicatorStyle) -> &
 
 pub(crate) fn status_priority(status: AgentStatus) -> u8 {
     match status {
-        AgentStatus::Blocked => 5,
+        AgentStatus::Blocked => 6,
+        AgentStatus::Error => 5,
         AgentStatus::Done => 4,
         AgentStatus::Working => 3,
         AgentStatus::Waiting => 2,
@@ -56,6 +66,7 @@ pub(crate) fn status_text(status: AgentStatus) -> &'static str {
     match status {
         AgentStatus::Working => "working",
         AgentStatus::Blocked => "blocked",
+        AgentStatus::Error => "error",
         AgentStatus::Done => "done",
         AgentStatus::Waiting => "waiting",
         AgentStatus::Idle => "idle",
@@ -66,7 +77,7 @@ pub(crate) fn status_text(status: AgentStatus) -> &'static str {
 pub(crate) fn status_color(status: AgentStatus, palette: &Palette) -> Color {
     match status {
         AgentStatus::Working => palette.yellow,
-        AgentStatus::Blocked => palette.red,
+        AgentStatus::Blocked | AgentStatus::Error => palette.red,
         AgentStatus::Done => palette.teal,
         AgentStatus::Waiting => palette.peach,
         AgentStatus::Idle => palette.green,
@@ -88,6 +99,7 @@ pub(crate) fn agent_status_from_word(word: &str) -> AgentStatus {
     match word {
         "working" => AgentStatus::Working,
         "blocked" => AgentStatus::Blocked,
+        "error" => AgentStatus::Error,
         "done" | "ready" | "finished" => AgentStatus::Done,
         "idle" => AgentStatus::Idle,
         _ => AgentStatus::Unknown,
@@ -100,7 +112,8 @@ mod tests {
 
     #[test]
     fn priority_orders_blocked_first() {
-        assert!(status_priority(AgentStatus::Blocked) > status_priority(AgentStatus::Done));
+        assert!(status_priority(AgentStatus::Blocked) > status_priority(AgentStatus::Error));
+        assert!(status_priority(AgentStatus::Error) > status_priority(AgentStatus::Done));
         assert!(status_priority(AgentStatus::Done) > status_priority(AgentStatus::Working));
         assert!(status_priority(AgentStatus::Working) > status_priority(AgentStatus::Waiting));
         assert!(status_priority(AgentStatus::Waiting) > status_priority(AgentStatus::Idle));
@@ -113,6 +126,7 @@ mod tests {
             AgentStatus::Idle,
             AgentStatus::Working,
             AgentStatus::Blocked,
+            AgentStatus::Error,
             AgentStatus::Done,
             AgentStatus::Unknown,
         ];
@@ -139,6 +153,7 @@ mod tests {
             AgentStatus::Idle,
             AgentStatus::Working,
             AgentStatus::Blocked,
+            AgentStatus::Error,
             AgentStatus::Done,
             AgentStatus::Unknown,
         ] {
@@ -150,9 +165,25 @@ mod tests {
     /// record maps to it.
     #[test]
     fn no_core_word_maps_to_waiting() {
-        for word in ["idle", "working", "done", "waiting", "blocked", ""] {
+        for word in ["idle", "working", "done", "waiting", "blocked", "error", ""] {
             assert_ne!(agent_status_from_word(word), AgentStatus::Waiting);
         }
+    }
+
+    #[test]
+    fn error_is_first_class_urgent_status() {
+        let palette = Palette::catppuccin();
+        assert_eq!(agent_status_from_word("error"), AgentStatus::Error);
+        assert!(AgentStatus::Error.needs_attention());
+        assert_eq!(status_text(AgentStatus::Error), "error");
+        assert_eq!(status_color(AgentStatus::Error, &palette), palette.red);
+        assert_eq!(
+            status_icon(AgentStatus::Error, StatusIndicatorStyle::Dots),
+            "●"
+        );
+        let sym = status_icon(AgentStatus::Error, StatusIndicatorStyle::Symbols);
+        assert_eq!(sym, "!");
+        assert_eq!(unicode_width::UnicodeWidthStr::width(sym), 1);
     }
 
     #[test]

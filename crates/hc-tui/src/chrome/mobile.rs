@@ -212,17 +212,28 @@ fn render_header_button(
             .bg(palette.surface0)
             .add_modifier(Modifier::BOLD),
     );
-    if snapshot
+    let urgent = if snapshot
         .agents
         .iter()
         .any(|agent| agent.agent_status == AgentStatus::Blocked)
     {
+        Some(AgentStatus::Blocked)
+    } else if snapshot
+        .agents
+        .iter()
+        .any(|agent| agent.agent_status == AgentStatus::Error)
+    {
+        Some(AgentStatus::Error)
+    } else {
+        None
+    };
+    if let Some(status) = urgent {
         put_text(
             buffer,
             area.right().saturating_sub(1),
             area.y,
             1,
-            status_icon(AgentStatus::Blocked, config.status_indicators),
+            status_icon(status, config.status_indicators),
             Style::default().fg(palette.red).bg(palette.surface0),
         );
     }
@@ -270,6 +281,7 @@ fn render_agent_summary(
 ) {
     let counts = [
         (AgentStatus::Blocked, "blocked"),
+        (AgentStatus::Error, "error"),
         (AgentStatus::Done, "done"),
         (AgentStatus::Working, "working"),
         (AgentStatus::Waiting, "waiting"),
@@ -287,7 +299,7 @@ fn render_agent_summary(
         )
     });
     let total = counts.iter().map(|(_, _, count)| count).sum::<usize>();
-    let pending = counts[..4].iter().map(|(_, _, count)| count).sum::<usize>();
+    let pending = counts[..5].iter().map(|(_, _, count)| count).sum::<usize>();
     if total == 0 {
         put_text(
             buffer,
@@ -323,7 +335,10 @@ fn render_agent_summary(
             continue;
         }
         let symbol = match (config.status_indicators, status) {
-            (crate::config::StatusIndicatorStyle::Dots, AgentStatus::Blocked) => Some("◉"),
+            (
+                crate::config::StatusIndicatorStyle::Dots,
+                AgentStatus::Blocked | AgentStatus::Error,
+            ) => Some("◉"),
             (crate::config::StatusIndicatorStyle::Dots, AgentStatus::Done) => Some("●"),
             (crate::config::StatusIndicatorStyle::Dots, _) => None,
             _ => Some(status_icon(status, config.status_indicators)),

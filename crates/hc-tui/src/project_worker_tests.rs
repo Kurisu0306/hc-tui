@@ -78,11 +78,9 @@ fn a_hidden_workers_words_read_as_the_app_reads_a_child_with_no_pane() {
     let hidden = projection(terms.clone(), &[("tab", "t3")], NEST);
     let flat = projection(terms, &[("tab", "t3")], ReadOptions::default());
     for (address, hidden_status, flat_status) in [("t5", AgentStatus::Idle, AgentStatus::Done),
-        ("t6", AgentStatus::Blocked, AgentStatus::Unknown), ("t8", AgentStatus::Blocked, AgentStatus::Working),
+        ("t6", AgentStatus::Error, AgentStatus::Error), ("t8", AgentStatus::Error, AgentStatus::Error),
         ("t9", AgentStatus::Idle, AgentStatus::Done),] {
         assert_eq!(agent_row(&hidden, address).agent_status, hidden_status, "{address} hidden");
-        if address != "t8" {
-            assert_eq!(agent_row(&flat, address).agent_status, flat_status, "{address} flat");
-        }
+        assert_eq!(agent_row(&flat, address).agent_status, flat_status, "{address} flat");
     }
 }

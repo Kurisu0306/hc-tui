@@ -10,7 +10,6 @@ use crate::config::AgentPanelSortConfig;
 
 use super::snapshot::{ClientEndpointId, ClientShellEndpoint, ClientShellSnapshot};
 use super::spans::sidebar_section_heights;
-use super::status::AgentStatus;
 
 /// Key for looking up client-observed status transition times: `(endpoint_id, pane_id)`.
 pub(crate) type StatusSinceKey = (ClientEndpointId, String);
@@ -217,7 +216,7 @@ pub(crate) fn compact_snapshot_agent_counts(snapshot: &ClientShellSnapshot) -> (
             continue;
         }
         total += 1;
-        if agent.agent_status == AgentStatus::Blocked {
+        if agent.agent_status.needs_attention() {
             blocked += 1;
         }
     }

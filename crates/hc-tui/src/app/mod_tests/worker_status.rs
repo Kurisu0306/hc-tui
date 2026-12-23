@@ -66,8 +66,8 @@ async fn waiting_never_surfaces_done_and_error_reaches_the_parents_dots() {
             worker.records.insert("review".into(), status("error"));
         }
         let app = app_of(vec![parent("idle"), worker]);
-        assert_eq!(status_of(&app, "t5"), AgentStatus::Blocked);
-        assert_eq!(dots(&app), (AgentStatus::Blocked, AgentStatus::Blocked));
+        assert_eq!(status_of(&app, "t5"), AgentStatus::Error);
+        assert_eq!(dots(&app), (AgentStatus::Error, AgentStatus::Error));
     }
 }
 

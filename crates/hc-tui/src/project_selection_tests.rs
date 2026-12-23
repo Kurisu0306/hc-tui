@@ -17,8 +17,8 @@ fn selected(term: &Terminal) -> (Option<&str>, AgentStatus, &Status) {
 
 #[test]
 fn unknown_only_remains_a_present_agent() {
-    let mut term = agent("t1", "error");
-    term.status = Some(record("error", "root-app", "root-title"));
+    let mut term = agent("t1", "mystery-a");
+    term.status = Some(record("mystery-a", "root-app", "root-title"));
     term.records.insert(
         "child".into(),
         record("future-state", "child-app", "child-title"),
@@ -48,20 +48,38 @@ fn known_winner_supplies_state_metadata_and_its_record_identity() {
         (
             "working",
             "error",
+            Some("child"),
+            AgentStatus::Error,
+            Some("child"),
+            7,
+        ),
+        ("error", "working", None, AgentStatus::Error, None, 6),
+        ("error", "idle", None, AgentStatus::Error, None, 6),
+        (
+            "idle",
+            "error",
+            Some("child"),
+            AgentStatus::Error,
+            Some("child"),
+            7,
+        ),
+        ("blocked", "error", None, AgentStatus::Blocked, None, 6),
+        (
+            "error",
+            "blocked",
+            Some("child"),
+            AgentStatus::Blocked,
+            Some("child"),
+            7,
+        ),
+        (
+            "idle",
+            "future-state",
             None,
-            AgentStatus::Working,
+            AgentStatus::Idle,
             Some("child"),
             6,
         ),
-        (
-            "error",
-            "working",
-            Some("child"),
-            AgentStatus::Working,
-            None,
-            7,
-        ),
-        ("idle", "error", None, AgentStatus::Idle, Some("child"), 6),
         (
             "future-state",
             "working",
@@ -125,7 +143,9 @@ fn equal_urgency_prefers_root_then_sorted_named_record() {
 
 #[test]
 fn known_words_keep_raw_sidebar_order_including_working_before_done() {
-    let words = ["blocked", "working", "ready", "finished", "done", "idle"];
+    let words = [
+        "blocked", "error", "working", "ready", "finished", "done", "idle",
+    ];
     for root in words {
         for child in words {
             let mut term = agent("t1", root);

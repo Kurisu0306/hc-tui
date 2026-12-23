@@ -40,15 +40,17 @@ fn replace(app: &mut App, generation: u64, term: &CoreTerminal) {
 
 #[tokio::test]
 async fn agent_border_uses_the_same_selected_record_as_the_snapshot() {
-    let mut term = agent("t1", "working");
-    term.status = Some(record("working", "root-app", "root-title"));
-    term.records
-        .insert("child".into(), record("error", "child-app", "child-title"));
+    let mut term = agent("t1", "idle");
+    term.status = Some(record("idle", "root-app", "root-title"));
+    term.records.insert(
+        "child".into(),
+        record("future-state", "child-app", "child-title"),
+    );
     term.labels
         .insert("herdr.title".into(), "manual-title".into());
     let mut app = app_with(term.clone());
     let row = &app.projection.snapshot.agents[0];
-    assert_eq!(row.agent_status, AgentStatus::Working);
+    assert_eq!(row.agent_status, AgentStatus::Idle);
     assert_eq!(row.agent.as_deref(), Some("root-app"));
     assert_eq!(row.title.as_deref(), Some("root-title"));
     assert_eq!(border_label(&app, "t1").as_deref(), Some("root-title"));
@@ -62,6 +64,32 @@ async fn agent_border_uses_the_same_selected_record_as_the_snapshot() {
     replace(&mut app, 3, &term);
     assert!(app.projection.snapshot.agents.is_empty());
     assert_eq!(border_label(&app, "t1").as_deref(), Some("child-title"));
+}
+
+#[tokio::test]
+async fn error_record_beats_auxiliary_idle_or_working_in_snapshot_and_border() {
+    let mut term = agent("t1", "error");
+    term.status = Some(record("error", "pi", "pi failed"));
+    term.records
+        .insert("witness".into(), record("idle", "witness-app", "witness"));
+    let mut app = app_with(term.clone());
+    let row = &app.projection.snapshot.agents[0];
+    assert_eq!(row.agent_status, AgentStatus::Error);
+    assert_eq!(row.agent.as_deref(), Some("pi"));
+    assert_eq!(row.title.as_deref(), Some("pi failed"));
+    assert_eq!(border_label(&app, "t1").as_deref(), Some("pi failed"));
+
+    term.status = Some(record("working", "root-app", "root-title"));
+    term.records.insert(
+        "witness".into(),
+        record("error", "child-app", "child-error"),
+    );
+    replace(&mut app, 2, &term);
+    let row = &app.projection.snapshot.agents[0];
+    assert_eq!(row.agent_status, AgentStatus::Error);
+    assert_eq!(row.agent.as_deref(), Some("child-app"));
+    assert_eq!(row.title.as_deref(), Some("child-error"));
+    assert_eq!(border_label(&app, "t1").as_deref(), Some("child-error"));
 }
 
 #[tokio::test]

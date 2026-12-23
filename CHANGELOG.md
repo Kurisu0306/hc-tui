@@ -8,6 +8,7 @@ All notable changes to hc-tui are documented here. The format follows
 
 ### Fixed
 
+- OSC 7501 `error` status records now map to a first-class urgent `Error` status (red `●` / `!`, ranked right behind `Blocked` and above `Done`/`Working`/`Idle`) instead of `Unknown`, preventing auxiliary named records (such as `idle` or `working`) from overriding and hiding agent failures in the sidebar, tab/workspace dots, pane borders, navigator, and mobile summary.
 - Locally owned panes no longer show a spurious `"Terminal uses a different size"` banner when toggling alternate screen with `ui.pane_scrollbars = true`, when closing a split pane via `Ctrl+D` / shell exit, or when inventory publishes a newly created terminal while its attach is still opening (#171).
 
 ## 0.1.53 — 2026-12-23

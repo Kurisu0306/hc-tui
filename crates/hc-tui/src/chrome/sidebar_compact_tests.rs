@@ -5,6 +5,7 @@ use ratatui::layout::Rect;
 
 use super::*;
 use crate::chrome::snapshot::{ClientEndpointStatus, ClientShellAgent, ClientShellWorkspace};
+use crate::chrome::status::AgentStatus;
 
 fn dummy_workspace(id: &str) -> ClientShellWorkspace {
     ClientShellWorkspace {
@@ -244,10 +245,17 @@ fn snapshot_and_endpoint_agent_counts_include_all_rendered_scope_agents() {
         dummy_agent("p1", "w1", AgentStatus::Working),
         dummy_agent("p2", "w1", AgentStatus::Blocked),
         dummy_agent("p3", "w1", AgentStatus::Idle),
+        dummy_agent("p4", "w1", AgentStatus::Error),
         dummy_agent("orphan", "missing-ws", AgentStatus::Blocked),
     ];
-    snap.agent_order = vec!["p1".into(), "p2".into(), "p3".into(), "orphan".into()];
-    assert_eq!(compact_snapshot_agent_counts(&snap), (3, 1));
+    snap.agent_order = vec![
+        "p1".into(),
+        "p2".into(),
+        "p3".into(),
+        "p4".into(),
+        "orphan".into(),
+    ];
+    assert_eq!(compact_snapshot_agent_counts(&snap), (4, 2));
 
     let endpoints = vec![
         ClientShellEndpoint {
@@ -269,5 +277,5 @@ fn snapshot_and_endpoint_agent_counts_include_all_rendered_scope_agents() {
             agent_recency: HashMap::new(),
         },
     ];
-    assert_eq!(compact_endpoint_agent_counts(&endpoints), (3, 1));
+    assert_eq!(compact_endpoint_agent_counts(&endpoints), (4, 2));
 }

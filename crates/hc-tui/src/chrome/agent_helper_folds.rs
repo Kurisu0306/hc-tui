@@ -1,13 +1,13 @@
 //! Pure worker-helper folding and collapsible `idle` group entry builder
 //! shared by single-endpoint and multi-endpoint expanded agent panels.
 //!
-//! Connector invariant for `Blocked` peek-through:
+//! Connector invariant for urgent (`Blocked`/`Error`) peek-through:
 //! - Raw tree depths are sanitized first by `agent_nesting::depths_by_group`
 //!   (handling cycles, missing parents, out-of-order parents, and duplicate ids).
-//! - Under a folded parent row `P`, every descendant with `AgentStatus::Blocked`
+//! - Under a folded parent row `P`, every descendant with `Blocked` or `Error`
 //!   remains visible inside `P`'s subtree at effective depth
 //!   `nearest_visible_ancestor.eff_depth + 1`.
-//! - All remaining hidden non-`Blocked` descendants under folded `P` collapse
+//! - All remaining hidden non-urgent descendants under folded `P` collapse
 //!   into one summary row (`▸ +1 helper` / `▸ +N helpers`) at `P.eff_depth + 1`
 //!   (omitted when `hidden_count == 0`).
 //! - Passing the resulting visible effective depths to `agent_nesting::levels`
@@ -335,9 +335,9 @@ fn emit_subtree(
         return;
     }
 
-    // Folded parent: keep every `Blocked` descendant visible under its
-    // nearest visible ancestor and collapse remaining hidden non-`Blocked`
-    // descendants into one summary row at `eff_depth + 1`.
+    // Folded parent: keep every attention-needing (`Blocked` or `Error`)
+    // descendant visible under its nearest visible ancestor and collapse
+    // remaining hidden descendants into one summary row at `eff_depth + 1`.
     let mut vis_stack = vec![(raw_depths[input_index], eff_depth)];
     let mut peek_slots = Vec::new();
     let mut hidden_count = 0usize;
@@ -348,7 +348,7 @@ fn emit_subtree(
             vis_stack.pop();
         }
         let desc = &items[desc_index];
-        if desc.status == AgentStatus::Blocked {
+        if desc.status.needs_attention() {
             let child_eff = vis_stack.last().map_or(eff_depth + 1, |(_, d)| *d + 1);
             vis_stack.push((desc_depth, child_eff));
             peek_slots.push((
