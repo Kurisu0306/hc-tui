@@ -6,6 +6,8 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.55 — 2026-12-23
+
 ### Fixed
 
 - Update modal `OUTPUT` box and fenced code rows now paint `surface1` across every cell from the leading space through the text, wrapped continuation indents, and right-edge padding instead of leaving text cells on the modal `overlay` background (#172).
