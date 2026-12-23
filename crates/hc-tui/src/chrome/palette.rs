@@ -355,6 +355,18 @@ mod tests {
         assert_eq!(palette.accent, Color::Rgb(137, 180, 250));
     }
 
+    /// The sidebar keeps the terminal's background, so what is drawn over it has to differ from
+    /// the background a terminal in the same theme has.
+    #[test]
+    fn the_default_theme_shows_on_a_terminal_in_the_same_theme() {
+        let palette = Palette::catppuccin();
+        let mocha_base = Color::Rgb(30, 30, 46);
+        assert_eq!(palette.sidebar_bg, Color::Reset);
+        assert_ne!(palette.active_row_bg, mocha_base);
+        assert_ne!(palette.surface_dim, mocha_base);
+        assert_ne!(palette.active_row_bg, palette.selection_bg);
+    }
+
     #[test]
     fn parse_color_accepts_hex_named_and_reset() {
         assert_eq!(parse_color("#ff0000"), Color::Rgb(255, 0, 0));

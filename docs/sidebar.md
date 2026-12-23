@@ -23,8 +23,15 @@ record; it does not define the displayed sidebar order.
 The winning record supplies the agent's application and reported title.
 Unknown words and extension fields remain in the protocol inventory. The
 renderer consumes herdr's status vocabulary, with the exact mapping recorded
-in [parity](parity.md#status-vocabulary). Record names, `source` extensions,
-progress and blocked-kind fields do not add hc-tui-specific badges.
+in [parity](parity.md#status-vocabulary). Record names, `source` extensions
+and progress do not add hc-tui-specific badges.
+
+A `blocked` or `error` agent has stopped, and its row says why: the winning
+record's message, else what it is blocked on (`needs permission`, `has a
+question`, `needs sign-in`). The `state_reason` token of `[ui.sidebar.agents]
+rows` places it; the default rows give it a line of its own, which an agent
+that has not stopped, or gave no reason, does not have. The sidebar cuts a long
+reason; the "Go to" overlay shows the selected agent's in its footer.
 
 There is one deliberate exception to "no inferred status": **Waiting**, an
 overlay that stands in for a shown `Idle` — never a core word, never a core
@@ -109,7 +116,7 @@ Set it to `false` to keep workers as tabs as before.
   reported and terminal titles stay, and its address never stands in for a
   title. A name shown in one slot is not repeated in the `agent` slot, so a
   worker with no reporter is a one-line row with the default rows.
-- Its status reads `done` as idle and `error` as blocked, and its parent's
+- Its status reads `done` as idle, and its parent's
   tab and space dots take the most urgent status of the parent and its
   workers. By priority, and in previous/next agent, a row ranks by the most
   urgent status among itself and its workers.
@@ -148,8 +155,8 @@ labels.
 ## Attention, seen state and order
 
 Herdr's display priority is `Blocked > Done > Working > Idle > Unknown`;
-hc-tui inserts the Waiting overlay between Working and Idle (it never
-outranks real work). Workspace and tab aggregates use that priority. The
+hc-tui inserts Error between Blocked and Done, and the Waiting overlay between
+Working and Idle (it never outranks real work). Workspace and tab aggregates use that priority. The
 default agent sort is `spaces`, as herdr's is; `agent_panel_sort = "priority"`
 lists the most urgent agent first.
 
@@ -174,12 +181,18 @@ With mouse capture on and agents in two or more spaces, a strip of chips
 sits under the `agents` title: `all`, then one chip per space name that has
 agents. Clicking a chip narrows the list, the agent keys and the switcher to
 that space; clicking it again, or `all`, returns to every space. A chip takes
-its space's colour while an agent there is blocked or done. The filter lasts
+its space's colour while an agent there is blocked, in error or done. The filter lasts
 for the run and is never saved. A filter whose space has closed does nothing.
 
 Each agent row shows, at its right edge, how long ago the agent's status last
 changed: `now`, `5m`, `3h` or `2d`. The time is the core's `status_ms`. A row
 too narrow to keep eight columns of text beside it shows no age.
+
+A spaces or agents list that does not fit gives its last line to a count of
+what is out of view, `↑ 2  ↓ 3 ×`: how many entries above and below, each with
+the mark of its most urgent one when that is blocked, in error or done. A list
+of four lines or fewer keeps them all for its entries. Space headers are not
+counted.
 
 `[ui.sidebar] layout = "tree"` replaces the two panels of a single machine's
 expanded sidebar with one list: every space name once, with its agents

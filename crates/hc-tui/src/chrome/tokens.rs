@@ -16,6 +16,7 @@ pub(crate) enum ResolvedTokenKind {
     StateIcon,
     AgentIcon(&'static str),
     StateText(String),
+    StateReason(String),
     Machine(String),
     Workspace(String),
     Tab(String),
@@ -31,6 +32,7 @@ impl ResolvedTokenKind {
     fn text_value(&self) -> Option<&str> {
         match self {
             Self::StateText(value)
+            | Self::StateReason(value)
             | Self::Machine(value)
             | Self::Workspace(value)
             | Self::Tab(value)
@@ -51,6 +53,7 @@ impl ResolvedToken {
 }
 
 pub(crate) struct AgentTokenContext<'a> {
+    pub(crate) reason: Option<&'a str>,
     pub(crate) machine: Option<&'a str>,
     pub(crate) workspace: &'a str,
     pub(crate) tab: Option<&'a str>,
@@ -83,6 +86,9 @@ pub(crate) fn agent_rows(
                         AgentSidebarToken::StateText => {
                             Some(ResolvedTokenKind::StateText(state_text.to_string()))
                         }
+                        AgentSidebarToken::StateReason => context
+                            .reason
+                            .map(|value| ResolvedTokenKind::StateReason(value.to_string())),
                         AgentSidebarToken::Machine => context
                             .machine
                             .map(|value| ResolvedTokenKind::Machine(value.to_string())),

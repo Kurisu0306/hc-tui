@@ -132,6 +132,8 @@ pub struct ClientShellAgent {
     pub terminal_title: Option<String>,
     pub terminal_title_stripped: Option<String>,
     pub agent_status: AgentStatus,
+    /// Why a blocked or failed agent stopped, when it reports that.
+    pub reason: Option<String>,
     pub state_change_seq: u64,
     /// When the agent's status last changed, ms since the epoch, as its core stamped it.
     pub state_changed_at_ms: Option<u64>,

@@ -66,13 +66,15 @@ adapt its word to the reference presentation:
 | `idle` | Idle when acknowledged; Done after an unacknowledged completion |
 | `done` | Idle without an unseen authoritative completion marker; Done with one |
 | `ready`, `finished` | Legacy display aliases do not establish completion without a core marker |
-| `error` or an unfamiliar word | Unknown; the reference has no separate error/unfamiliar-word status |
+| `error` | Error, a status of this fork; the reference shows it as Unknown |
+| An unfamiliar word | Unknown; the reference has no separate unfamiliar-word status |
 | No report | No agent status inferred from terminal contents |
 
 The record's raw word and extensions stay in the inventory. The reference
-renderer supplies status glyphs, colors, text and aggregate priority. A
-record name, `source`, progress or blocked kind does not introduce a new
-badge format. Unknown words must not be guessed to mean working or blocked.
+renderer supplies status glyphs, colors, text and aggregate priority, except
+for Error: `!` in red, between Blocked and Done. A record name, `source` or
+progress does not introduce a new badge format; a stopped agent's message or
+blocked kind is its own line (see [sidebar semantics](sidebar.md)). Unknown words must not be guessed to mean working or blocked.
 
 ## Core facts and replacements
 
@@ -838,9 +840,8 @@ Everything else on the compared surfaces still diffs normally.
     have, else the `pane` and terminal-title slots, else `agent`. In the
     `workspace` slot the row's `tab` is empty, since it would be the
     parent's. A name shown in one slot is not repeated in the `agent` slot.
-  - **Status.** For a worker with no pane, `done` reads as idle and `error`
-    as blocked, so a helper finishing does not mark its parent's tab as
-    finished-unseen. The parent's tab and space dots take the most urgent
+  - **Status.** For a worker with no pane, `done` reads as idle, so a helper
+    finishing does not mark its parent's tab as finished-unseen. The parent's tab and space dots take the most urgent
     status of the parent and its workers. In the priority panel, and in
     previous/next agent, a row ranks by the most urgent status among itself
     and its workers, at any depth. Whether the app's own tab and space dots
@@ -883,8 +884,7 @@ Everything else on the compared surfaces still diffs normally.
     builds trees only under listed agents. One parent's workers do not fold.
   - The popup says `blocked` where the app's peek says `needs you`, and
     shows the mapped status: a raw `done` reads `idle` here, where the
-    app's peek shows `finished`, and a raw `error` reads `blocked`, where
-    it shows `error`.
+    app's peek shows `finished`.
 - **Persistent float default for a shell popup.** Deliberate: an hc-tui
   `[[keys.command]]` with `type = "popup"` whose command is a bare
   interactive shell is the tab's persistent float unless the entry says

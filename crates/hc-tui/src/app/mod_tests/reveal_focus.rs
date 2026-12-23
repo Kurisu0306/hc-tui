@@ -279,3 +279,38 @@ async fn a_tab_switch_reveals_the_right_machines_row() {
         agent_body_text(&app, &backend)
     );
 }
+
+/// Every sidebar list says what it hides: the spaces, the agents under them, and the tree that
+/// holds both.
+#[tokio::test]
+async fn long_sidebar_lists_count_what_is_out_of_view() {
+    let terms = (1..=30)
+        .map(|n| {
+            let mut term = agent(
+                &format!("t{n}"),
+                if n == 30 { "blocked" } else { "working" },
+            );
+            term.pid = Some(1);
+            term.created_ms = n;
+            term.labels
+                .insert("herdr.space".into(), format!("space-{n:02}"));
+            term
+        })
+        .collect();
+    let mut app = app_with_terms(terms);
+    app.shell.mouse_capture = false;
+    app.refresh_projection();
+    let hints = |app: &mut App| {
+        screen_lines(&draw_to(app, 120, 30))
+            .into_iter()
+            .filter(|line| line.contains(" more ×"))
+            .count()
+    };
+    assert_eq!(hints(&mut app), 2);
+    app.shell.sidebar_tree = true;
+    assert_eq!(hints(&mut app), 1);
+    // With several machines the panels are drawn by other code.
+    app.view.machines = Some(vec![machine("box", "connected")]);
+    app.refresh_projection();
+    assert_eq!(hints(&mut app), 2);
+}

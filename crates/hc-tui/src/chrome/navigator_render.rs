@@ -20,6 +20,7 @@ use super::{
     popup_frame::{PopupChrome, open_from_border_size, overlay_bg},
     render::{display_width, put_right_text, put_text},
     scroll::{self, ScrollMetrics},
+    search_marks,
     snapshot::{ClientEndpointId, ClientEndpointStatus, ClientShellEndpoint},
     status::{AgentStatus, panel_contrast_fg, status_color, status_icon, status_text},
     text_editor,
@@ -83,6 +84,7 @@ pub(crate) fn render_navigator_overlay_with_shadow(
             " / {}",
             match f {
                 NavigatorFilter::Blocked => "blocked",
+                NavigatorFilter::Error => "error",
                 NavigatorFilter::Working => "working",
                 NavigatorFilter::Idle => "idle",
                 NavigatorFilter::Done => "done",
@@ -243,6 +245,18 @@ pub(crate) fn render_navigator_overlay_with_shadow(
             &label,
             st,
         );
+        let mark_style = if r.stale || ix == selected {
+            Style::default().add_modifier(Modifier::UNDERLINED)
+        } else {
+            Style::default()
+                .fg(p.accent)
+                .add_modifier(Modifier::UNDERLINED)
+        };
+        let mark = |b: &mut Buffer, x: u16, right: u16, text: &str| {
+            search_marks::mark(b, (x, rect.y, right), text, &n.query, mark_style)
+        };
+        let label_x = rect.x + display_width(&label) - display_width(&r.label);
+        mark(b, label_x, rect.right() - columns, &r.label);
         if is_pane {
             put_text(
                 b,
@@ -278,14 +292,12 @@ pub(crate) fn render_navigator_overlay_with_shadow(
                 st.fg(p.overlay0)
             };
             if columns > 0 {
-                put_text(
-                    b,
-                    rect.right() - columns + 1,
-                    rect.y,
-                    11,
-                    r.agent.as_deref().unwrap_or("terminal"),
-                    meta_style,
-                );
+                let x = rect.right() - columns + 1;
+                let agent = r.agent.as_deref().unwrap_or("terminal");
+                put_text(b, x, rect.y, 11, agent, meta_style);
+                if r.agent.is_some() {
+                    mark(b, x, x + 11, agent);
+                }
             }
             if columns == 24 {
                 put_text(
@@ -298,7 +310,11 @@ pub(crate) fn render_navigator_overlay_with_shadow(
                     } else {
                         "shell"
                     },
-                    meta_style,
+                    if status.needs_attention() {
+                        status_style
+                    } else {
+                        meta_style
+                    },
                 );
             }
         }
@@ -336,29 +352,36 @@ pub(crate) fn render_navigator_overlay_with_shadow(
                 rect.width.saturating_sub(label_width.saturating_add(1)),
                 1,
             );
-            put_right_text(b, meta, rect.y, &r.meta, st)
+            put_right_text(b, meta, rect.y, &r.meta, st);
+            let x = meta.right() - display_width(&r.meta).min(meta.width);
+            mark(b, x, meta.right(), &r.meta);
         }
     }
     if let Some(track) = scrollbar {
         scroll::render_scrollbar_buffer(b, metrics, track, p.overlay0, p.overlay1, "▐");
     }
     if let Some(r) = rows.get(selected) {
-        put_text(
-            b,
-            i.x,
-            i.bottom() - 3,
-            i.width,
-            &format!(" {}", r.detail),
-            Style::default().fg(p.subtext0).bg(bg),
-        );
-        put_text(
-            b,
-            i.x,
-            i.bottom() - 2,
-            i.width,
-            &format!(" {}", r.meta),
-            Style::default().fg(p.overlay0).bg(bg),
-        );
+        // The sidebar has room for the start of a reason only; here it takes the first line and
+        // the two others share the second.
+        let quiet = Style::default().fg(p.overlay0).bg(bg);
+        let lines = match (&r.reason, r.status) {
+            (Some(reason), Some(status)) => [
+                (
+                    format!(" {} {reason}", status_dot(status)),
+                    quiet.fg(status_color(status, p)),
+                ),
+                (format!(" {} · {}", r.detail, r.meta), quiet),
+            ],
+            _ => [
+                (format!(" {}", r.detail), quiet.fg(p.subtext0)),
+                (format!(" {}", r.meta), quiet),
+            ],
+        };
+        for ((line, style), y) in lines.into_iter().zip(i.bottom() - 3..) {
+            put_text(b, i.x, y, i.width, &line, style);
+            let style = Style::default().add_modifier(Modifier::UNDERLINED);
+            search_marks::mark(b, (i.x, y, i.right()), &line, &n.query, style);
+        }
     }
     put_text(
         b,
@@ -368,7 +391,7 @@ pub(crate) fn render_navigator_overlay_with_shadow(
         if n.search_focused {
             " search type · move ↑↓/ctrl+n/p · open enter · back esc"
         } else {
-            " ↑↓/j/k rows · ←→ workspace · / search · a/b/w/i/d filter · enter open · esc close"
+            " ↑↓/j/k rows · ←→ workspace · / search · a/b/e/w/i/d filter · enter open · esc close"
         },
         Style::default().fg(p.overlay0).bg(bg),
     );

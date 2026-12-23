@@ -406,3 +406,47 @@ async fn typed_text_never_leaks_to_the_pane_while_open() {
     app.on_input(input::UiEvent::Paste(b"work".to_vec()), 120);
     assert_eq!(app.navigator.as_ref().unwrap().query.as_str(), "work");
 }
+
+/// `e` lists the failed agents, the footer says why the selected one stopped, and a search marks
+/// what it matched.
+#[tokio::test]
+async fn failed_agents_have_a_filter_and_a_reason_and_matches_are_marked() {
+    use ratatui::style::Modifier;
+    let mut app = app_nav();
+    let mut terms: Vec<_> = app.view.inventory.terminals().values().cloned().collect();
+    let t1 = terms.iter_mut().find(|t| t.address == "t1").unwrap();
+    let status = t1.status.as_mut().unwrap();
+    status.state = "error".into();
+    status.msg = "rate limited".into();
+    let seq = app.view.inventory.seq() + 1;
+    app.view.inventory_mut().replace(seq, terms);
+    app.reconcile_published_view();
+    open(&mut app);
+    key(&mut app, Key::Char('e'));
+    let body = screen(&mut app).join("\n");
+    assert!(body.contains("/ error"), "{body}");
+    assert!(body.contains("1 terminal"), "{body}");
+    assert!(body.contains(" ! rate limited"), "{body}");
+
+    key(&mut app, Key::Char('/'));
+    for ch in "work".chars() {
+        key(&mut app, Key::Char(ch));
+    }
+    let backend = draw_to(&mut app, 120, 40);
+    let marked = app
+        .navigator_hits
+        .rows
+        .iter()
+        .map(|(rect, _)| {
+            (rect.x..rect.right())
+                .filter(|x| {
+                    backend.buffer()[(*x, rect.y)]
+                        .modifier
+                        .contains(Modifier::UNDERLINED)
+                })
+                .map(|x| backend.buffer()[(x, rect.y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>();
+    assert!(marked.contains(&"work".to_owned()), "{marked:?}");
+}

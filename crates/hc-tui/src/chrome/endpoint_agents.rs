@@ -10,7 +10,7 @@ use super::agent_folds::AgentFolds;
 use super::endpoints::aggregate_agent_rows;
 use super::render::{ShellHitMap, put_text};
 use super::snapshot::{ClientEndpointId, ClientShellEndpoint};
-use super::status::{status_color, status_icon};
+use super::status::{AgentStatus, status_color, status_icon};
 
 pub(crate) fn render_collapsed(
     buffer: &mut Buffer,
@@ -106,7 +106,7 @@ pub(crate) fn render_expanded(
         hits,
         target,
         PanelEntry::lines,
-        PanelEntry::is_header,
+        PanelEntry::status,
         |buffer, rect, entry, hits| match entry {
             PanelEntry::Space {
                 endpoint_id,
@@ -218,8 +218,14 @@ impl PanelEntry {
         }
     }
 
-    fn is_header(&self) -> bool {
-        matches!(self, PanelEntry::Space { .. })
+    /// The agent's status, `None` for a header. What a machine out of reach last said asks for
+    /// nothing now.
+    fn status(&self) -> Option<AgentStatus> {
+        match self {
+            PanelEntry::Space { .. } => None,
+            PanelEntry::Agent(row) if row.stale => Some(AgentStatus::Unknown),
+            PanelEntry::Agent(row) => Some(row.agent.status),
+        }
     }
 }
 

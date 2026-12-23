@@ -47,6 +47,8 @@ pub(crate) mod popup_geometry;
 pub(crate) mod release_notes;
 pub mod render;
 pub mod scroll;
+pub(crate) mod scroll_hint;
+pub(crate) mod search_marks;
 pub(crate) mod selection_highlight;
 pub(crate) mod settings;
 pub(crate) mod settings_render;

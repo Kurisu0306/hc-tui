@@ -16,7 +16,7 @@ fn selected(term: &Terminal) -> (Option<&str>, AgentStatus, &Status) {
 }
 
 #[test]
-fn unknown_only_remains_a_present_agent() {
+fn an_agent_without_a_known_word_remains_present() {
     let mut term = agent("t1", "error");
     term.status = Some(record("error", "root-app", "root-title"));
     term.records.insert(
@@ -26,11 +26,11 @@ fn unknown_only_remains_a_present_agent() {
     let (id, state, status) = selected(&term);
     assert_eq!(
         (id, state, status.app.as_str()),
-        (None, AgentStatus::Unknown, "root-app")
+        (None, AgentStatus::Error, "root-app")
     );
     let snapshot = endpoint_snapshot(&[&term], Some("t1"), 1, 1);
     assert_eq!(snapshot.agents.len(), 1);
-    assert_eq!(snapshot.agents[0].agent_status, AgentStatus::Unknown);
+    assert_eq!(snapshot.agents[0].agent_status, AgentStatus::Error);
     assert_eq!(snapshot.agents[0].title.as_deref(), Some("root-title"));
 
     term.status = None;
@@ -48,20 +48,20 @@ fn known_winner_supplies_state_metadata_and_its_record_identity() {
         (
             "working",
             "error",
-            None,
-            AgentStatus::Working,
             Some("child"),
-            6,
-        ),
-        (
-            "error",
-            "working",
+            AgentStatus::Error,
             Some("child"),
-            AgentStatus::Working,
-            None,
             7,
         ),
-        ("idle", "error", None, AgentStatus::Idle, Some("child"), 6),
+        ("error", "working", None, AgentStatus::Error, None, 6),
+        (
+            "idle",
+            "error",
+            Some("child"),
+            AgentStatus::Error,
+            Some("child"),
+            7,
+        ),
         (
             "future-state",
             "working",
@@ -125,7 +125,9 @@ fn equal_urgency_prefers_root_then_sorted_named_record() {
 
 #[test]
 fn known_words_keep_raw_sidebar_order_including_working_before_done() {
-    let words = ["blocked", "working", "ready", "finished", "done", "idle"];
+    let words = [
+        "blocked", "error", "working", "ready", "finished", "done", "idle",
+    ];
     for root in words {
         for child in words {
             let mut term = agent("t1", root);
@@ -143,4 +145,38 @@ fn known_words_keep_raw_sidebar_order_including_working_before_done() {
     term.records
         .insert("child".into(), record("working", "child", "child-title"));
     assert_eq!(selected(&term).0, Some("child"));
+}
+
+/// Why an agent stopped comes from the record that says it stopped: its
+/// message, else what it is blocked on. Any other state has no reason.
+#[test]
+fn a_stopped_agent_carries_its_reason() {
+    for (state, kind, msg, reason) in [
+        (
+            "blocked",
+            Some("permission"),
+            "Run\ncargo test",
+            Some("Run cargo test"),
+        ),
+        ("blocked", Some("permission"), " ", Some("needs permission")),
+        ("blocked", Some("question"), "", Some("has a question")),
+        ("blocked", Some("auth"), "", Some("needs sign-in")),
+        ("blocked", Some("future"), "", Some("future")),
+        ("blocked", None, "", None),
+        ("error", None, "rate limited", Some("rate limited")),
+        ("working", None, "reading", None),
+        ("done", None, "all green", None),
+    ] {
+        let mut term = agent("t1", "idle");
+        let mut stopped = record(state, "codex", "title");
+        stopped.kind = kind.map(str::to_owned);
+        stopped.msg = msg.into();
+        term.records.insert("job".into(), stopped);
+        let snapshot = endpoint_snapshot(&[&term], Some("t1"), 1, 1);
+        assert_eq!(
+            snapshot.agents[0].reason.as_deref(),
+            reason,
+            "{state} {kind:?} {msg:?}"
+        );
+    }
 }

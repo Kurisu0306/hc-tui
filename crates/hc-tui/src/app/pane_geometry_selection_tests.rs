@@ -40,15 +40,18 @@ fn replace(app: &mut App, generation: u64, term: &CoreTerminal) {
 
 #[tokio::test]
 async fn agent_border_uses_the_same_selected_record_as_the_snapshot() {
-    let mut term = agent("t1", "working");
-    term.status = Some(record("working", "root-app", "root-title"));
-    term.records
-        .insert("child".into(), record("error", "child-app", "child-title"));
+    let mut term = agent("t1", "idle");
+    term.status = Some(record("idle", "root-app", "root-title"));
+    // An unfamiliar word outranks `idle` as a raw report, but not as an agent's state.
+    term.records.insert(
+        "child".into(),
+        record("future-state", "child-app", "child-title"),
+    );
     term.labels
         .insert("herdr.title".into(), "manual-title".into());
     let mut app = app_with(term.clone());
     let row = &app.projection.snapshot.agents[0];
-    assert_eq!(row.agent_status, AgentStatus::Working);
+    assert_eq!(row.agent_status, AgentStatus::Idle);
     assert_eq!(row.agent.as_deref(), Some("root-app"));
     assert_eq!(row.title.as_deref(), Some("root-title"));
     assert_eq!(border_label(&app, "t1").as_deref(), Some("root-title"));

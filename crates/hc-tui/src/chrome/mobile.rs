@@ -212,17 +212,21 @@ fn render_header_button(
             .bg(palette.surface0)
             .add_modifier(Modifier::BOLD),
     );
-    if snapshot
-        .agents
-        .iter()
-        .any(|agent| agent.agent_status == AgentStatus::Blocked)
+    if let Some(status) = [AgentStatus::Blocked, AgentStatus::Error]
+        .into_iter()
+        .find(|status| {
+            snapshot
+                .agents
+                .iter()
+                .any(|agent| agent.agent_status == *status)
+        })
     {
         put_text(
             buffer,
             area.right().saturating_sub(1),
             area.y,
             1,
-            status_icon(AgentStatus::Blocked, config.status_indicators),
+            status_icon(status, config.status_indicators),
             Style::default().fg(palette.red).bg(palette.surface0),
         );
     }
@@ -270,6 +274,7 @@ fn render_agent_summary(
 ) {
     let counts = [
         (AgentStatus::Blocked, "blocked"),
+        (AgentStatus::Error, "error"),
         (AgentStatus::Done, "done"),
         (AgentStatus::Working, "working"),
         (AgentStatus::Waiting, "waiting"),
@@ -287,7 +292,7 @@ fn render_agent_summary(
         )
     });
     let total = counts.iter().map(|(_, _, count)| count).sum::<usize>();
-    let pending = counts[..4].iter().map(|(_, _, count)| count).sum::<usize>();
+    let pending = counts[..5].iter().map(|(_, _, count)| count).sum::<usize>();
     if total == 0 {
         put_text(
             buffer,
@@ -325,6 +330,7 @@ fn render_agent_summary(
         let symbol = match (config.status_indicators, status) {
             (crate::config::StatusIndicatorStyle::Dots, AgentStatus::Blocked) => Some("◉"),
             (crate::config::StatusIndicatorStyle::Dots, AgentStatus::Done) => Some("●"),
+            (crate::config::StatusIndicatorStyle::Dots, AgentStatus::Error) => Some("!"),
             (crate::config::StatusIndicatorStyle::Dots, _) => None,
             _ => Some(status_icon(status, config.status_indicators)),
         };
@@ -386,5 +392,35 @@ fn render_agent_summary(
                 .fg(config.palette.overlay0)
                 .bg(config.palette.panel_bg),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sidebar::fixture::{agent, view};
+
+    /// A failed agent is counted, so the header never calls it idle.
+    #[test]
+    fn the_summary_counts_failed_agents() {
+        let terms = vec![agent("t1", "idle"), agent("t2", "error")];
+        let snapshot = crate::project::project(&view(terms, vec![]), None).snapshot;
+        let mut config = crate::chrome::ClientShellConfig::from_config(
+            &crate::config::Config::default(),
+            None,
+            None,
+            std::path::PathBuf::new(),
+        );
+        for style in [
+            crate::config::StatusIndicatorStyle::Dots,
+            crate::config::StatusIndicatorStyle::Symbols,
+        ] {
+            config.status_indicators = style;
+            let area = Rect::new(0, 0, 30, 1);
+            let mut buffer = Buffer::empty(area);
+            render_agent_summary(&mut buffer, area, &snapshot, &config);
+            let line = (0..30).map(|x| buffer[(x, 0)].symbol()).collect::<String>();
+            assert!(line.starts_with(" ! 1 error · "), "{style:?}: {line:?}");
+        }
     }
 }

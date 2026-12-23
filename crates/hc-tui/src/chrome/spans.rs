@@ -88,6 +88,7 @@ pub(crate) fn resolved_token_spans(
         .iter()
         .map(|token| match &token.kind {
             ResolvedTokenKind::StateText(text)
+            | ResolvedTokenKind::StateReason(text)
             | ResolvedTokenKind::Machine(text)
             | ResolvedTokenKind::Workspace(text)
             | ResolvedTokenKind::Tab(text)
@@ -194,6 +195,11 @@ pub(crate) fn resolved_token_spans(
             ResolvedTokenKind::StateText(text) => spans.push(Span::styled(
                 truncate_end(text, budgets[index]),
                 apply_token_style(state_text_style, token.style),
+            )),
+            // The one line of a row that asks for something: as bright as the pane's own text.
+            ResolvedTokenKind::StateReason(text) => spans.push(Span::styled(
+                truncate_end(text, budgets[index]),
+                apply_token_style(Style::default().fg(palette.text), token.style),
             )),
             ResolvedTokenKind::Workspace(text) => spans.push(Span::styled(
                 truncate_end(text, budgets[index]),

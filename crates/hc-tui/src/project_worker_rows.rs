@@ -6,14 +6,31 @@ use crate::structure::Space;
 
 /// A hidden worker's record word as a status, as the Herdr app reads a child
 /// with no pane: a finished child (`done`, `ready`, `finished`) is `Idle`,
-/// not an unseen completion of the parent's tab, and `error` is `Blocked`.
+/// not an unseen completion of the parent's tab.
 /// Every other word reads as it does for any terminal.
 fn hidden_status_from_word(word: &str) -> AgentStatus {
     match word {
         "done" | "ready" | "finished" => AgentStatus::Idle,
-        "error" => AgentStatus::Blocked,
         word => agent_status_from_word(word),
     }
+}
+
+/// Why the program stopped, from the record that says it did: its message,
+/// else what it is blocked on. `None` for a program that has not stopped.
+fn stop_reason(status: &Status) -> Option<String> {
+    if !matches!(status.state.as_str(), "blocked" | "error") {
+        return None;
+    }
+    let text = |value: &str| Some(clean(value).trim().to_owned()).filter(|text| !text.is_empty());
+    text(&status.msg).or_else(|| {
+        let kind = text(status.kind.as_deref()?)?;
+        Some(match kind.as_str() {
+            "permission" => "needs permission".to_owned(),
+            "question" => "has a question".to_owned(),
+            "auth" => "needs sign-in".to_owned(),
+            _ => kind,
+        })
+    })
 }
 
 /// The agent row for `term` in `workspace_id`/`tab_id`. `record` is the
@@ -53,6 +70,7 @@ pub(super) fn agent_row(
             &crate::sidebar::clean(&term.title),
         ),
         agent_status: status,
+        reason: record.and_then(stop_reason),
         // Presentation supplies a rank from origin clocks;
         // timestamps and turns are not chronology facts.
         state_change_seq: 0,
@@ -95,6 +113,7 @@ fn hibernated_row(
             .and_then(crate::chrome::title_text::stripped_terminal_title),
         terminal_title: title,
         agent_status: AgentStatus::Hibernated,
+        reason: None,
         state_change_seq: 0,
         state_changed_at_ms: Some(note.since_ms).filter(|since| *since > 0),
         state_labels: Vec::new(),

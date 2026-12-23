@@ -72,7 +72,7 @@ pub(crate) fn render_sidebar(
     );
 
     let entries = workspace_entries(snapshot, state.collapsed_groups);
-    let body = Rect::new(
+    let mut body = Rect::new(
         workspace_area.x,
         workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
         workspace_area.width,
@@ -110,6 +110,7 @@ pub(crate) fn render_sidebar(
                 .map_or(0, |next| u16::from(!next.indented) * config.spaces.row_gap)
         })
         .collect::<Vec<_>>();
+    let hint = super::scroll_hint::reserve(&mut body, &row_heights, &gaps);
     let mut metrics = super::scroll::list_scroll_metrics(
         &row_heights,
         &gaps,
@@ -204,6 +205,20 @@ pub(crate) fn render_sidebar(
         let track = Rect::new(body.right().saturating_sub(1), body.y, 1, body.height);
         hits.workspace_scrollbar = track;
         super::scroll::render_list_scrollbar(buffer, track, metrics, palette);
+    }
+    if let Some(hint) = hint {
+        let statuses = entries
+            .iter()
+            .map(|entry| {
+                let workspace = snapshot.workspaces.get(entry.index)?;
+                Some(displayed_workspace_status(
+                    snapshot,
+                    workspace,
+                    state.collapsed_groups,
+                ))
+            })
+            .collect::<Vec<_>>();
+        super::scroll_hint::render(buffer, hint, &statuses, metrics, config);
     }
 
     if let Some(row) = state.workspace_drop_indicator_row.filter(|row| {

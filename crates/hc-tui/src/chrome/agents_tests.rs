@@ -409,6 +409,98 @@ fn rows_that_only_name_the_space_go_under_a_header_or_filter() {
     assert_eq!(lines_of(&lone, AgentFolds::none()), [2]);
 }
 
+/// An agent stopped with a reason, named and titled as a real one reports.
+fn stopped(address: &str, word: &str, msg: &str) -> hc_proto::terminal::Terminal {
+    let mut term = spaced(address, word, "S", 0);
+    term.title = format!("title {address}");
+    let status = term.status.as_mut().expect("reported");
+    status.app = "codex".into();
+    status.msg = msg.into();
+    term
+}
+
+#[test]
+fn a_stopped_agent_says_so_and_why_under_its_title() {
+    let terms = vec![
+        stopped("t1", "blocked", "Run cargo test?"),
+        stopped("t2", "error", "rate limited"),
+        stopped("t3", "working", "reading"),
+    ];
+    let snapshot = project(&view(terms, vec![]), None).snapshot;
+    let shell = shell_for(Spaces, true);
+    let (buffer, _, lines) = drawn(&snapshot, &shell, AgentFolds::none(), (30, 14));
+    assert_eq!(
+        lines[3..11],
+        [
+            " × title t1",
+            "   codex · blocked",
+            "   Run cargo test?",
+            " ! title t2",
+            "   codex · error",
+            "   rate limited",
+            " ◐ title t3",
+            "   codex",
+        ]
+    );
+    let palette = &shell.palette;
+    assert_eq!(buffer[(1, 6)].fg, palette.red);
+    assert_eq!(buffer[(11, 7)].fg, palette.red);
+    // Read in this order: the title, the reason, and the rest quieter.
+    assert_eq!(buffer[(3, 3)].fg, palette.subtext0);
+    assert_eq!(buffer[(3, 5)].fg, palette.text);
+    assert_eq!(buffer[(3, 4)].fg, palette.overlay0);
+}
+
+#[test]
+fn a_space_with_a_failed_agent_keeps_its_chip_noticeable() {
+    let terms = vec![spaced("t1", "error", "S", 0), spaced("t2", "idle", "U", 1)];
+    let snapshot = project(&view(terms, vec![]), None).snapshot;
+    let shell = shell_for(Spaces, true);
+    let (buffer, hits, _) = drawn(&snapshot, &shell, AgentFolds::none(), (30, 14));
+    let (chip, _) = hits.extra.agent_filter_chips[1];
+    assert_eq!(buffer[(chip.x + 1, chip.y)].fg, shell.palette.red);
+}
+
+#[test]
+fn a_long_agents_list_counts_what_is_out_of_view() {
+    let words = ["error", "idle", "idle", "idle", "idle", "blocked"];
+    let terms = words
+        .iter()
+        .enumerate()
+        .map(|(index, word)| spaced(&format!("t{index}"), word, "S", index as u64))
+        .collect();
+    let snapshot = project(&view(terms, vec![]), None).snapshot;
+    let mut shell = shell_for(Spaces, true);
+    shell.agents.rows = vec![vec![crate::config::AgentSidebarToken::StateIcon]];
+    let hint = |height: u16, mut scroll: usize| {
+        let area = Rect::new(0, 0, 30, height);
+        let mut buffer = Buffer::empty(area);
+        let mut hits = crate::chrome::render::ShellHitMap::default();
+        super::render_agent_panel(
+            &mut buffer,
+            area,
+            &LOCAL,
+            &snapshot,
+            &shell,
+            AgentFolds::none(),
+            &mut scroll,
+            &mut false,
+            &mut hits,
+        );
+        let line = (0..30)
+            .map(|x| buffer[(x, height - 1)].symbol())
+            .collect::<String>();
+        (line.trim_end().to_owned(), hits.agents.len())
+    };
+    // Three lines of title, five for the list: four agents and the hint.
+    assert_eq!(hint(8, 0), (" ↓ 2 more ×".into(), 4));
+    assert_eq!(hint(8, 1), (" ↑ 1 !  ↓ 1 ×".into(), 4));
+    assert_eq!(hint(8, 9), (" ↑ 2 more !".into(), 4));
+    // A list that fits has no hint, and a very short one keeps its lines for agents.
+    assert_eq!(hint(9, 0), (" ×".into(), 6));
+    assert_eq!(hint(7, 0).1, 4);
+}
+
 /// A hibernated pane: a live shell carrying the note, reporting nothing.
 fn asleep(
     address: &str,

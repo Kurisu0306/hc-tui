@@ -11,11 +11,13 @@ impl Palette {
             accent: Color::Rgb(137, 180, 250),
             panel_bg: Color::Rgb(24, 24, 37),
             sidebar_bg: Color::Reset,
-            active_row_bg: Color::Rgb(30, 30, 46),
+            // The reference has Mocha's own base for these two, which a terminal in the same
+            // theme cannot show.
+            active_row_bg: Color::Rgb(42, 43, 60),
             selection_bg: Color::Rgb(49, 50, 68),
             surface0: Color::Rgb(49, 50, 68),
             surface1: Color::Rgb(69, 71, 90),
-            surface_dim: Color::Rgb(30, 30, 46),
+            surface_dim: Color::Rgb(49, 50, 68),
             overlay0: Color::Rgb(108, 112, 134),
             overlay1: Color::Rgb(127, 132, 156),
             text: Color::Rgb(205, 214, 244),

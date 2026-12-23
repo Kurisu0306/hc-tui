@@ -105,6 +105,8 @@ pub enum AgentSidebarToken {
     /// Glyph identifying the agent, drawn in the color of its state.
     AgentIcon,
     StateText,
+    /// Why a blocked or failed agent stopped; nothing for any other.
+    StateReason,
     Machine,
     Workspace,
     Tab,
@@ -261,6 +263,7 @@ impl<'de> Deserialize<'de> for AgentSidebarToken {
                 ("state_icon", Self::StateIcon),
                 ("agent_icon", Self::AgentIcon),
                 ("state_text", Self::StateText),
+                ("state_reason", Self::StateReason),
                 ("machine", Self::Machine),
                 ("workspace", Self::Workspace),
                 ("tab", Self::Tab),
@@ -355,8 +358,9 @@ impl Default for AgentsSidebarConfig {
     fn default() -> Self {
         Self {
             // The session title leads each entry; the space is named by its group header.
-            // The state is spelled out only when the agent is done or needs attention. The
-            // tab is left out: unnamed tabs are numbered, and the number says little.
+            // The state is spelled out only when the agent is done or needs attention, and a
+            // stopped agent gets a line that says why. The tab is left out: unnamed tabs are
+            // numbered, and the number says little.
             rows: vec![
                 vec![
                     AgentSidebarToken::StateIcon,
@@ -373,6 +377,7 @@ impl Default for AgentsSidebarConfig {
                             .collect(),
                     },
                 ],
+                vec![AgentSidebarToken::StateReason],
             ],
             rows_by_agent: BTreeMap::new(),
             row_gap: DEFAULT_SIDEBAR_ROW_GAP,

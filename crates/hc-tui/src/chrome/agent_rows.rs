@@ -83,8 +83,12 @@ impl PanelRow {
         }
     }
 
-    pub(super) fn is_header(&self) -> bool {
-        matches!(self, PanelRow::Space(_))
+    /// The agent's status; `None` for a header.
+    pub(super) fn status(&self) -> Option<AgentStatus> {
+        match self {
+            PanelRow::Space(_) => None,
+            PanelRow::Agent(row) => Some(row.status),
+        }
     }
 }
 
@@ -330,6 +334,7 @@ pub(crate) fn agent_row_at(
     let rows = tokens::agent_rows(
         &config.agents,
         tokens::AgentTokenContext {
+            reason: agent.reason.as_deref(),
             machine,
             workspace: naming.workspace.unwrap_or(&workspace.label),
             tab: tab_label.filter(|_| !naming.hide_tab),
@@ -387,6 +392,13 @@ pub(crate) fn render_agent_row(
     };
     let status_style = Style::default().fg(status_color(row.status, palette));
     let secondary = Style::default().fg(palette.overlay0);
+    // A title that leads the row is the agent's name in the list, so it stands out from the
+    // line under it.
+    let title_style = if row.focused {
+        name_style
+    } else {
+        Style::default().fg(palette.subtext0)
+    };
     let icon = (
         status_icon(row.status, config.status_indicators),
         Style::default().fg(status_color(row.status, palette)),
@@ -430,7 +442,7 @@ pub(crate) fn render_agent_row(
             status_style,
             name_style,
             secondary,
-            secondary,
+            if index == 0 { title_style } else { secondary },
             palette,
             rect.width.saturating_sub(indent as u16 + reserved) as usize,
         ));
@@ -456,6 +468,7 @@ pub(crate) fn render_agent_row(
 fn sidebar_status_text(status: AgentStatus) -> &'static str {
     match status {
         AgentStatus::Blocked => "blocked",
+        AgentStatus::Error => "error",
         AgentStatus::Done => "done",
         AgentStatus::Working => "working",
         AgentStatus::Waiting => "waiting",

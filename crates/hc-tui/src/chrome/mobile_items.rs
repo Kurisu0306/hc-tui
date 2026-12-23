@@ -148,6 +148,7 @@ pub(crate) fn mobile_items(
             if !agent.worker_popup {
                 detail.push(agent_label.to_owned());
             }
+            detail.extend(agent.reason.clone());
             if endpoint.stale() {
                 detail.push(mobile_endpoint_state(endpoint.status).to_owned());
             }

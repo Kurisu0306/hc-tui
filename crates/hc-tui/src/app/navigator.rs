@@ -299,6 +299,7 @@ impl App {
         }
         if let Some(filter) = match code {
             KeyCode::Char('b') if modifiers.is_empty() => Some(NavigatorFilter::Blocked),
+            KeyCode::Char('e') if modifiers.is_empty() => Some(NavigatorFilter::Error),
             KeyCode::Char('w') if modifiers.is_empty() => Some(NavigatorFilter::Working),
             KeyCode::Char('i') if modifiers.is_empty() => Some(NavigatorFilter::Idle),
             KeyCode::Char('d') if modifiers.is_empty() => Some(NavigatorFilter::Done),

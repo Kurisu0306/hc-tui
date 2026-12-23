@@ -19,6 +19,7 @@ use super::sidebar_render::{
 };
 use super::snapshot::{ClientEndpointStatus, ClientShellSnapshot};
 use super::spans::{expanded_sidebar_sections, sidebar_section_divider_rect};
+use super::status::AgentStatus;
 use super::workspace::WorkspaceEntry;
 
 enum Row {
@@ -94,7 +95,7 @@ pub(crate) fn render_expanded(
             );
         }
     }
-    let body = Rect::new(
+    let mut body = Rect::new(
         workspace_area.x,
         workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
         workspace_area.width,
@@ -146,6 +147,7 @@ pub(crate) fn render_expanded(
             _ => 0,
         })
         .collect::<Vec<_>>();
+    let hint = super::scroll_hint::reserve(&mut body, &row_heights, &gaps);
     let reveal_navigation = !body.is_empty() && std::mem::take(state.reveal_navigation_workspace);
     let reveal_focus = !body.is_empty() && std::mem::take(state.reveal_focused_workspace);
     if reveal_navigation || reveal_focus {
@@ -303,6 +305,30 @@ pub(crate) fn render_expanded(
         let track = Rect::new(body.right().saturating_sub(1), body.y, 1, body.height);
         hits.workspace_scrollbar = track;
         super::scroll::render_list_scrollbar(buffer, track, metrics, palette);
+    }
+    if let Some(hint) = hint {
+        let statuses = rows
+            .iter()
+            .map(|row| {
+                let Row::Workspace { endpoint, entry } = row else {
+                    return None;
+                };
+                let endpoint = &state.endpoints[*endpoint];
+                let snapshot = endpoint.snapshot.as_deref()?;
+                let workspace = snapshot.workspaces.get(entry.index)?;
+                if endpoint.status != ClientEndpointStatus::Online {
+                    return Some(AgentStatus::Unknown);
+                }
+                let collapsed_groups = collapsed_groups_for_endpoint(state, &endpoint.endpoint_id)
+                    .unwrap_or(&empty_collapsed_groups);
+                Some(displayed_workspace_status(
+                    snapshot,
+                    workspace,
+                    collapsed_groups,
+                ))
+            })
+            .collect::<Vec<_>>();
+        super::scroll_hint::render(buffer, hint, &statuses, metrics, config);
     }
 
     let footer_y = workspace_area.bottom().saturating_sub(1);

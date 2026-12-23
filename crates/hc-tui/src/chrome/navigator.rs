@@ -13,6 +13,7 @@ use super::text_editor::TextEditor;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NavigatorFilter {
     Blocked,
+    Error,
     Working,
     Idle,
     Done,
@@ -39,6 +40,8 @@ pub(crate) struct NavigatorRow {
     pub(crate) label: String,
     pub(crate) meta: String,
     pub(crate) detail: String,
+    /// Why a stopped agent stopped.
+    pub(crate) reason: Option<String>,
     pub(crate) agent: Option<String>,
     pub(crate) status: Option<AgentStatus>,
     pub(crate) stale: bool,
@@ -64,6 +67,7 @@ pub(crate) fn navigator_rows(
     let query = navigator.query.trim().to_lowercase();
     let filter = |status| match navigator.filter {
         Some(NavigatorFilter::Blocked) => status == AgentStatus::Blocked,
+        Some(NavigatorFilter::Error) => status == AgentStatus::Error,
         Some(NavigatorFilter::Working) => status == AgentStatus::Working,
         Some(NavigatorFilter::Idle) => status == AgentStatus::Idle,
         Some(NavigatorFilter::Done) => status == AgentStatus::Done,
@@ -173,6 +177,9 @@ pub(crate) fn navigator_rows(
                                 || agent_kind.is_some_and(text)
                                 || title.is_some_and(text)
                                 || agent
+                                    .and_then(|agent| agent.reason.as_deref())
+                                    .is_some_and(text)
+                                || agent
                                     .and_then(|agent| agent.display_agent.as_deref())
                                     .is_some_and(text)
                                 || text(&pane.pane_id))
@@ -185,6 +192,7 @@ pub(crate) fn navigator_rows(
                                     "{} / {} / {}",
                                     workspace.label, tab.label, pane.pane_id
                                 ),
+                                reason: agent.and_then(|agent| agent.reason.clone()),
                                 agent: agent_kind.map(str::to_owned),
                                 status: Some(status),
                                 stale,
@@ -207,6 +215,7 @@ pub(crate) fn navigator_rows(
                         label: workspace.label.clone(),
                         meta: workspace.branch.clone().unwrap_or_default(),
                         detail: workspace.new_workspace_cwd.clone(),
+                        reason: None,
                         agent: None,
                         status: None,
                         stale,
@@ -227,6 +236,7 @@ pub(crate) fn navigator_rows(
                     label: endpoint.label.to_owned(),
                     meta: String::new(),
                     detail: String::new(),
+                    reason: None,
                     agent: None,
                     status: None,
                     stale,

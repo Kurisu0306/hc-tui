@@ -227,7 +227,7 @@ pub(crate) fn render(
         config,
         hits,
     );
-    let body = Rect::new(
+    let mut body = Rect::new(
         list_area.x,
         list_area.y.saturating_add(list_offset),
         list_area.width,
@@ -241,6 +241,7 @@ pub(crate) fn render(
         .map(|entry| entry.lines().clamp(1, usize::from(u16::MAX)) as u16)
         .collect::<Vec<_>>();
     let gaps = entry_gaps(&entries, config);
+    let hint = super::scroll_hint::reserve(&mut body, &heights, &gaps);
     if !body.is_empty() {
         let reveal_space = std::mem::take(state.reveal_focused_workspace)
             | std::mem::take(state.reveal_navigation_workspace);
@@ -317,6 +318,16 @@ pub(crate) fn render(
         let track = Rect::new(body.right().saturating_sub(1), body.y, 1, body.height);
         hits.agent_scrollbar = track;
         super::scroll::render_list_scrollbar(buffer, track, metrics, palette);
+    }
+    if let Some(hint) = hint {
+        let statuses = entries
+            .iter()
+            .map(|entry| match entry {
+                TreeEntry::Space(group, _) => Some(group.status),
+                TreeEntry::Agent(row) => Some(row.status),
+            })
+            .collect::<Vec<_>>();
+        super::scroll_hint::render(buffer, hint, &statuses, metrics, config);
     }
 
     // The footer leaves the corner to the sidebar toggle.

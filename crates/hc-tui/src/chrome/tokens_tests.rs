@@ -9,6 +9,7 @@ fn context<'a>(
     tokens: &'a std::collections::HashMap<String, String>,
 ) -> AgentTokenContext<'a> {
     AgentTokenContext {
+        reason: None,
         machine: None,
         workspace: "herdr",
         tab: Some("1"),

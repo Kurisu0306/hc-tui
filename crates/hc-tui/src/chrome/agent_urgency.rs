@@ -69,6 +69,7 @@ mod tests {
             terminal_title: None,
             terminal_title_stripped: None,
             agent_status: status,
+            reason: None,
             state_change_seq: 0,
             state_changed_at_ms: None,
             state_labels: Vec::new(),
@@ -91,7 +92,7 @@ mod tests {
         let urgency = urgency_by_pane(&agents);
         assert_eq!(
             ["a", "b", "c", "d", "e"].map(|id| urgency.of(id)),
-            [5, 5, 5, 4, 3]
+            [6, 6, 6, 4, 3]
         );
     }
 
@@ -113,7 +114,7 @@ mod tests {
             agent("c", Some("gone"), Done),
         ];
         let urgency = urgency_by_pane(&cycle);
-        assert_eq!(["a", "b", "c"].map(|id| urgency.of(id)), [5, 5, 4]);
+        assert_eq!(["a", "b", "c"].map(|id| urgency.of(id)), [6, 6, 4]);
         assert_eq!(urgency.of("gone"), 0);
     }
 }

@@ -20,6 +20,7 @@ use super::render::{ShellHitMap, display_width, put_text};
 use super::snapshot::{
     ClientEndpointId, ClientShellAgent, ClientShellSnapshot, ClientShellWorkspace,
 };
+use super::status::AgentStatus;
 
 /// How one machine's agents are listed.
 #[derive(Clone, Copy)]
@@ -222,7 +223,7 @@ pub(crate) fn render_agent_panel(
         hits,
         target,
         PanelRow::lines,
-        PanelRow::is_header,
+        PanelRow::status,
         |buffer, rect, row, hits| match row {
             PanelRow::Space(header) => {
                 if let Some(toggle) = render_space_header(buffer, rect, header, config) {
@@ -316,10 +317,11 @@ pub(crate) fn render_agent_list<T>(
     hits: &mut ShellHitMap,
     reveal: Option<usize>,
     row_lines: impl Fn(&T) -> usize,
-    is_header: impl Fn(&T) -> bool,
+    // An agent's status; `None` for a space header.
+    status_of: impl Fn(&T) -> Option<AgentStatus>,
     mut render_row: impl FnMut(&mut Buffer, Rect, &T, &mut ShellHitMap),
 ) {
-    let body = Rect::new(
+    let mut body = Rect::new(
         area.x,
         area.y.saturating_add(list_offset),
         area.width,
@@ -353,13 +355,14 @@ pub(crate) fn render_agent_list<T>(
         .map(|(index, row)| {
             rows.get(index + 1).map_or(0, |next| {
                 super::agent_groups::gap_between(
-                    is_header(row),
-                    is_header(next),
+                    status_of(row).is_none(),
+                    status_of(next).is_none(),
                     config.agents.row_gap,
                 )
             })
         })
         .collect::<Vec<_>>();
+    let hint = super::scroll_hint::reserve(&mut body, &row_heights, &gaps);
     if let Some(target) = reveal {
         *agent_scroll = super::scroll::list_scroll_start_to_reveal(
             &row_heights,
@@ -393,6 +396,10 @@ pub(crate) fn render_agent_list<T>(
         let track = Rect::new(body.right().saturating_sub(1), body.y, 1, body.height);
         hits.agent_scrollbar = track;
         super::scroll::render_list_scrollbar(buffer, track, metrics, &config.palette);
+    }
+    if let Some(hint) = hint {
+        let statuses = rows.iter().map(status_of).collect::<Vec<_>>();
+        super::scroll_hint::render(buffer, hint, &statuses, metrics, config);
     }
 }
 
