@@ -74,8 +74,7 @@ pub(super) fn press(app: &mut App, rect: Rect) {
     });
 }
 
-/// The fold key of the space labelled `label` in the active snapshot: its
-/// name, as the spaces list shows it.
+/// The id of the space labelled `label` in the active snapshot.
 pub(super) fn workspace_of(app: &App, label: &str) -> String {
     app.projection
         .snapshot
@@ -83,8 +82,15 @@ pub(super) fn workspace_of(app: &App, label: &str) -> String {
         .iter()
         .find(|workspace| workspace.label == label)
         .unwrap_or_else(|| panic!("no space {label}"))
-        .label
+        .workspace_id
         .clone()
+}
+
+/// The fold key of the space labelled `label` in the active snapshot: its
+/// name, as the spaces list shows it.
+pub(super) fn fold_key_of(app: &App, label: &str) -> String {
+    workspace_of(app, label);
+    label.to_owned()
 }
 
 /// The fold control of the single-machine panel's header for `space`.
@@ -117,4 +123,15 @@ pub(super) fn local_folds(app: &App) -> Vec<String> {
         .collect::<Vec<_>>();
     folds.sort();
     folds
+}
+
+/// Whether `screen` draws a sidebar header `label` with `control` (`▾`, or
+/// a count and `▸`) at its right edge.
+pub(super) fn has_header(screen: &str, label: &str, control: &str) -> bool {
+    screen.lines().any(|line| {
+        let line = line.split(['▕', '│']).next().unwrap_or(line).trim();
+        line.strip_prefix(label)
+            .and_then(|rest| rest.strip_suffix(control))
+            .is_some_and(|gap| !gap.is_empty() && gap.trim().is_empty())
+    })
 }

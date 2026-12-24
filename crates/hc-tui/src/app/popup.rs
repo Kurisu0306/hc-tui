@@ -205,7 +205,11 @@ impl App {
             // ephemeral popup dies to make room.
             self.dismiss_popup();
         }
-        let geometry = resolve_popup_geometry(command.width, command.height, self.frame_area());
+        let geometry = resolve_popup_geometry(
+            command.width,
+            command.height,
+            self.popup_geometry_area(false),
+        );
         let mut params = hc_proto::terminal::RunParams {
             line: Some(command.command.clone()),
             rm: true,
@@ -281,7 +285,7 @@ impl App {
             return;
         }
         let mut pane = self.new_pane();
-        let area = self.frame_area();
+        let area = self.popup_geometry_area(false);
         if let Some(geometry) = resolve_popup_geometry(pending.width, pending.height, area) {
             popup_fit(&mut pane, geometry);
         }
@@ -290,12 +294,18 @@ impl App {
             role: Role::Active,
         }));
         pane.on_view(&self.view);
+        // A machine login is not about the tab under it, so no tab switch
+        // ends it. Asked before the login learns its terminal.
+        let owner_tab = (!self.shows_machine_login())
+            .then(|| self.projection.snapshot.focused_tab_id.clone())
+            .flatten();
+        self.machine_login_started(&terminal);
         self.popup = Some(PopupState {
             pane,
             terminal,
             width: pending.width,
             height: pending.height,
-            owner_tab: self.projection.snapshot.focused_tab_id.clone(),
+            owner_tab,
             persistent: false,
             key: None,
             created_ms,
@@ -327,8 +337,10 @@ impl App {
         Rect::new(0, 0, self.area.0, self.area.1)
     }
 
+    /// A persistent float resolves against the whole window, and so does
+    /// a machine login terminal, so a login URL fits on one line.
     fn popup_geometry_area(&self, persistent: bool) -> Rect {
-        if persistent {
+        if persistent || self.shows_machine_login() {
             self.float_area()
         } else {
             self.frame_area()
@@ -344,6 +356,7 @@ impl App {
         self.popup_gesture = None;
         if let Some(mut popup) = self.popup.take() {
             popup.pane.want(None);
+            self.machine_login_closed(&popup.terminal);
             if self.finish_worker_popup_close(&popup) {
                 return;
             }
@@ -447,6 +460,9 @@ impl App {
             self.clear_popup_selection();
         }
         if let Some(popup) = self.popup.as_mut() {
+            if let Some(vt) = popup.pane.vt() {
+                vt.scroll_to_bottom();
+            }
             popup.pane.input_encoded(bytes);
             return true;
         }
@@ -472,14 +488,10 @@ impl App {
     /// the current bindings; clears popup selection only when the shown
     /// popup's terminal size changes.
     pub(super) fn sync_popup_geometry(&mut self) {
-        let frame_area = self.frame_area();
         let float_area = self.float_area();
+        let persistent = self.popup.as_ref().is_some_and(|popup| popup.persistent);
+        let area = self.popup_geometry_area(persistent);
         if let Some(popup) = self.popup.as_mut() {
-            let area = if popup.persistent {
-                float_area
-            } else {
-                frame_area
-            };
             let (width, height) = popup_dimensions(&self.live, popup);
             popup.width = width;
             popup.height = height;
@@ -583,6 +595,27 @@ impl App {
                 return true;
             }
             if super::mouse::contains(hit.inner_rect, (mouse.col, mouse.row)) {
+                if super::pane_mouse::is_link_activation_press(*mouse)
+                    && let Some(link) = self
+                        .popup
+                        .as_ref()
+                        .and_then(|popup| popup.pane.vt_ref())
+                        .and_then(|vt| {
+                            crate::file_links::resolve_pane_link(
+                                vt,
+                                mouse.col.saturating_sub(hit.inner_rect.x),
+                                mouse.row.saturating_sub(hit.inner_rect.y),
+                            )
+                        })
+                {
+                    match link {
+                        crate::file_links::ResolvedLink::Web(url) => self.open_resolved_url(&url),
+                        crate::file_links::ResolvedLink::File(file) => {
+                            self.activate_file_link(&hit.pane_id, file)
+                        }
+                    }
+                    return true;
+                }
                 match mouse.kind {
                     MouseEventKind::Down(button) => {
                         self.send_popup_mouse(&hit, *mouse);
@@ -626,9 +659,12 @@ impl App {
                                 .filter(|popup| popup.terminal == hit.pane_id)
                                 .and_then(|popup| popup.pane.vt_ref())
                             {
-                                if vt.mouse_tracking() {
+                                let shift_primary = super::pane_mouse::is_shift_scroll(*mouse)
+                                    && matches!(vt.alt_screen(), Ok(false));
+                                if !shift_primary && vt.mouse_tracking() {
                                     report = true;
-                                } else if vt.alt_screen().unwrap_or(false)
+                                } else if !shift_primary
+                                    && vt.alt_screen().unwrap_or(false)
                                     && vt.mode(1007).unwrap_or(false)
                                 {
                                     key = match mouse.kind {
@@ -712,7 +748,12 @@ impl App {
 
     /// Draw the peek overlay, then the popup over it. The popup owns the
     /// host cursor while open; a peek never gets one (observe-only).
-    pub(super) fn draw_popups(&mut self, buf: &mut ratatui::buffer::Buffer, now: Instant) {
+    pub(super) fn draw_popups(
+        &mut self,
+        buf: &mut ratatui::buffer::Buffer,
+        now: Instant,
+        occlusion: &mut crate::kitty_graphics::Occlusion,
+    ) {
         use crate::chrome::popup_frame::{
             PopupChrome, PopupGeometry, dim_backdrop, dim_backdrop_in, overlay_bg, paint_frame,
             paint_frame_clipped,
@@ -735,6 +776,7 @@ impl App {
         if let Some(g) = self.peek_geometry() {
             dim_backdrop(buf, &self.shell.palette, backdrop, None);
             dimmed_full = true;
+            crate::chrome::popup_frame::cover_popup(occlusion, g.outer, buf.area, &self.shell);
             let title = self
                 .peek
                 .as_ref()
@@ -813,6 +855,14 @@ impl App {
                 dim_backdrop(buf, &self.shell.palette, backdrop, None);
             }
         }
+        // Popup terminals never draw images, so the frame is a plain
+        // cover — no content scope (`cover_popup_start`) applies.
+        crate::chrome::popup_frame::cover_popup(
+            occlusion,
+            geometry.outer,
+            geometry_area,
+            &self.shell,
+        );
         let border_fg = self.float_border_color(persistent);
         let frame_geom = PopupGeometry {
             outer: geometry.outer,

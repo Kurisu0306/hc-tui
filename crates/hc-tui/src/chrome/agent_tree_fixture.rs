@@ -3,8 +3,7 @@
 
 use super::agents::AgentRow;
 use crate::chrome::ClientShellConfig;
-use crate::chrome::agent_folds::AgentFolds;
-use crate::chrome::snapshot::{ClientEndpointId, ClientShellSnapshot};
+use crate::chrome::snapshot::ClientShellSnapshot;
 use crate::config::{AgentPanelSortConfig, AgentSidebarToken};
 use ratatui::{buffer::Buffer, layout::Rect};
 
@@ -22,6 +21,7 @@ pub(crate) fn config(sort: AgentPanelSortConfig, headers: bool) -> ClientShellCo
     shell.agent_panel_sort = sort;
     shell.agent_panel_space_headers = headers;
     shell.nest_worker_terminals = true;
+    shell.fold_worker_helpers = false;
     shell
 }
 
@@ -37,8 +37,12 @@ pub(crate) fn config_with_row(sort: AgentPanelSortConfig, headers: bool, tokens:
 /// The agent rows of the local panel, without its space headers.
 #[rustfmt::skip]
 pub(crate) fn agent_rows(snapshot: &ClientShellSnapshot, shell: &ClientShellConfig) -> Vec<AgentRow> {
-    super::agents::panel_rows(snapshot, shell, &ClientEndpointId::Local, AgentFolds::none()).into_iter().filter_map(|row| match row {
-            super::agents::PanelRow::Agent(row) => Some(row), super::agents::PanelRow::Space(_) => None, })
+    super::agents::panel_rows(snapshot, shell, &Default::default()).into_iter().filter_map(|row| match row {
+            super::agents::PanelRow::Agent(row) => Some(row),
+            super::agents::PanelRow::Space { .. }
+            | super::agents::PanelRow::HelperSummary { .. }
+            | super::agents::PanelRow::PinnedHeader { .. }
+            | super::agents::PanelRow::IdleHeader { .. } => None, })
         .collect()
 }
 
@@ -51,9 +55,14 @@ pub(crate) fn row<'a>(rows: &'a [AgentRow], pane_id: &str) -> &'a AgentRow {
 /// `pane depth` for an agent.
 #[rustfmt::skip]
 pub(crate) fn entries(snapshot: &ClientShellSnapshot, shell: &ClientShellConfig) -> Vec<String> {
-    super::agents::panel_rows(snapshot, shell, &ClientEndpointId::Local, AgentFolds::none()).into_iter().map(|row| match row {
+    super::agents::panel_rows(snapshot, shell, &Default::default()).into_iter().map(|row| match row {
             super::agents::PanelRow::Space(header) => format!("[{}]", header.label),
-            super::agents::PanelRow::Agent(row) => format!("{} d{}", row.pane_id, row.depth()), }).collect()
+            super::agents::PanelRow::Agent(row) => format!("{} d{}", row.pane_id, row.depth()),
+            super::agents::PanelRow::HelperSummary { hidden_count, .. } => {
+                format!("+helpers:{hidden_count}")
+            }
+            super::agents::PanelRow::PinnedHeader { count, .. } => format!("[pinned {count}]"),
+            super::agents::PanelRow::IdleHeader { count, .. } => format!("[idle {count}]"), }).collect()
 }
 
 /// `row` drawn in a `width`-wide buffer.

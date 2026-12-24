@@ -152,14 +152,15 @@ async fn resumed_open_never_claims_and_flags_mismatch() {
     let r = read_kind(&mut core, CH, Kind::Resize).await;
     assert_eq!(r.kind, Kind::Resize);
     drop(core);
-    // Queued WriterProgress from the resize send may arrive first;
-    // step until the wire's end parks the pane Down.
-    for _ in 0..4 {
-        step(&mut pane, &mut rx).await;
-        if pane.next_wake().is_some() {
-            break;
+    // A resize notice deadline can be armed while the first wire is
+    // still live. Wait for the actual disconnect before firing the retry.
+    timeout(T, async {
+        while !matches!(pane.state, State::Down { .. }) {
+            step(&mut pane, &mut rx).await;
         }
-    }
+    })
+    .await
+    .unwrap();
     pane.fire_retry(Instant::now() + std::time::Duration::from_secs(999));
     let mut core2 = serve(&mut accept, true).await; // resumed
     step_until_live(&mut pane, &mut rx).await; // Opened (+stale reports)

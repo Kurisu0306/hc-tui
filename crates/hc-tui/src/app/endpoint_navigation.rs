@@ -68,6 +68,7 @@ impl App {
         // active endpoint (it is derived from the focused address).
         if let Some(terminal) = self.workspace_terminal(&target) {
             self.focused = Some(terminal);
+            self.sizing.authorize_local_focus();
             self.refresh_projection();
         }
         self.reveal_workspace(&target);
@@ -117,6 +118,7 @@ impl App {
         let Some(target) = agents.get(next).cloned() else {
             return;
         };
+        self.unfold_agent_space_of(&target.endpoint_id, &target.pane_id);
         self.activate_agent(&target.pane_id);
         self.reveal_endpoint_agent(&target);
     }
@@ -149,7 +151,17 @@ impl App {
                 .iter()
                 .any(|(_, _, pane_id)| pane_id == &target.pane_id);
         if !visible {
-            self.shell_state.agent_scroll = target.row_index.min(self.hit_map.agent_max_scroll);
+            let row = crate::chrome::endpoint_agents::agent_entry_index(
+                &self.projection.endpoints,
+                &self.projection.active_endpoint_id,
+                self.projection.snapshot.agent_view_label.as_deref(),
+                &self.shell,
+                self.agent_folds(),
+                &target.endpoint_id,
+                &target.pane_id,
+            )
+            .unwrap_or(target.row_index);
+            self.shell_state.agent_scroll = row.min(self.hit_map.agent_max_scroll);
         }
     }
 }

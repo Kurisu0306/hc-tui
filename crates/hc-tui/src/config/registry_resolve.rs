@@ -43,6 +43,7 @@ impl Config {
             detach: ActionKeybinds::default(),
             reload_config: ActionKeybinds::default(),
             update: ActionKeybinds::default(),
+            machines: ActionKeybinds::default(),
             open_notification_target: ActionKeybinds::default(),
             previous_workspace: ActionKeybinds::default(),
             next_workspace: ActionKeybinds::default(),
@@ -84,6 +85,10 @@ impl Config {
             resize_pane_right: ActionKeybinds::default(),
             toggle_sidebar: ActionKeybinds::default(),
             toggle_hibernate: ActionKeybinds::default(),
+            toggle_worker_helpers: ActionKeybinds::default(),
+            toggle_idle_agents: ActionKeybinds::default(),
+            toggle_pin_agent: ActionKeybinds::default(),
+            toggle_pinned_agents: ActionKeybinds::default(),
             custom_commands: Vec::new(),
         };
 
@@ -169,6 +174,7 @@ impl Config {
             apply_action!(keybinds.detach, detach, source);
             apply_action!(keybinds.reload_config, reload_config, source);
             apply_action!(keybinds.update, update, source);
+            apply_action!(keybinds.machines, machines, source);
             apply_action!(
                 keybinds.open_notification_target,
                 open_notification_target,
@@ -229,6 +235,14 @@ impl Config {
             apply_action!(keybinds.resize_pane_right, resize_pane_right, source);
             apply_action!(keybinds.toggle_sidebar, toggle_sidebar, source);
             apply_action!(keybinds.toggle_hibernate, toggle_hibernate, source);
+            apply_action!(
+                keybinds.toggle_worker_helpers,
+                toggle_worker_helpers,
+                source
+            );
+            apply_action!(keybinds.toggle_idle_agents, toggle_idle_agents, source);
+            apply_action!(keybinds.toggle_pin_agent, toggle_pin_agent, source);
+            apply_action!(keybinds.toggle_pinned_agents, toggle_pinned_agents, source);
 
             if source == field_source!(indexed) {
                 append_legacy_indexed_bindings(

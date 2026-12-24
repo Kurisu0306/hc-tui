@@ -47,7 +47,7 @@ pub(crate) fn render(
         if let Some(status) = hidden
             .into_iter()
             .copied()
-            .filter(|status| status.needs_attention())
+            .filter(|status| status.waits_on_user())
             .max_by_key(|status| status_priority(*status))
         {
             let icon = format!(" {}", status_icon(status, config.status_indicators));

@@ -251,4 +251,8 @@ pub struct Display {
     /// Default foreground as `#rrggbb`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fg: Option<String>,
+    /// Preferred grid size in cells (`size_control` cores only): updates this
+    /// viewer's preferred grid without claiming control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<InitialSize>,
 }

@@ -357,4 +357,16 @@ async fn the_passthrough_toggle_round_trips_through_the_menu() {
         .position(|i| i.action == ContextMenuAction::ToggleRightClickPassthrough)
         .unwrap();
     assert_eq!(items[toggle].label, "Use Herdr right-click menu");
+
+    let items = app.menu.as_ref().unwrap().items();
+    let toggle = items
+        .iter()
+        .position(|i| i.action == ContextMenuAction::ToggleSelectReportingPanes)
+        .unwrap();
+    assert_eq!(items[toggle].label, "Select text with plain left drag");
+    for _ in 0..toggle {
+        app.menu_key(&press(Key::ArrowDown));
+    }
+    app.menu_key(&press(Key::Enter));
+    assert!(app.shell.select_reporting_panes);
 }

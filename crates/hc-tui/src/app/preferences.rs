@@ -46,7 +46,24 @@ impl App {
         let remote_collapsed_groups = remote_saved(&state.remote_collapsed_groups);
         let collapsed_agent_spaces = sorted(&state.collapsed_agent_spaces);
         let remote_collapsed_agent_spaces = remote_saved(&state.remote_collapsed_agent_spaces);
+        let expanded_agent_helpers = sorted(&state.expanded_agent_helpers);
+        let remote_expanded_agent_helpers = remote_saved(&state.remote_expanded_agent_helpers);
+        let pinned_agents = sorted(&state.pinned_agents);
+        let remote_pinned_agents = remote_saved(&state.remote_pinned_agents);
+        let local_endpoint_collapsed = state.collapsed_endpoints.contains(&ClientEndpointId::Local);
+        let mut collapsed_endpoints = state
+            .collapsed_endpoints
+            .iter()
+            .filter_map(|endpoint_id| match endpoint_id {
+                ClientEndpointId::Remote(name) => Some(name.clone()),
+                ClientEndpointId::Local => None,
+            })
+            .collect::<Vec<_>>();
+        collapsed_endpoints.sort();
         let preferences = ClientChromePreferences {
+            select_reporting_panes: self
+                .select_reporting_panes_manual
+                .then_some(self.shell.select_reporting_panes),
             sidebar_width: self.sidebar_width_manual.then_some(self.sidebar_width),
             sidebar_section_split: self
                 .sidebar_section_split_manual
@@ -61,6 +78,14 @@ impl App {
             remote_collapsed_groups,
             collapsed_agent_spaces,
             remote_collapsed_agent_spaces,
+            expanded_agent_helpers,
+            remote_expanded_agent_helpers,
+            agent_idle_group_expanded: state.agent_idle_group_expanded,
+            pinned_agents,
+            remote_pinned_agents,
+            agent_pinned_group_expanded: state.agent_pinned_group_expanded,
+            local_endpoint_collapsed,
+            collapsed_endpoints,
         };
         if let Err(error) = crate::preferences::store(&path, &preferences) {
             self.show_notice("Client shell state", &error);

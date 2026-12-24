@@ -1,4 +1,4 @@
-use super::{ContextMenu, ContextMenuTarget};
+use super::{ContextMenu, ContextMenuAction, ContextMenuTarget};
 
 fn labels(menu: &ContextMenu) -> Vec<&'static str> {
     menu.items().iter().map(|item| item.label).collect()
@@ -68,6 +68,16 @@ fn workspace_items_match_reference() {
             "Expand"
         ]
     );
+    // Official core grouped parent: ToggleGroup works without core-only git stubs.
+    let probe_parent = menu(ContextMenuTarget::Workspace {
+        workspace_id: "s".into(),
+        is_git: false,
+        is_linked_worktree: false,
+        has_worktree_children: true,
+        close_group: false,
+        collapsed: false,
+    });
+    assert_eq!(labels(&probe_parent), ["Rename", "Close", "Collapse"]);
 }
 
 #[test]
@@ -88,6 +98,7 @@ fn pane_items_match_reference() {
         has_manual_label: false,
         right_click_passthrough: false,
         hibernated: None,
+        select_reporting_panes: false,
     });
     assert_eq!(
         labels(&pane),
@@ -97,6 +108,7 @@ fn pane_items_match_reference() {
             "Split down",
             "Zoom",
             "Send right-clicks to pane",
+            "Select text with plain left drag",
             "Close pane",
         ]
     );
@@ -107,6 +119,7 @@ fn pane_items_match_reference() {
         has_manual_label: true,
         right_click_passthrough: true,
         hibernated: None,
+        select_reporting_panes: true,
     });
     assert_eq!(
         labels(&full),
@@ -118,6 +131,7 @@ fn pane_items_match_reference() {
             "Split down",
             "Zoom",
             "Use Herdr right-click menu",
+            "Send plain left drags to pane",
             "Close pane",
         ]
     );
@@ -128,24 +142,28 @@ fn machine_items_are_the_hc_tui_extension() {
     let local = menu(ContextMenuTarget::Machine {
         name: None,
         connected: true,
+        can_log_in: true,
     });
     assert_eq!(labels(&local), ["New workspace", "Add machine"]);
     let connected = menu(ContextMenuTarget::Machine {
         name: Some("host-a".into()),
         connected: true,
+        can_log_in: true,
     });
     assert_eq!(
         labels(&connected),
         ["New workspace", "Rename machine", "Remove machine"]
     );
-    // A disconnected machine keeps Connect and cannot create a workspace.
+    // A disconnected machine offers Connect and Log in, and cannot create
+    // a workspace.
     let offline = menu(ContextMenuTarget::Machine {
         name: Some("host-a".into()),
         connected: false,
+        can_log_in: true,
     });
     assert_eq!(
         labels(&offline),
-        ["Connect", "Rename machine", "Remove machine"]
+        ["Connect", "Log in", "Rename machine", "Remove machine"]
     );
 }
 
@@ -175,4 +193,41 @@ fn context_menu_uses_rounded_frame_and_toggleable_shadow() {
     assert!(render_context_menu_with_shadow(&mut no_shadow, &m, &palette, false).is_some());
     assert_eq!(no_shadow[(m.x, m.y)].symbol(), "╭");
     assert_eq!(no_shadow[(m.x + 1, m.y + 5)].bg, palette.panel_bg);
+}
+
+#[test]
+fn agent_menu_pin_item_respects_pin_state() {
+    use super::super::snapshot::ClientEndpointId;
+    let base = menu(ContextMenuTarget::Agent {
+        endpoint_id: ClientEndpointId::Local,
+        pane_id: "t1".into(),
+        hibernated: false,
+        pin_state: None,
+    });
+    assert!(!labels(&base).contains(&"Pin agent"));
+    assert!(!labels(&base).contains(&"Unpin agent"));
+
+    let unpinned = menu(ContextMenuTarget::Agent {
+        endpoint_id: ClientEndpointId::Local,
+        pane_id: "t1".into(),
+        hibernated: false,
+        pin_state: Some(false),
+    });
+    assert_eq!(labels(&unpinned).last().copied(), Some("Pin agent"));
+    assert_eq!(
+        unpinned.items().last().unwrap().action,
+        ContextMenuAction::TogglePinAgent
+    );
+
+    let pinned = menu(ContextMenuTarget::Agent {
+        endpoint_id: ClientEndpointId::Local,
+        pane_id: "t1".into(),
+        hibernated: false,
+        pin_state: Some(true),
+    });
+    assert_eq!(labels(&pinned).last().copied(), Some("Unpin agent"));
+    assert_eq!(
+        pinned.items().last().unwrap().action,
+        ContextMenuAction::TogglePinAgent
+    );
 }

@@ -8,7 +8,7 @@ real `hc`.
 
 | Component | Pin |
 |---|---|
-| herdr-core | `7cb4de47164f1d65db84dfab294166994f143a15` (`herdrdev/herdr-core`, 0.1.22 plus `hc ls --format table`) |
+| herdr-core | `d21484342a1431b018f41e753b328ad049983649` (`herdrdev/herdr-core`, 0.1.23) |
 | Ghostty (`vendor/ghostty`) | `1e5cdb865807abc990181efb8ebfa9122955cce2` |
 | Zig | `0.16.0` (`zig-x86_64-linux`, sha256 `70e49664…52ba3d00`) |
 
@@ -25,14 +25,25 @@ HC_TUI_TEST_CORE=$PWD/target/test-core/herdr-core \
 ```
 
 `crates/hc-tui/tests/real_core_smoke.rs` drives the real `hc-tui` binary in
-a PTY over the same scratch isolation. It covers idle start, sidebar rows,
-attach and echo, pane cycling, tab and split creation, an OSC 7501 report, and
-a clean detach with restored terminal modes. It asserts only facts both cores
-share, so the same suite covers fork and official builds:
+a PTY over the same scratch isolation. It covers the default
+workspace of an empty core (with two clients as well), sidebar rows, attach and
+echo, pane cycling, tab and split creation, an OSC 7501 report, and a clean
+detach with restored terminal modes. It asserts only facts both cores share, so
+the same suite covers fork and official builds:
 
 ```sh
 HC_TUI_TEST_CORE=$(command -v hc) \
     cargo test -p hc-tui --test real_core_smoke -- --ignored --test-threads=1
+```
+
+`crates/hc-tui/tests/real_core_branch.rs` checks the workspace branch the same
+way: a terminal in a scratch Git repo shows its branch under its workspace, a
+plain folder's workspace shows none. On the fork the branch comes from
+`repository_facts`, on official `hc` from hc-tui's own probe:
+
+```sh
+HC_TUI_TEST_CORE=$(command -v hc) \
+    cargo test -p hc-tui --test real_core_branch -- --ignored --test-threads=1
 ```
 
 A missing `HC_TUI_TEST_CORE` fails the explicit run instead of counting as

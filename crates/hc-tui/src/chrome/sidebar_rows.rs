@@ -230,7 +230,7 @@ pub(crate) fn render_workspace_rows(
     indicators: StatusIndicatorStyle,
     entry: &WorkspaceEntry,
     rows: Vec<Vec<ResolvedToken>>,
-    focused: bool,
+    (focused, focus_fill): (bool, bool),
     selected: bool,
     navigating: bool,
     dragged: bool,
@@ -307,7 +307,7 @@ pub(crate) fn render_workspace_rows(
         Some(workspace_selection_background(palette))
     } else if dragged {
         Some(palette.surface1)
-    } else if focused {
+    } else if focused && focus_fill {
         Some(workspace_active_background(palette, navigating))
     } else {
         None

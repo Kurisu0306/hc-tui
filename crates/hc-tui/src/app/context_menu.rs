@@ -6,6 +6,7 @@
 //! Machine rows are the hc-tui extension documented in parity.md.
 use super::input::{MouseButton, MouseEventKind, MouseInput, TerminalKey};
 use super::*;
+use crate::chrome::machines::EnterAction;
 use crate::chrome::menu::{ContextMenu, ContextMenuAction, ContextMenuTarget};
 use crate::operations::{Action, Change};
 use crossterm::event::KeyCode;
@@ -41,8 +42,13 @@ impl App {
             // A remote machine is connected only while its endpoint is
             // Online; the Local row's own items never depend on this.
             let connected = self.endpoint_is_online(&hit);
+            let can_log_in = self.machine_enter_action(&hit) == EnterAction::LogIn;
             self.menu = Some(ContextMenu {
-                target: ContextMenuTarget::Machine { name, connected },
+                target: ContextMenuTarget::Machine {
+                    name,
+                    connected,
+                    can_log_in,
+                },
                 x: point.0,
                 y: point.1,
                 highlighted: 0,
@@ -51,6 +57,17 @@ impl App {
         }
         // Agent rows — including the agent chips drawn inside workspace
         // rows — open the hc-tui extension agent menu (parity.md).
+        if self.shell.pinned_agents
+            && let Some((endpoint_id, pane_id)) = self
+                .hit_map
+                .endpoint_agents
+                .iter()
+                .find(|(rect, _, _)| contains(*rect, point))
+                .map(|(_, endpoint_id, pane_id)| (endpoint_id.clone(), pane_id.clone()))
+        {
+            self.open_agent_context_menu_on(endpoint_id, &pane_id, point);
+            return;
+        }
         if let Some(pane_id) = self
             .hit_map
             .agents
@@ -58,7 +75,8 @@ impl App {
             .find(|h| contains(h.0, point))
             .map(|h| h.1.clone())
         {
-            self.open_agent_context_menu(&pane_id, point);
+            let endpoint_id = self.projection.active_endpoint_id.clone();
+            self.open_agent_context_menu_on(endpoint_id, &pane_id, point);
             return;
         }
         if !self.shell_state.sidebar_collapsed {
@@ -94,39 +112,6 @@ impl App {
         {
             self.open_pane_context_menu(&pane_id, point);
         }
-    }
-
-    fn open_workspace_context_menu(&mut self, workspace_id: &str, point: (u16, u16)) {
-        let Some(workspace) = self
-            .projection
-            .endpoints
-            .iter()
-            .filter_map(|e| e.snapshot.as_deref())
-            .flat_map(|s| &s.workspaces)
-            .find(|w| w.workspace_id == workspace_id)
-        else {
-            return;
-        };
-        // hc-tui's worktree facts are always empty (managed worktree groups
-        // are deferred): a git checkout shows the New/Open worktree items,
-        // which report as unavailable when activated.
-        let is_git = workspace.worktree.is_some() || workspace.branch.is_some();
-        self.menu = Some(ContextMenu {
-            target: ContextMenuTarget::Workspace {
-                workspace_id: workspace_id.to_owned(),
-                is_git,
-                is_linked_worktree: workspace
-                    .worktree
-                    .as_ref()
-                    .is_some_and(|w| w.is_linked_worktree),
-                has_worktree_children: false,
-                close_group: false,
-                collapsed: false,
-            },
-            x: point.0,
-            y: point.1,
-            highlighted: 0,
-        });
     }
 
     fn open_tab_context_menu(&mut self, tab_id: &str, point: (u16, u16)) {
@@ -171,6 +156,7 @@ impl App {
                 has_manual_label: pane.label.is_some(),
                 right_click_passthrough: self.right_click_panes.contains(pane_id),
                 hibernated: self.hibernation_state(pane_id),
+                select_reporting_panes: self.shell.select_reporting_panes,
             },
             x: point.0,
             y: point.1,
@@ -248,10 +234,28 @@ impl App {
             ContextMenuTarget::Workspace { workspace_id, .. } => match action {
                 ContextMenuAction::Rename => self.rename_workspace_for(workspace_id),
                 ContextMenuAction::Close => self.close_workspace(workspace_id),
-                _ => self.show_notice(
-                    "Unavailable",
-                    "Worktree groups aren't available in hc-tui yet",
-                ),
+                ContextMenuAction::ToggleGroup => {
+                    self.toggle_workspace_context_group(workspace_id);
+                }
+                ContextMenuAction::NewWorktree => {
+                    self.begin_worktree_action_for(
+                        crate::input::KeybindAction::NewWorktree,
+                        workspace_id,
+                    );
+                }
+                ContextMenuAction::OpenWorktree => {
+                    self.begin_worktree_action_for(
+                        crate::input::KeybindAction::OpenWorktree,
+                        workspace_id,
+                    );
+                }
+                ContextMenuAction::RemoveWorktree => {
+                    self.begin_worktree_action_for(
+                        crate::input::KeybindAction::RemoveWorktree,
+                        workspace_id,
+                    );
+                }
+                _ => {}
             },
             ContextMenuTarget::Tab {
                 tab_id,
@@ -328,6 +332,11 @@ impl App {
                             self.right_click_panes.insert(pane_id.clone());
                         }
                     }
+                    ContextMenuAction::ToggleSelectReportingPanes => {
+                        self.shell.select_reporting_panes = !self.shell.select_reporting_panes;
+                        self.select_reporting_panes_manual = true;
+                        self.persist_chrome_preferences();
+                    }
                     ContextMenuAction::ClosePane => {
                         if let Some(tab_id) = &tab_id {
                             self.close_pane_for(workspace_id, tab_id, pane_id);
@@ -346,6 +355,9 @@ impl App {
                         machine: machine.clone(),
                     }));
                 }
+                (Some(machine), ContextMenuAction::MachineLogIn) => {
+                    self.log_in_or_connect(machine.clone());
+                }
                 (Some(machine), ContextMenuAction::MachineRename) => {
                     self.machine_rename(machine.clone());
                 }
@@ -354,7 +366,17 @@ impl App {
                 }
                 _ => {}
             },
-            ContextMenuTarget::Agent { pane_id, .. } => self.agent_menu_action(pane_id, action),
+            ContextMenuTarget::Agent {
+                endpoint_id,
+                pane_id,
+                ..
+            } => {
+                if action == ContextMenuAction::TogglePinAgent {
+                    self.toggle_agent_pin(endpoint_id, pane_id);
+                } else {
+                    self.agent_menu_action(pane_id, action);
+                }
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ use hc_vt::{Appearance, Vt};
 use std::time::Instant;
 
 use super::paint_gate::{PAINT_FALLBACK_DELAY, PAINT_FALLBACK_MAX_BYTES};
+use super::warm_images::ReplayRewriter;
 
 pub(super) struct Repaint {
     saved: Appearance,
@@ -15,6 +16,8 @@ pub(super) struct Repaint {
     /// Armed at creation so a resize whose repaint never arrives (or
     /// arrives without `?9001`) still releases on time.
     deadline: Instant,
+    /// Keeps the VT's images through the repaint; `None` without images.
+    images: Option<ReplayRewriter>,
 }
 
 /// How a repaint wait resolved after a DATA chunk.
@@ -42,6 +45,7 @@ impl Repaint {
             tail: Vec::new(),
             bytes: 0,
             deadline: now + PAINT_FALLBACK_DELAY,
+            images: ReplayRewriter::for_vt(vt),
         })
     }
 
@@ -50,9 +54,16 @@ impl Repaint {
         self.deadline
     }
 
-    /// A second RESIZE while this repaint still waits: the held tail
-    /// flushed already; the bounded wait starts over.
-    pub fn reset(&mut self, now: Instant) {
+    /// A second RESIZE while this repaint still waits: what is held goes
+    /// into the VT and the bounded wait starts over. The interrupted replay
+    /// may have left the VT on the primary screen, so the image rewriter
+    /// keeps the screen it started from for the next replay, and the
+    /// screen-mode flags wait for that replay's end.
+    pub fn interrupt(&mut self, vt: &mut Vt, now: Instant) {
+        if let Some(images) = &mut self.images {
+            vt.feed(&images.flush());
+        }
+        vt.feed(&std::mem::take(&mut self.tail));
         self.bytes = 0;
         self.deadline = now + PAINT_FALLBACK_DELAY;
     }
@@ -64,8 +75,25 @@ impl Repaint {
         self.flush_tail(vt);
     }
 
-    pub fn flush_tail(&mut self, vt: &mut Vt) {
+    fn flush_tail(&mut self, vt: &mut Vt) {
+        self.end_replay(vt);
         vt.feed(&std::mem::take(&mut self.tail));
+    }
+
+    /// Replay bytes before the marker, rewritten to spare the VT's images.
+    fn replay(&mut self, vt: &mut Vt, bytes: &[u8]) {
+        match &mut self.images {
+            Some(images) => vt.feed(&images.push(bytes)),
+            None => vt.feed(bytes),
+        }
+    }
+
+    /// No more replay follows: what the rewriter still holds goes in as is,
+    /// and the screen-mode flags settle.
+    fn end_replay(&mut self, vt: &mut Vt) {
+        if let Some(images) = &mut self.images {
+            images.finish(vt);
+        }
     }
 
     /// Held-tail state after a chunk without the marker: still waiting,
@@ -101,7 +129,8 @@ impl Repaint {
         let mut bridge = std::mem::take(&mut self.tail);
         bridge.extend_from_slice(&bytes[..prefix]);
         if let Some(end) = barrier(&bridge) {
-            vt.feed(&bridge[..end]);
+            self.replay(vt, &bridge[..end]);
+            self.end_replay(vt);
             let restored = restore(vt, &self.saved);
             vt.feed(&bridge[end..]);
             vt.feed(&bytes[prefix..]);
@@ -109,19 +138,20 @@ impl Repaint {
         }
         if bytes.len() <= 7 {
             let keep = bridge.len().saturating_sub(7);
-            vt.feed(&bridge[..keep]);
+            self.replay(vt, &bridge[..keep]);
             self.tail.extend_from_slice(&bridge[keep..]);
             return Ok(self.waiting(vt, now));
         }
-        vt.feed(&bridge[..old]);
+        self.replay(vt, &bridge[..old]);
         if let Some(end) = barrier(bytes) {
-            vt.feed(&bytes[..end]);
+            self.replay(vt, &bytes[..end]);
+            self.end_replay(vt);
             let restored = restore(vt, &self.saved);
             vt.feed(&bytes[end..]);
             return restored.map(|()| Release::Marker);
         }
         let keep = bytes.len() - 7;
-        vt.feed(&bytes[..keep]);
+        self.replay(vt, &bytes[..keep]);
         self.tail.extend_from_slice(&bytes[keep..]);
         Ok(self.waiting(vt, now))
     }

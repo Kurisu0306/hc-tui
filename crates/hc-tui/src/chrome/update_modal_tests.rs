@@ -349,6 +349,7 @@ fn updating_at_80x24_matches_the_mockup_card() {
     };
     let (buf, _) = draw(80, 24, &status_view(Phase::Updating, status));
     assert_eq!(card(&buf), UPDATING_80);
+    assert_output_box_bg(&buf, "updating");
 }
 
 #[test]
@@ -370,6 +371,7 @@ fn done_at_80x24_matches_the_mockup_card() {
     };
     let (buf, _) = draw(80, 24, &status_view(Phase::Done, status));
     assert_eq!(card(&buf), DONE_80);
+    assert_output_box_bg(&buf, "done");
 }
 
 #[test]
@@ -391,6 +393,7 @@ fn failed_at_80x24_matches_the_mockup_card() {
     };
     let (buf, _) = draw(80, 24, &status_view(Phase::Failed, status));
     assert_eq!(card(&buf), FAILED_80);
+    assert_output_box_bg(&buf, "failed");
 }
 
 #[test]
@@ -414,4 +417,34 @@ fn the_status_cards_keep_their_header_and_buttons_at_60x24() {
     assert!(rows[21].contains("esc cancel"), "{:?}", rows[21]);
     let kinds: Vec<_> = rendered.buttons.iter().map(|(_, kind)| *kind).collect();
     assert_eq!(kinds, [super::Button::Cancel]);
+}
+
+fn assert_output_box_bg(buf: &Buffer, name: &str) {
+    let palette = Palette::catppuccin();
+    let inner = resolve_centered(
+        buf.area,
+        MODAL_SIZE.0.saturating_sub(6),
+        MODAL_SIZE.1.saturating_sub(4),
+        4,
+        4,
+        PopupChrome::Standard,
+    )
+    .unwrap()
+    .inner;
+    let mut box_rows = 0usize;
+    for y in inner.y..inner.bottom() {
+        if buf[(inner.x + 1, y)].symbol() != "▏" {
+            continue;
+        }
+        box_rows += 1;
+        for x in inner.x..inner.right() {
+            assert_eq!(
+                buf[(x, y)].bg,
+                palette.surface1,
+                "{name} row {y} col {x} ({:?}) must have surface1 bg",
+                buf[(x, y)].symbol()
+            );
+        }
+    }
+    assert!(box_rows >= 2, "{name} should have rendered OUTPUT box rows");
 }

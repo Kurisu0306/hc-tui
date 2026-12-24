@@ -1,6 +1,6 @@
-//! What narrows the agents lists on this client: folded space groups and
-//! the space chip filter. A folded space keeps its header and loses its
-//! agent rows; a filter keeps one space's agents.
+//! Fold state for the agents panel: collapsed space groups, explicitly
+//! expanded nested-helper parent rows, and the collapsible `idle` group;
+//! and the space chip filter, which keeps one space's agents.
 //!
 //! Spaces are told apart by the name the spaces list shows, as the Herdr
 //! fork does: spaces opened on the same folder share a name and read as one
@@ -13,33 +13,54 @@ use super::agent_filter::AgentPanelFilter;
 use super::agents::AgentListOrder;
 use super::snapshot::{ClientEndpointId, ClientShellSnapshot};
 
-/// The space names folded on the local endpoint and on each remote one,
-/// and the space the agents panel is narrowed to.
+#[cfg(test)]
+static EMPTY_STRINGS: LazyLock<HashSet<String>> = LazyLock::new(HashSet::new);
+#[cfg(test)]
+static EMPTY_REMOTE_STRINGS: LazyLock<HashMap<ClientEndpointId, HashSet<String>>> =
+    LazyLock::new(HashMap::new);
+
+/// Fold and expansion overrides for the agents panel on the local endpoint and
+/// remote machines, and the space the panel is narrowed to.
 #[derive(Clone, Copy)]
 pub(crate) struct AgentFolds<'a> {
+    /// Names of the folded spaces.
     pub local: &'a HashSet<String>,
     pub remote: &'a HashMap<ClientEndpointId, HashSet<String>>,
+    pub expanded_helpers_local: &'a HashSet<String>,
+    pub expanded_helpers_remote: &'a HashMap<ClientEndpointId, HashSet<String>>,
+    pub idle_expanded: bool,
+    pub pinned_local: &'a HashSet<String>,
+    pub pinned_remote: &'a HashMap<ClientEndpointId, HashSet<String>>,
+    pub pinned_expanded: bool,
     /// Chosen by clicking a chip; never saved.
     pub filter: Option<&'a AgentPanelFilter>,
 }
 
-#[cfg(test)]
-impl AgentFolds<'static> {
-    /// Nothing folded and no filter.
-    pub(crate) fn none() -> Self {
-        static NO_LOCAL: LazyLock<HashSet<String>> = LazyLock::new(HashSet::new);
-        static NO_REMOTE: LazyLock<HashMap<ClientEndpointId, HashSet<String>>> =
-            LazyLock::new(HashMap::new);
-        Self {
-            local: &NO_LOCAL,
-            remote: &NO_REMOTE,
+impl<'a> AgentFolds<'a> {
+    #[cfg(test)]
+    pub(crate) fn empty() -> AgentFolds<'static> {
+        AgentFolds {
+            local: &EMPTY_STRINGS,
+            remote: &EMPTY_REMOTE_STRINGS,
+            expanded_helpers_local: &EMPTY_STRINGS,
+            expanded_helpers_remote: &EMPTY_REMOTE_STRINGS,
+            idle_expanded: false,
+            pinned_local: &EMPTY_STRINGS,
+            pinned_remote: &EMPTY_REMOTE_STRINGS,
+            pinned_expanded: true,
             filter: None,
         }
     }
-}
 
-impl<'a> AgentFolds<'a> {
-    /// The space names folded on `endpoint`.
+    #[cfg(test)]
+    pub(crate) fn from_local(local: &'a HashSet<String>) -> Self {
+        Self {
+            local,
+            ..Self::empty()
+        }
+    }
+
+    /// The names of the spaces folded on `endpoint`.
     pub(crate) fn of(&self, endpoint: &ClientEndpointId) -> Option<&'a HashSet<String>> {
         if endpoint.is_local() {
             Some(self.local)
@@ -50,13 +71,44 @@ impl<'a> AgentFolds<'a> {
 
     /// Whether the space named `space` on `endpoint` is folded.
     pub(crate) fn is_folded(&self, endpoint: &ClientEndpointId, space: &str) -> bool {
-        self.of(endpoint)
-            .is_some_and(|folded| folded.contains(space))
+        has_entry(self.local, self.remote, endpoint, space)
+    }
+
+    /// Whether nested helpers under `parent_pane_id` on `endpoint` are explicitly expanded.
+    pub(crate) fn is_helper_expanded(
+        &self,
+        endpoint: &ClientEndpointId,
+        parent_pane_id: &str,
+    ) -> bool {
+        has_entry(
+            self.expanded_helpers_local,
+            self.expanded_helpers_remote,
+            endpoint,
+            parent_pane_id,
+        )
+    }
+
+    /// Whether `pane_id` on `endpoint` is pinned.
+    pub(crate) fn is_pinned(&self, endpoint: &ClientEndpointId, pane_id: &str) -> bool {
+        has_entry(self.pinned_local, self.pinned_remote, endpoint, pane_id)
+    }
+}
+
+fn has_entry(
+    local: &HashSet<String>,
+    remote: &HashMap<ClientEndpointId, HashSet<String>>,
+    endpoint: &ClientEndpointId,
+    key: &str,
+) -> bool {
+    if endpoint.is_local() {
+        local.contains(key)
+    } else {
+        remote.get(endpoint).is_some_and(|set| set.contains(key))
     }
 }
 
 /// Whether the agents panel heads its spaces: the option is on and the
-/// panel is sorted by space. Only then do folds mean anything there.
+/// panel is sorted by space. Only then do folds mean anything.
 pub(crate) fn space_headers_shown(config: &super::ClientShellConfig) -> bool {
     config.agent_panel_space_headers
         && config.agent_panel_sort == crate::config::AgentPanelSortConfig::Spaces

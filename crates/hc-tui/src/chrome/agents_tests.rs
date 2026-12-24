@@ -8,7 +8,7 @@ use crate::config::AgentPanelSortConfig::{self, Priority, Spaces};
 use crate::project::project;
 use crate::sidebar::fixture::{agent, view};
 use ratatui::{buffer::Buffer, layout::Rect};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 const LOCAL: ClientEndpointId = ClientEndpointId::Local;
 
@@ -19,7 +19,7 @@ fn entries(
     shell: &crate::chrome::ClientShellConfig,
     folds: AgentFolds<'_>,
 ) -> Vec<String> {
-    super::panel_rows(snapshot, shell, &LOCAL, folds)
+    super::super::agent_rows::panel_rows_with_folds(snapshot, shell, &folds)
         .into_iter()
         .map(|row| match row {
             super::PanelRow::Space(header) => format!(
@@ -28,12 +28,17 @@ fn entries(
                 header.label
             ),
             super::PanelRow::Agent(agent) => agent.pane_id,
+            super::PanelRow::HelperSummary { hidden_count, .. } => {
+                format!("+helpers:{hidden_count}")
+            }
+            super::PanelRow::PinnedHeader { count, .. } => format!("[pinned {count}]"),
+            super::PanelRow::IdleHeader { count, .. } => format!("[idle {count}]"),
         })
         .collect()
 }
 
 fn panel(snapshot: &ClientShellSnapshot, sort: AgentPanelSortConfig, headers: bool) -> Vec<String> {
-    entries(snapshot, &shell_for(sort, headers), AgentFolds::none())
+    entries(snapshot, &shell_for(sort, headers), AgentFolds::empty())
 }
 
 /// The panel with the spaces named `folded` folded.
@@ -43,12 +48,7 @@ fn folded_rows(
     folded: &[&str],
 ) -> Vec<String> {
     let local = folded.iter().map(|name| (*name).to_owned()).collect();
-    let remote = HashMap::new();
-    let folds = AgentFolds {
-        local: &local,
-        remote: &remote,
-        filter: None,
-    };
+    let folds = AgentFolds::from_local(&local);
     entries(snapshot, shell, folds)
 }
 
@@ -62,11 +62,9 @@ fn filtered_rows(
         endpoint_id: LOCAL,
         space: space.into(),
     };
-    let (local, remote) = (HashSet::new(), HashMap::new());
     let folds = AgentFolds {
-        local: &local,
-        remote: &remote,
         filter: Some(&filter),
+        ..AgentFolds::empty()
     };
     entries(snapshot, shell, folds)
 }
@@ -118,13 +116,12 @@ fn drawn(
     let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
     let mut hits = crate::chrome::render::ShellHitMap::default();
     let (mut scroll, mut reveal) = (0, false);
-    super::render_agent_panel(
+    super::render_agent_panel_with_folds(
         &mut buffer,
         Rect::new(0, 0, width, height),
-        &LOCAL,
         snapshot,
         shell,
-        folds,
+        &folds,
         &mut scroll,
         &mut reveal,
         &mut hits,
@@ -216,12 +213,8 @@ fn a_folded_space_keeps_its_header_and_loses_its_agents() {
 fn folded_agents_leave_the_order_navigation_steps_through() {
     let snapshot = s_and_u();
     let shell = shell_for(Spaces, true);
-    let (local, remote) = (HashSet::from(["S".to_owned()]), HashMap::new());
-    let folds = AgentFolds {
-        local: &local,
-        remote: &remote,
-        filter: None,
-    };
+    let local = HashSet::from(["S".to_owned()]);
+    let folds = AgentFolds::from_local(&local);
     let order = |shell: &crate::chrome::ClientShellConfig| {
         super::ordered_agent_pane_ids_in(
             &snapshot,
@@ -256,12 +249,8 @@ fn a_chip_filter_keeps_one_space_and_draws_no_headers() {
 fn a_header_names_its_space_and_folds_from_the_control_at_its_right_edge() {
     let snapshot = s_and_u();
     let shell = shell_for(Spaces, true);
-    let (local, remote) = (HashSet::from(["S".to_owned()]), HashMap::new());
-    let folds = AgentFolds {
-        local: &local,
-        remote: &remote,
-        filter: None,
-    };
+    let local = HashSet::from(["S".to_owned()]);
+    let folds = AgentFolds::from_local(&local);
     let (buffer, hits, lines) = drawn(&snapshot, &shell, folds, (30, 14));
     let s_line = lines.iter().position(|l| l.starts_with(" S")).expect("S");
     let u_line = lines.iter().position(|l| l.starts_with(" U")).expect("U");
@@ -288,7 +277,7 @@ fn a_header_keeps_a_blank_line_from_the_rows_above_and_none_from_its_own() {
     let (_, _, lines) = drawn(
         &s_and_u(),
         &shell_for(Spaces, true),
-        AgentFolds::none(),
+        AgentFolds::empty(),
         (30, 20),
     );
     let s_line = lines.iter().position(|l| l.starts_with(" S")).expect("S");
@@ -300,10 +289,24 @@ fn a_header_keeps_a_blank_line_from_the_rows_above_and_none_from_its_own() {
 }
 
 #[test]
+fn a_header_on_the_last_line_leaves_the_sidebars_fold_control_free() {
+    let snapshot = s_and_u();
+    let local = HashSet::from(["S".to_owned(), "U".to_owned()]);
+    // Title, chips, a blank line and the two folded headers.
+    let shell = shell_for(Spaces, true);
+    let (_, hits, lines) = drawn(&snapshot, &shell, AgentFolds::from_local(&local), (30, 6));
+    assert!(lines[4].ends_with("2 ▸"), "{lines:?}");
+    assert_eq!(lines[5].chars().count(), 28, "{lines:?}");
+    assert!(lines[5].ends_with("1 ▸"), "{lines:?}");
+    let (last, _) = hits.extra.agent_space_headers.last().unwrap();
+    assert_eq!((last.y, last.right()), (5, 28));
+}
+
+#[test]
 fn chips_offer_each_space_with_agents_and_mark_the_chosen_one() {
     let snapshot = s_and_u();
     let shell = shell_for(Spaces, true);
-    let (_, hits, lines) = drawn(&snapshot, &shell, AgentFolds::none(), (30, 14));
+    let (_, hits, lines) = drawn(&snapshot, &shell, AgentFolds::empty(), (30, 14));
     assert_eq!(lines[2], "  all  S  U");
     let targets = hits
         .extra
@@ -317,11 +320,9 @@ fn chips_offer_each_space_with_agents_and_mark_the_chosen_one() {
         endpoint_id: LOCAL,
         space: "U".into(),
     };
-    let (local, remote) = (HashSet::new(), HashMap::new());
     let folds = AgentFolds {
-        local: &local,
-        remote: &remote,
         filter: Some(&filter),
+        ..AgentFolds::empty()
     };
     let (buffer, hits, _) = drawn(&snapshot, &shell, folds, (30, 14));
     let (chosen, _) = hits.extra.agent_filter_chips[2];
@@ -334,14 +335,14 @@ fn one_space_offers_no_chips_and_no_mouse_offers_none() {
     let terms = vec![spaced("t1", "idle", "S", 0), spaced("t2", "idle", "S", 1)];
     let snapshot = project(&view(terms, vec![]), Some("t1")).snapshot;
     let shell = shell_for(Spaces, true);
-    let (_, hits, lines) = drawn(&snapshot, &shell, AgentFolds::none(), (30, 14));
+    let (_, hits, lines) = drawn(&snapshot, &shell, AgentFolds::empty(), (30, 14));
     assert!(hits.extra.agent_filter_chips.is_empty());
     assert!(lines[2].is_empty(), "the spacer row under the title");
     assert!(!lines[3].is_empty(), "the list starts where it always did");
 
     let mut keyboard = shell_for(Spaces, true);
     keyboard.mouse_capture = false;
-    let (_, hits, _) = drawn(&s_and_u(), &keyboard, AgentFolds::none(), (30, 14));
+    let (_, hits, _) = drawn(&s_and_u(), &keyboard, AgentFolds::empty(), (30, 14));
     assert!(hits.extra.agent_filter_chips.is_empty());
     assert!(hits.extra.agent_space_headers.is_empty());
 }
@@ -394,19 +395,19 @@ fn rows_that_only_name_the_space_go_under_a_header_or_filter() {
     let mut shell = shell_for(Spaces, true);
     shell.agents.rows = vec![vec![T::StateIcon, T::Agent], vec![T::Workspace]];
     let lines_of = |snapshot: &ClientShellSnapshot, folds: AgentFolds<'_>| {
-        super::panel_rows(snapshot, &shell, &LOCAL, folds)
+        super::super::agent_rows::panel_rows_with_folds(snapshot, &shell, &folds)
             .into_iter()
             .filter_map(|row| match row {
                 super::PanelRow::Agent(row) => Some(row.rows.len()),
-                super::PanelRow::Space(_) => None,
+                _ => None,
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(lines_of(&s_and_u(), AgentFolds::none()), [1, 1, 1]);
+    assert_eq!(lines_of(&s_and_u(), AgentFolds::empty()), [1, 1, 1]);
     // One space draws no header, so its rows keep naming it.
     let terms = vec![spaced("t1", "idle", "S", 0)];
     let lone = project(&view(terms, vec![]), Some("t1")).snapshot;
-    assert_eq!(lines_of(&lone, AgentFolds::none()), [2]);
+    assert_eq!(lines_of(&lone, AgentFolds::empty()), [2]);
 }
 
 /// An agent stopped with a reason, named and titled as a real one reports.
@@ -428,7 +429,7 @@ fn a_stopped_agent_says_so_and_why_under_its_title() {
     ];
     let snapshot = project(&view(terms, vec![]), None).snapshot;
     let shell = shell_for(Spaces, true);
-    let (buffer, _, lines) = drawn(&snapshot, &shell, AgentFolds::none(), (30, 14));
+    let (buffer, _, lines) = drawn(&snapshot, &shell, AgentFolds::empty(), (30, 14));
     assert_eq!(
         lines[3..11],
         [
@@ -456,7 +457,7 @@ fn a_space_with_a_failed_agent_keeps_its_chip_noticeable() {
     let terms = vec![spaced("t1", "error", "S", 0), spaced("t2", "idle", "U", 1)];
     let snapshot = project(&view(terms, vec![]), None).snapshot;
     let shell = shell_for(Spaces, true);
-    let (buffer, hits, _) = drawn(&snapshot, &shell, AgentFolds::none(), (30, 14));
+    let (buffer, hits, _) = drawn(&snapshot, &shell, AgentFolds::empty(), (30, 14));
     let (chip, _) = hits.extra.agent_filter_chips[1];
     assert_eq!(buffer[(chip.x + 1, chip.y)].fg, shell.palette.red);
 }
@@ -479,10 +480,9 @@ fn a_long_agents_list_counts_what_is_out_of_view() {
         super::render_agent_panel(
             &mut buffer,
             area,
-            &LOCAL,
             &snapshot,
             &shell,
-            AgentFolds::none(),
+            &HashSet::new(),
             &mut scroll,
             &mut false,
             &mut hits,
@@ -537,7 +537,7 @@ fn a_hibernated_pane_keeps_a_row_with_its_session_title_after_its_spaces_running
     assert_eq!(row.agent_status, AgentStatus::Hibernated);
     assert_eq!(row.agent.as_deref(), Some("codex"));
     assert_eq!(row.terminal_title.as_deref(), Some("fix the parser"));
-    assert_eq!(row.state_changed_at_ms, Some(1_700_000_000_000));
+    assert_eq!(row.status_ms, Some(1_700_000_000_000));
     // Spaces keep their order; inside each, the sleeping agent goes last.
     assert_eq!(panel(&snapshot, Spaces, false), ["t2", "t1", "t4", "t3"]);
     // By priority, every running agent comes before every sleeping one.

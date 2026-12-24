@@ -1,7 +1,8 @@
 use super::*;
+use crate::config::SpaceIdentityMarkStyle;
 use crate::test_support::TestDir;
 
-fn load_text(text: &str) -> LoadedConfig {
+pub(super) fn load_text(text: &str) -> LoadedConfig {
     let root = TestDir::new("hctui-config-test");
     let path = root.join("config.toml");
     std::fs::write(&path, text).unwrap();
@@ -51,8 +52,11 @@ fn agent_panel_sort_defaults_to_spaces_with_explicit_values_intact() {
 #[test]
 fn agent_panel_space_headers_loads_without_unknown_key_diagnostics() {
     assert!(crate::config::UiConfig::default().agent_panel_space_headers);
-    let loaded = load_text("[ui]\nagent_panel_space_headers = false\n");
-    assert!(!loaded.config.ui.agent_panel_space_headers);
+    let off = load_text("[ui]\nagent_panel_space_headers = false\n");
+    assert!(!off.config.ui.agent_panel_space_headers);
+    assert!(off.diagnostics.is_empty(), "{:?}", off.diagnostics);
+    let loaded = load_text("[ui]\nagent_panel_space_headers = true\n");
+    assert!(loaded.config.ui.agent_panel_space_headers);
     assert!(
         loaded.diagnostics.is_empty(),
         "unexpected diagnostics: {:?}",
@@ -82,6 +86,11 @@ fn nest_worker_terminals_parses_true_false_and_absent() {
 fn herdr_only_experimental_keys_are_accepted_and_ignored() {
     let loaded = load_text("[experimental]\npane_history = true\n");
     assert!(loaded.diagnostics.is_empty());
+    assert!(!loaded.config.experimental.register_herdr_app_terminals);
+
+    let enabled = load_text("[experimental]\nregister_herdr_app_terminals = true\n");
+    assert!(enabled.diagnostics.is_empty());
+    assert!(enabled.config.experimental.register_herdr_app_terminals);
 }
 
 /// `[advanced]` carries Herdr's own scrollback key and hc-tui's attach
@@ -213,4 +222,183 @@ fn ui_popup_backdrop_and_shadow_default_on_and_parse_values() {
     assert!(on.diagnostics.is_empty(), "{:?}", on.diagnostics);
     assert_eq!(on.config.ui.popup_backdrop, PopupBackdrop::Dim);
     assert!(on.config.ui.popup_shadow);
+}
+
+#[test]
+fn ui_fold_options_and_keys_default_and_parse_cleanly() {
+    let def = load_text("");
+    assert!(!def.config.ui.fold_worker_helpers);
+    assert!(!def.config.ui.fold_idle_agents);
+    assert!(!def.config.ui.pinned_agents);
+    assert!(def.config.ui.nest_worker_terminals);
+    assert!(def.diagnostics.is_empty(), "{:?}", def.diagnostics);
+    let (def_keys, def_key_diags) = def.config.live_keybinds_with_diagnostics().unwrap();
+    assert!(def_key_diags.is_empty(), "{def_key_diags:?}");
+    assert!(def_keys.keybinds.toggle_worker_helpers.bindings.is_empty());
+    assert!(def_keys.keybinds.toggle_idle_agents.bindings.is_empty());
+    assert!(def_keys.keybinds.toggle_pin_agent.bindings.is_empty());
+    assert!(def_keys.keybinds.toggle_pinned_agents.bindings.is_empty());
+
+    let parsed = load_text(
+        "[ui]\nfold_worker_helpers = true\nfold_idle_agents = true\npinned_agents = true\n\n[keys]\ntoggle_worker_helpers = \"prefix+h\"\ntoggle_idle_agents = \"prefix+i\"\ntoggle_pin_agent = \"prefix+p\"\ntoggle_pinned_agents = \"prefix+P\"\n",
+    );
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert!(parsed.config.ui.fold_worker_helpers);
+    assert!(parsed.config.ui.fold_idle_agents);
+    assert!(parsed.config.ui.pinned_agents);
+    let (live, key_diags) = parsed.config.live_keybinds_with_diagnostics().unwrap();
+    assert!(key_diags.is_empty(), "{key_diags:?}");
+    assert!(!live.keybinds.toggle_worker_helpers.bindings.is_empty());
+    assert!(!live.keybinds.toggle_idle_agents.bindings.is_empty());
+    assert!(!live.keybinds.toggle_pin_agent.bindings.is_empty());
+    assert!(!live.keybinds.toggle_pinned_agents.bindings.is_empty());
+
+    let disabled = load_text(
+        "[ui]\nfold_worker_helpers = false\nfold_idle_agents = false\npinned_agents = false\n",
+    );
+    assert!(
+        disabled.diagnostics.is_empty(),
+        "{:?}",
+        disabled.diagnostics
+    );
+    assert!(!disabled.config.ui.fold_worker_helpers);
+    assert!(!disabled.config.ui.fold_idle_agents);
+    assert!(!disabled.config.ui.pinned_agents);
+}
+
+#[test]
+fn compact_sidebar_flags_default_off_and_search_bar_requires_compact() {
+    let defaults = load_text("");
+    assert!(
+        defaults.diagnostics.is_empty(),
+        "{:?}",
+        defaults.diagnostics
+    );
+    assert!(!defaults.config.ui.compact_sidebar);
+    assert!(!defaults.config.ui.sidebar_search_bar);
+    let shell_default = crate::chrome::ClientShellConfig::from_config(
+        &defaults.config,
+        None,
+        None,
+        std::path::PathBuf::new(),
+    );
+    assert!(!shell_default.compact_sidebar);
+    assert!(!shell_default.sidebar_search_bar);
+    assert!(!shell_default.compact_search_bar_enabled());
+
+    let inert_search = load_text("[ui]\nsidebar_search_bar = true\n");
+    assert!(
+        inert_search.diagnostics.is_empty(),
+        "{:?}",
+        inert_search.diagnostics
+    );
+    assert!(!inert_search.config.ui.compact_sidebar);
+    assert!(inert_search.config.ui.sidebar_search_bar);
+    let shell_inert = crate::chrome::ClientShellConfig::from_config(
+        &inert_search.config,
+        None,
+        None,
+        std::path::PathBuf::new(),
+    );
+    assert!(!shell_inert.compact_search_bar_enabled());
+
+    let compact_only = load_text("[ui]\ncompact_sidebar = true\n");
+    assert!(compact_only.config.ui.compact_sidebar);
+    assert!(!compact_only.config.ui.sidebar_search_bar);
+    let shell_compact = crate::chrome::ClientShellConfig::from_config(
+        &compact_only.config,
+        None,
+        None,
+        std::path::PathBuf::new(),
+    );
+    assert!(shell_compact.compact_sidebar);
+    assert!(!shell_compact.compact_search_bar_enabled());
+
+    let both = load_text("[ui]\ncompact_sidebar = true\nsidebar_search_bar = true\n");
+    assert!(both.diagnostics.is_empty(), "{:?}", both.diagnostics);
+    assert!(both.config.ui.compact_sidebar);
+    assert!(both.config.ui.sidebar_search_bar);
+    let shell_both = crate::chrome::ClientShellConfig::from_config(
+        &both.config,
+        None,
+        None,
+        std::path::PathBuf::new(),
+    );
+    assert!(shell_both.compact_search_bar_enabled());
+}
+
+#[test]
+fn space_identity_marks_defaults_gates_on_compact_and_rejects_unknown() {
+    let default_cfg = load_text("");
+    assert_eq!(
+        default_cfg.config.ui.space_identity_marks,
+        SpaceIdentityMarkStyle::None
+    );
+    let default_shell = crate::chrome::ClientShellConfig::from_config(
+        &default_cfg.config,
+        None,
+        None,
+        std::path::PathBuf::new(),
+    );
+    assert_eq!(
+        default_shell.effective_space_identity_marks(),
+        SpaceIdentityMarkStyle::None
+    );
+
+    for (raw, expected) in [
+        ("none", SpaceIdentityMarkStyle::None),
+        ("color", SpaceIdentityMarkStyle::Color),
+        ("letter", SpaceIdentityMarkStyle::Letter),
+    ] {
+        let non_compact = load_text(&format!("[ui]\nspace_identity_marks = \"{raw}\"\n"));
+        assert!(
+            non_compact.diagnostics.is_empty(),
+            "{:?}",
+            non_compact.diagnostics
+        );
+        assert_eq!(non_compact.config.ui.space_identity_marks, expected);
+        let shell_off = crate::chrome::ClientShellConfig::from_config(
+            &non_compact.config,
+            None,
+            None,
+            std::path::PathBuf::new(),
+        );
+        assert_eq!(
+            shell_off.effective_space_identity_marks(),
+            SpaceIdentityMarkStyle::None
+        );
+
+        let compact = load_text(&format!(
+            "[ui]\ncompact_sidebar = true\nspace_identity_marks = \"{raw}\"\n"
+        ));
+        assert!(compact.diagnostics.is_empty(), "{:?}", compact.diagnostics);
+        assert_eq!(compact.config.ui.space_identity_marks, expected);
+        let shell_on = crate::chrome::ClientShellConfig::from_config(
+            &compact.config,
+            None,
+            None,
+            std::path::PathBuf::new(),
+        );
+        assert_eq!(shell_on.effective_space_identity_marks(), expected);
+    }
+
+    assert!(toml::from_str::<Config>("[ui]\nspace_identity_marks = \"rainbow\"\n").is_err());
+
+    let bogus_boot = load_text("[ui]\nspace_identity_marks = \"rainbow\"\n");
+    assert_eq!(
+        bogus_boot.config.ui.space_identity_marks,
+        SpaceIdentityMarkStyle::None
+    );
+    assert!(!bogus_boot.diagnostics.is_empty());
+
+    let root = TestDir::new("hctui-config-live-marks");
+    let path = root.join("config.toml");
+    std::fs::write(&path, "[ui]\nspace_identity_marks = \"rainbow\"\n").unwrap();
+    let bogus_live = load_live(&path).unwrap();
+    assert_eq!(bogus_live.invalid_sections, vec!["ui"]);
+    assert_eq!(
+        bogus_live.config.ui.space_identity_marks,
+        SpaceIdentityMarkStyle::None
+    );
+    assert!(!bogus_live.diagnostics.is_empty());
 }

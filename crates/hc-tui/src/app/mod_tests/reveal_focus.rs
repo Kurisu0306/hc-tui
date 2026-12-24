@@ -118,13 +118,34 @@ async fn a_focus_change_from_a_core_snapshot_also_reveals() {
     let _ = draw_to(&mut app, 80, 24);
     assert_eq!(app.focused.as_deref(), Some("t1"));
 
-    // The shared layout document names another pane — a focus change no
-    // key produced (another client, `hc focus`).
+    // Establish the startup baseline for `hc-tui-focus` on this core, then
+    // publish an external focus request (e.g. an external script or `hc` tool).
     app.view.documents_mut().insert(
-        shared::key(),
+        hc_proto::watch::DocKey {
+            machine: None,
+            name: crate::app::FOCUS_DOC_NAME.into(),
+        },
         Arc::new(hc_proto::watch::Document {
-            value: serde_json::json!({ "schema": 1, "focus": "t18" }),
+            value: serde_json::Value::Null,
+            version: 1,
+            read: true,
+            ..Default::default()
+        }),
+    );
+    app.reconcile_published_view();
+    app.view.documents_mut().insert(
+        hc_proto::watch::DocKey {
+            machine: None,
+            name: crate::app::FOCUS_DOC_NAME.into(),
+        },
+        Arc::new(hc_proto::watch::Document {
+            value: serde_json::json!({
+                "schema": 1,
+                "id": "reveal-t18",
+                "target": { "terminal": "t18" }
+            }),
             version: 2,
+            read: true,
             ..Default::default()
         }),
     );

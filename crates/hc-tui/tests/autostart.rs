@@ -38,9 +38,10 @@ impl ScratchEnv {
         // Short root: the resolved `herdr-core/<session>.holder.sock`
         // under it must fit `sun_path`.
         let root = TestDir::new_in(&scratch_parent(), "hctui-as");
-        for dir in ["home", "state", "config", "data", "runtime", "bin", "work"] {
+        for dir in ["home", "config", "data", "runtime", "bin", "work"] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
+        create_private_dir(&root.join("state"));
         Self { root }
     }
 
@@ -70,6 +71,7 @@ fn scratch_parent() -> PathBuf {
 /// succeeds, `fail` prints two stderr lines and exits 1.
 fn fake_hc(scratch: &ScratchEnv, mode: &str) -> PathBuf {
     let record = scratch.root.join("hc.record");
+    let token_record = scratch.root.join("osc7577.record");
     let tail = match mode {
         "fail" => "echo 'fake: first failure line' >&2\necho 'fake: second' >&2\nexit 1",
         _ => "exit 0",
@@ -78,8 +80,9 @@ fn fake_hc(scratch: &ScratchEnv, mode: &str) -> PathBuf {
     fs::write(
         &script,
         format!(
-            "#!/bin/sh\nprintf 'hc %s session=%s\\n' \"$*\" \"${{HC_SESSION-}}\" \
-             >> \"{}\"\n{tail}\n",
+            "#!/bin/sh\nprintf '%s\\n' \"${{OSC7577_TOKEN-unset}}\" >> \"{}\"\n\
+             printf 'hc %s session=%s\\n' \"$*\" \"${{HC_SESSION-}}\" >> \"{}\"\n{tail}\n",
+            token_record.display(),
             record.display(),
         ),
     )
@@ -351,4 +354,46 @@ fn a_failed_start_shows_its_first_error_line() {
         "the failed-start notice",
     );
     assert!(detach_and_wait(&mut pty, &mut vt).success());
+}
+
+/// `OSC7577_TOKEN` in the caller's environment (for example when `hc-tui` runs
+/// inside a kept pane) must never be inherited by `hc server start`.
+#[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "Ctrl+B q doesn't end hc-tui in a macOS PTY yet"
+)]
+fn autostart_strips_osc7577_token() {
+    let scratch = ScratchEnv::new();
+    let record = fake_hc(&scratch, "ok");
+    let mut pty = spawn_tui(
+        &scratch,
+        &[],
+        "hctui-test-scratch",
+        &[("OSC7577_TOKEN", "dummy-test-token")],
+    );
+    let mut vt = Vt::new(COLS, ROWS, 4096);
+    let recorded = wait_record(&pty, &mut vt, &record);
+    assert_eq!(
+        recorded.trim(),
+        "hc server start session=hctui-test-scratch"
+    );
+    assert!(detach_and_wait(&mut pty, &mut vt).success());
+    let seen_token = fs::read_to_string(scratch.root.join("osc7577.record")).unwrap();
+    assert_eq!(seen_token.trim(), "unset");
+}
+
+fn create_private_dir(path: &Path) {
+    fs::create_dir_all(path).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn scratch_state_dir_is_private() {
+    let scratch = ScratchEnv::new();
+    let mode = fs::metadata(scratch.root.join("state"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "state dir mode was {:#o}", mode & 0o777);
 }

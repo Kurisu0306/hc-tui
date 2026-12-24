@@ -9,43 +9,50 @@ impl Pane {
         self.host = host;
         if let State::Live(live) = &mut self.state
             && live.spec.role != Role::Observe
-            && let Some(display) = self.host.display()
+            && let Some(display) =
+                sizing::display_facts(&self.host, self.allocated, live.size_control)
             && live.sent_facts.as_ref() != Some(&display)
         {
             live.desired_facts = Some(display);
         }
         self.push_controls();
-        let (Some(vt), Some(initial)) = (&mut self.vt, &mut self.initial) else {
-            return;
-        };
-        if let Some((width, height)) = self.host.cell_px {
-            vt.set_cell_px(width, height);
+        let mut color_error = None;
+        if let Some(vt) = &mut self.vt
+            && let Err(error) = events::apply_host_facts(vt, &mut self.initial, &self.host)
+        {
+            color_error = Some(error);
         }
-        // Start from the host baseline, never from the program's live
-        // palette: promoting an OSC override would corrupt reset targets.
-        let mut baseline = initial.clone();
-        if let Some(fg) = self.host.theme.foreground {
-            baseline.foreground = fg;
-        }
-        if let Some(bg) = self.host.theme.background {
-            baseline.background = bg;
-        }
-        for (index, color) in self.host.theme.palette.iter().enumerate() {
-            if let Some(color) = color {
-                baseline.palette[index] = *color;
+        self.send_host_fact_replies();
+        if let State::Live(live) = &mut self.state {
+            if let Some(staging::Staging::Cold(cold)) = &mut live.staging
+                && let Err(error) =
+                    events::apply_host_facts(&mut cold.vt, &mut cold.initial, &self.host)
+                && color_error.is_none()
+            {
+                color_error = Some(error);
             }
-        }
-        if let Err(error) = vt.set_default_colors(
-            self.host.theme.foreground,
-            self.host.theme.background,
-            Some(&baseline.palette),
-        ) {
-            if let State::Live(live) = &mut self.state {
+            if let Some(error) = color_error {
                 live.vt_broken = Some(format!("host colors: {error}"));
             }
-            return;
         }
-        *initial = baseline;
+    }
+
+    /// A new cell pitch resizes the VT, which can answer a program that
+    /// asked for in-band size reports. Those replies take the normal
+    /// automatic-reply path; only the active viewer answers.
+    pub(super) fn send_host_fact_replies(&mut self) {
+        let State::Live(live) = &mut self.state else {
+            return;
+        };
+        let Some(vt) = self.vt.as_mut() else {
+            return;
+        };
+        match vt.take_replies() {
+            Ok(replies) if replies.is_empty() => {}
+            Ok(replies) if live.spec.role == Role::Active => self.push_reply(replies),
+            Ok(_) => {}
+            Err(error) => live.vt_broken = Some(format!("replies: {error}")),
+        }
     }
 
     /// The inputs `cell_style` needs: the seeded initial defaults and
@@ -68,7 +75,13 @@ impl Pane {
     /// never flushes under another: queued items are bound to the
     /// wire they were typed for.
     pub fn want(&mut self, spec: Option<Spec>) {
-        self.want_retained(spec, None);
+        self.want_retained_with_intent(spec, None, OpenIntent::LOCAL);
+    }
+
+    /// Sets the wanted target with an explicit attach intent (`OpenIntent::LOCAL`
+    /// vs `OpenIntent::PASSIVE`).
+    pub(crate) fn want_with_intent(&mut self, spec: Option<Spec>, intent: OpenIntent) {
+        self.want_retained_with_intent(spec, None, intent);
     }
 
     /// The same, carrying a screen handed over for the attach this call
@@ -76,12 +89,23 @@ impl Pane {
     /// core for the screen only, continuing it instead of replaying
     /// history.
     pub(crate) fn want_retained(&mut self, spec: Option<Spec>, retained: Option<Retained>) {
+        self.want_retained_with_intent(spec, retained, OpenIntent::LOCAL);
+    }
+
+    pub(crate) fn want_retained_with_intent(
+        &mut self,
+        spec: Option<Spec>,
+        retained: Option<Retained>,
+        intent: OpenIntent,
+    ) {
         let current = self.spec().cloned();
         if current == spec && retained.is_none() {
             return;
         }
         self.pending.clear();
         self.pending_bytes = 0;
+        self.allocation_changed_disconnected = false;
+        self.focus_changed_disconnected = false;
         // A spec change retires the retained screen only when a *different*
         // terminal follows — re-attaching the same one keeps its last
         // paint until fresh bytes land.
@@ -91,6 +115,7 @@ impl Pane {
             self.render_cache = None;
             self.incarnation = None;
             self.inventory_incarnation = None;
+            self.inventory_grid = None;
             self.close_error = None;
             self.dropped_drain = None;
         } else {
@@ -103,7 +128,7 @@ impl Pane {
         self.retained = retained;
         self.teardown(false);
         match spec {
-            Some(spec) => self.spawn(spec, false, 0),
+            Some(spec) => self.spawn(spec, intent, 0),
             None => {
                 self.retained = None;
                 self.warm_expect = None;
@@ -150,6 +175,8 @@ impl Pane {
             return;
         };
         let term = view.inventory.get(&spec.terminal);
+        let previous_inventory_grid = self.inventory_grid;
+        self.inventory_grid = term.map(|term| (term.cols.max(1), term.rows.max(1)));
         let next = term.map(|term| (term.created_ms, term.pid));
         let changed = self.inventory_incarnation.is_some() && self.inventory_incarnation != next;
         self.inventory_incarnation = next;
@@ -165,7 +192,7 @@ impl Pane {
             self.render_cache = None;
             self.initial = None;
             self.discard_pending_incarnation();
-            self.spawn(spec, true, 0);
+            self.spawn(spec, OpenIntent::RECOVERY, 0);
             return;
         }
         // The inventory's grid is the authoritative size record when
@@ -174,9 +201,28 @@ impl Pane {
         // negotiated path ignores it — stream ordering rules there.
         if let State::Live(live) = &mut self.state
             && !live.negotiated
+            && !live.size_control
             && let Some(term) = term
         {
             let grid = (term.cols.max(1), term.rows.max(1));
+            // Every new inventory grid is a report, even one the attach
+            // reply already gave us. A repeated publish is not: during an
+            // 81 → 82 → 81 drag it would settle the second 81 early.
+            let expected = if previous_inventory_grid != Some(grid) {
+                live.resize_echoes.reported(grid)
+            } else {
+                true
+            };
+            if live.spec.role != Role::Observe
+                && !expected
+                && !live.resize_echoes.waiting()
+                && grid != live.registered_grid
+            {
+                live.size_owned = false;
+                if live.desired_focus == Some(true) {
+                    live.desired_focus = None;
+                }
+            }
             if grid != live.core_grid {
                 live.core_grid = grid;
                 self.vt_grid = grid;
@@ -236,7 +282,7 @@ impl Pane {
                 // an unsupported core stays parked no matter how often
                 // the same-generation view republishes a live row.
                 if !permanent {
-                    self.spawn(spec, true, 0);
+                    self.spawn(spec, OpenIntent::RECOVERY, 0);
                 }
             }
             // A Down retry pending becomes Gone so the banner reflects
@@ -256,15 +302,14 @@ impl Pane {
             // pane that is up is not touched by a generation bump.
             (State::Down { attempts, .. }, None) if epoch_changed => {
                 let attempts = *attempts;
-                self.spawn(spec, true, attempts);
+                self.spawn(spec, OpenIntent::RECOVERY, attempts);
             }
             _ => {}
         }
     }
 
     /// The next instant the pane needs the loop awake: a Down retry,
-    /// a live wire's armed paint fallback deadline, or a held
-    /// synchronized frame's bounded release.
+    /// a live wire's paint deadline, or the resize echo backstop.
     pub fn next_wake(&self) -> Option<Instant> {
         match &self.state {
             State::Down { retry_at, .. } => Some(*retry_at),
@@ -272,6 +317,7 @@ impl Pane {
                 live.paint_gate.wake(),
                 live.repaint.as_ref().map(repaint::Repaint::deadline),
                 self.sync_output.wake(),
+                live.resize_echoes.wake(),
             ]
             .into_iter()
             .flatten()
@@ -282,8 +328,7 @@ impl Pane {
 
     /// Fires a due retry: a fresh attach for the same spec — `resumed`,
     /// since nothing about the user's ownership changed. On a live
-    /// wire, due paint fallback deadlines release instead. `true` when
-    /// a `Down` pane moved to `Opening` or a paint fallback released.
+    /// wire, due paint or resize echo deadlines may change the display.
     pub fn fire_retry(&mut self, now: Instant) -> bool {
         if let State::Down {
             spec,
@@ -294,11 +339,11 @@ impl Pane {
             && *retry_at <= now
         {
             let (spec, attempts) = (spec.clone(), *attempts);
-            self.spawn(spec, true, attempts);
+            self.spawn(spec, OpenIntent::RECOVERY, attempts);
             return true;
         }
         let released = self.fire_paint_fallback(now);
-        released | self.fire_sync_output(now)
+        released | self.fire_sync_output(now) | self.settle_resize_notice(now)
     }
 
     /// The retained screen, if any — the draw layer clips/pads it.

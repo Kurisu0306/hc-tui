@@ -64,6 +64,12 @@ pub struct Vt {
     /// copy mode to invalidate matches/motions computed against older
     /// buffer contents. Scroll-only changes do not count.
     content_revision: u64,
+    /// Set by `enable_kitty_graphics`: the cell pitch then also sizes the
+    /// terminal's pixel geometry, which image placements scale by.
+    pub(crate) kitty_graphics: bool,
+    /// The cell pitch the terminal's pixel geometry was last set from; a
+    /// resize sets it, and `None` until the first one.
+    pub(crate) applied_cell: Option<(u32, u32)>,
 }
 
 impl Vt {
@@ -113,6 +119,8 @@ impl Vt {
             }),
             overscan: 0,
             content_revision: 0,
+            kitty_graphics: false,
+            applied_cell: None,
         };
         let ud: *const Hooks = &*vt.hooks;
         unsafe {
@@ -145,6 +153,15 @@ impl Vt {
                 value: true,
             };
             set(ffi::OPT_MODE_DEFAULT, (&raw const cluster).cast());
+            // libghostty stores images by default and answers `OK` to an
+            // image query. A pane shows none until `enable_kitty_graphics`,
+            // so a program must see a terminal without image support and
+            // fall back to text.
+            let no_images: u64 = 0;
+            set(
+                ffi::OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                (&raw const no_images).cast(),
+            );
             set(ffi::OPT_USERDATA, ud.cast());
             set(
                 ffi::OPT_WRITE_PTY,
@@ -203,7 +220,10 @@ impl Vt {
             )
         };
         (rc == ffi::SUCCESS)
-            .then(|| self.content_revision = self.content_revision.saturating_add(1))
+            .then(|| {
+                self.applied_cell = Some(self.hooks.cell);
+                self.content_revision = self.content_revision.saturating_add(1);
+            })
             .ok_or(Error::Ghostty(rc))
     }
 
@@ -239,6 +259,17 @@ impl Vt {
             unsafe { ffi::ghostty_terminal_get(self.raw, ffi::DATA_MODE, (&raw mut cfg).cast()) };
         ok(rc)?;
         Ok(cfg.value)
+    }
+
+    /// Sets a DEC private mode's flag alone: unlike feeding `CSI ? n h/l`,
+    /// nothing else happens (no screen switch, cursor save or restore). The
+    /// value a reset (RIS or DECSTR) restores is unchanged.
+    pub fn set_mode_flag(&mut self, mode: u16, value: bool) -> Result<(), Error> {
+        let cfg = ffi::ModeConfig {
+            mode: mode & 0x7FFF,
+            value,
+        };
+        ok(unsafe { ffi::ghostty_terminal_set(self.raw, ffi::OPT_MODE, (&raw const cfg).cast()) })
     }
 
     /// True while the program uses the alternate screen.
@@ -377,8 +408,22 @@ impl Vt {
 
     /// The pixel cell pitch reported for XTWINOPS cell-size queries —
     /// the host's truthful pitch, or the fallback when unknown.
+    ///
+    /// With kitty graphics enabled the terminal's pixel geometry follows,
+    /// so image placements scale by the same cell size.
     pub fn set_cell_px(&mut self, width: u32, height: u32) {
-        self.hooks.cell = (width.max(1), height.max(1));
+        let cell = (width.max(1), height.max(1));
+        // The resize below ends synchronized output and may emit an in-band
+        // size report, so an unchanged pitch must not reach it.
+        if self.hooks.cell == cell {
+            return;
+        }
+        self.hooks.cell = cell;
+        if self.kitty_graphics {
+            // A failed resize keeps the old pixel geometry; placements then
+            // scale by the old pitch until the next successful call.
+            let _ = self.apply_cell_px();
+        }
     }
 
     /// Current pixel pitch, measured by the host or the VT fallback.

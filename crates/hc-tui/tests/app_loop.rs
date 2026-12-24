@@ -349,6 +349,7 @@ async fn off_tab_observer_output_and_closed_replies_do_not_trigger_redraws() {
             }),
         )
         .await;
+        let resizes = session.echo_active_resizes("t1");
         let baseline = loopcore::settled_draws(&counters).await;
         assert!(baseline > 0, "the initial frame never drew");
         // Paint t2 once while it still shares the focused tab — a real
@@ -373,6 +374,7 @@ async fn off_tab_observer_output_and_closed_replies_do_not_trigger_redraws() {
         drop(reply_tx);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let end = counters.draws.load(Ordering::Relaxed);
+        resizes.abort();
         drop(ui_tx);
         (moved, end)
     });

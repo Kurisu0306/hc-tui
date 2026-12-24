@@ -8,7 +8,7 @@
 //! this buffer verbatim, so ratatui's swap-cleared frame re-shows the
 //! pane for zero cell reads.
 
-use super::Paint;
+use super::{Paint, Pane};
 
 /// One pane's painted surface, pane-local (`Rect::new(0, 0, w, h)`).
 /// Wide-grapheme tail slots carry their `CellDiffOption::Skip` mark —
@@ -26,4 +26,15 @@ pub(crate) struct PaneRenderCache {
     pub colors: hc_vt::Colors,
     /// The painted cells, row-major over `(0, 0, width, height)`.
     pub buf: ratatui::buffer::Buffer,
+    /// Visible OSC 8 hyperlinks captured for the cached viewport.
+    pub hyperlinks: Vec<hc_vt::ViewportHyperlink>,
+}
+
+impl Pane {
+    /// Cached OSC 8 hyperlinks from the most recent viewport draw.
+    pub(crate) fn cached_hyperlinks(&self) -> &[hc_vt::ViewportHyperlink] {
+        self.render_cache
+            .as_ref()
+            .map_or(&[], |cache| cache.hyperlinks.as_slice())
+    }
 }

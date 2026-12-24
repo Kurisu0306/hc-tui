@@ -1,6 +1,7 @@
 // Derived from herdr src/workspace.rs, src/server/client_shell.rs and
 // herdr-core docs/repository-facts.md (Apache-2.0).
-//! Project origin facts without probing paths or Git on the viewer machine.
+//! Project origin facts as the core reports them. The branch fallback for
+//! cores without them lives in `crate::workspace_branch`.
 
 use hc_proto::terminal::{Checkout, RepositoryFacts, Terminal};
 

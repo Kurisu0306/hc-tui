@@ -7,16 +7,18 @@
 use super::input::{MouseButton, MouseEventKind, MouseInput, TerminalKey};
 use super::mouse::contains;
 use super::*;
-use crate::chrome::global_menu::{GlobalMenu, GlobalMenuItem, items};
+use crate::chrome::global_menu::{GlobalMenu, GlobalMenuItem, items_for_shell};
 use crossterm::event::KeyCode;
 
 impl App {
     /// The rows for the live state: the update row appears while an
     /// update waits or the running version's notes are cached.
     pub(super) fn global_menu_items(&self) -> Vec<GlobalMenuItem> {
-        items(
+        items_for_shell(
             self.update_ready_version().is_some() || self.restart_ready.is_some(),
             super::update_modal::running_notes(&self.update_state).is_some(),
+            self.shell.pinned_agents,
+            self.focused_agent_pin_state().unwrap_or(false),
         )
     }
 
@@ -50,6 +52,8 @@ impl App {
             Action::Settings => self.on_action(A::Settings, self.area.0),
             Action::Keybinds => self.on_action(A::Help, self.area.0),
             Action::ReloadConfig => self.on_action(A::ReloadConfig, self.area.0),
+            Action::TogglePinAgent => self.on_action(A::TogglePinAgent, self.area.0),
+            Action::TogglePinnedAgents => self.on_action(A::TogglePinnedAgents, self.area.0),
             Action::Detach => self.on_action(A::Detach, self.area.0),
             Action::WhatsNew => self.open_update(),
         }

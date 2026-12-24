@@ -47,13 +47,21 @@ fn labels(app: &App) -> Vec<&'static str> {
 #[tokio::test]
 async fn the_launcher_opens_the_menu_above_the_footer() {
     let mut app = app_with(&["t1"]);
+    app.shell.pinned_agents = true;
     app.area = (80, 24);
     draw_to(&mut app, 80, 24);
     let launcher = app.hit_map.global_launcher;
     click(&mut app, launcher.x, launcher.y);
     let backend = draw_to(&mut app, 80, 24);
     let screen = screen_lines(&backend).join("\n");
-    for label in ["settings", "keybinds", "reload config", "detach"] {
+    for label in [
+        "settings",
+        "keybinds",
+        "reload config",
+        "pin agent",
+        "toggle pinned agents",
+        "detach",
+    ] {
         assert!(screen.contains(label), "{label} is drawn: {screen}");
     }
     assert!(
@@ -63,7 +71,7 @@ async fn the_launcher_opens_the_menu_above_the_footer() {
             .all(|(row, _)| row.y < launcher.y),
         "the menu sits above the footer launcher"
     );
-    assert_eq!(app.hit_map.global_menu_rows.len(), 4);
+    assert_eq!(app.hit_map.global_menu_rows.len(), 6);
 }
 
 #[tokio::test]
@@ -115,6 +123,7 @@ async fn a_press_outside_closes_the_menu() {
 #[tokio::test]
 async fn a_known_update_adds_the_update_row() {
     let mut app = app_with(&["t1"]);
+    app.shell.pinned_agents = true;
     app.update_latest = Some("9.9.9".into());
     assert_eq!(
         labels(&app),
@@ -123,6 +132,8 @@ async fn a_known_update_adds_the_update_row() {
             "keybinds",
             "reload config",
             "update ready",
+            "pin agent",
+            "toggle pinned agents",
             "detach"
         ]
     );
@@ -134,9 +145,22 @@ async fn a_known_update_adds_the_update_row() {
 
 #[tokio::test]
 async fn no_update_row_without_a_release_note() {
-    let app = app_with(&["t1"]);
+    let mut app = app_with(&["t1"]);
     assert_eq!(
         labels(&app),
-        vec!["settings", "keybinds", "reload config", "detach"]
+        vec!["settings", "keybinds", "reload config", "detach"],
+        "the pin rows come with `pinned_agents`"
+    );
+    app.shell.pinned_agents = true;
+    assert_eq!(
+        labels(&app),
+        vec![
+            "settings",
+            "keybinds",
+            "reload config",
+            "pin agent",
+            "toggle pinned agents",
+            "detach"
+        ]
     );
 }

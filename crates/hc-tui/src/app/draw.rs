@@ -54,7 +54,7 @@ pub(crate) struct CursorWish {
 /// `render_shell`; the attached pane's VT grid fills `pane_surface`'s
 /// inner rect under the reference pane-chrome rules; the mode bar
 /// overlays the pane surface's last row outside Terminal mode.
-pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
+pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
     let area = frame.area();
     let buf = frame.buffer_mut();
     // Source acknowledges a current visible surface during composition, so an
@@ -78,6 +78,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
             &app.waiting,
         );
     }
+    app.sync_agent_status_clock(now);
     let collapsed = app.shell_state.sidebar_collapsed;
     let layout = app.shell.layout_config().layout(
         area.width,
@@ -100,7 +101,17 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
         agent_folds: crate::chrome::agent_folds::AgentFolds {
             local: &app.shell_state.collapsed_agent_spaces,
             remote: &app.shell_state.remote_collapsed_agent_spaces,
-            filter: app.shell_state.agent_panel_filter.as_ref(),
+            filter: app
+                .shell_state
+                .agent_panel_filter
+                .as_ref()
+                .filter(|_| !app.shell.compact_sidebar),
+            expanded_helpers_local: &app.shell_state.expanded_agent_helpers,
+            expanded_helpers_remote: &app.shell_state.remote_expanded_agent_helpers,
+            idle_expanded: app.shell_state.agent_idle_group_expanded.unwrap_or(false),
+            pinned_local: &app.shell_state.pinned_agents,
+            pinned_remote: &app.shell_state.remote_pinned_agents,
+            pinned_expanded: app.shell_state.agent_pinned_group_expanded.unwrap_or(true),
         },
         workspace_scroll: &mut app.shell_state.workspace_scroll,
         agent_scroll: &mut app.shell_state.agent_scroll,
@@ -116,6 +127,10 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
         dragged_workspace_id: None,
         workspace_drop_indicator_row: None,
         update_badge,
+        compact: app
+            .shell_state
+            .agent_status_clock
+            .compact_context(app.shell.compact_sidebar, now),
     };
     app.hit_map = crate::chrome::render::render_shell(
         buf,
@@ -192,9 +207,12 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
         blinking: true,
     };
     let hide_cursor = app.help
+        || app.file_preview.is_some()
         || app.dialog.is_some()
+        || app.worktree.is_some()
         || app.menu.is_some()
         || app.global_menu.is_some()
+        || app.machines.is_some()
         || app.navigator.is_some()
         || app.settings.is_some()
         || app.mode == Mode::Copy
@@ -217,6 +235,10 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
     // Cache-blitted pane surfaces — their wide-tail slots arrive
     // pre-marked, so the final marking pass can skip their interiors.
     let mut cached_rects = Vec::with_capacity(pane_infos.len());
+    let mut frame_links = crate::hyperlinks::ScreenHyperlinks::default();
+    let show_images = app.host_graphics_enabled();
+    let mut graphics_frame = Vec::new();
+    let mut occlusion = crate::kitty_graphics::Occlusion::default();
     for info in &pane_infos {
         let Some((content, track, scroll)) = app
             .displayed_pane(&info.id)
@@ -240,9 +262,15 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
             continue;
         };
         let (wish, cells_read, used_cache) =
-            draw_terminal_counted(pane, content, buf, _now, suppressed);
+            draw_terminal_counted(pane, content, buf, now, suppressed);
         probe.cells_painted.fetch_add(cells_read, Ordering::Relaxed);
+        if show_images && let Some(vt) = pane.vt_ref() {
+            crate::kitty_graphics::collect(&mut graphics_frame, &info.id, content, vt);
+        }
         if used_cache {
+            for span in pane.cached_hyperlinks() {
+                frame_links.insert_span(content, span);
+            }
             cached_rects.push(content);
         }
         // The reference paints non-current matches over the already
@@ -255,6 +283,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
                 &hit,
                 &app.shell.palette,
                 false,
+                &mut occlusion,
             );
         }
         let stale_copy_projection = !copy_coherent
@@ -267,6 +296,15 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
                 .as_ref()
                 .is_some_and(|selection| selection.pane_id == info.id);
         if !stale_copy_projection {
+            if let Some(selection) = app
+                .selection
+                .as_ref()
+                .filter(|selection| selection.is_visible() && selection.pane_id == info.id)
+            {
+                for rect in selection.visible_rects(content, scroll) {
+                    occlusion.cover(rect);
+                }
+            }
             crate::chrome::selection_highlight::render_selection_highlight(
                 app.selection.as_ref(),
                 buf,
@@ -284,6 +322,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
                 &hit,
                 &app.shell.palette,
                 true,
+                &mut occlusion,
             );
             if app.mode == Mode::Copy
                 && let Some(copy_mode) = app.copy_mode.as_ref()
@@ -293,6 +332,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
                     copy_mode,
                     &hit,
                     &app.shell.palette,
+                    &mut occlusion,
                 );
             }
         }
@@ -310,16 +350,76 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, _now: Instant) {
             info.is_focused,
         );
     }
+    // A retained VT keeps its picture while its machine is away; the
+    // placeholder or file preview modal draws over it, so the host must show none.
+    app.graphics_frame =
+        if super::notices::machine_placeholder_shows(app) || app.file_preview.is_some() {
+            Vec::new()
+        } else {
+            graphics_frame
+        };
+    let link_cells_before: Vec<(u16, u16, ratatui::buffer::Cell)> = frame_links
+        .coords()
+        .filter_map(|(x, y)| buf.cell((x, y)).map(|c| (x, y, c.clone())))
+        .collect();
+    super::notices::active_machine_placeholder(app, buf, layout.pane_surface);
     let (mode_bar, overlay_painted) = draw_overlays::render_overlays_and_cursor(
         app,
         buf,
         area,
         &layout,
         inner,
-        _now,
+        now,
         cursor,
         pane_overlay_flatten,
+        &mut occlusion,
     );
+    app.graphics_occlusion = occlusion;
+    if app.file_preview.is_some() {
+        app.graphics_frame = app.preview_graphics_wanted();
+    }
+    let mobile_switcher = !layout.mobile_header.is_empty()
+        && app.mode == Mode::Navigate
+        && !app.mobile_switcher_suspended;
+    let fullscreen_modal = app.help
+        || app.file_preview.is_some()
+        || app.dialog.is_some()
+        || app.worktree.is_some()
+        || app.navigator.is_some()
+        || app.settings.is_some()
+        || app.update_modal.is_some()
+        || app.machines.is_some()
+        || mobile_switcher
+        || super::notices::machine_placeholder_shows(app);
+    if fullscreen_modal {
+        frame_links.clear();
+    } else {
+        if overlay_painted || mode_bar.is_some() {
+            for (x, y, before) in &link_cells_before {
+                if let Some(after) = buf.cell((*x, *y))
+                    && (after.symbol() != before.symbol()
+                        || after.fg != before.fg
+                        || after.bg != before.bg)
+                {
+                    frame_links.remove_cell(*x, *y);
+                }
+            }
+        }
+        if let Some(bar) = mode_bar {
+            frame_links.clear_rect(bar);
+        }
+        if let Some(hit) = app.hit_map.popup.as_ref()
+            && app.menu.is_none()
+            && app.global_menu.is_none()
+            && let Some(popup) = app.popup.as_ref()
+        {
+            frame_links.clear_rect(hit.rect);
+            for span in popup.pane.cached_hyperlinks() {
+                frame_links.insert_span(hit.inner_rect, span);
+            }
+        }
+    }
+    app.frame_hyperlinks = frame_links;
     // Any overlay composited over a pane surface may have written over a
     // wide-tail slot — a full rescan is required. Without overlays the
     // cache-blitted interiors are already marked and the walk skips them.

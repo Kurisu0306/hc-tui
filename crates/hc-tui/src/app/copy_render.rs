@@ -6,6 +6,7 @@
 //! copy cursor.
 
 use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::copy_mode::CopyModeState;
@@ -35,6 +36,7 @@ pub(super) fn render_copy_search_highlights(
     hit: &PaneHit,
     palette: &Palette,
     current_only: bool,
+    occlusion: &mut crate::kitty_graphics::Occlusion,
 ) {
     let Some(copy_mode) = copy_mode.filter(|copy_mode| copy_mode.pane_id == hit.pane_id) else {
         return;
@@ -77,6 +79,12 @@ pub(super) fn render_copy_search_highlights(
                 hit.inner_rect.width.saturating_sub(1)
             };
             let end_col = end_col.min(hit.inner_rect.width.saturating_sub(1));
+            occlusion.cover(Rect::new(
+                hit.inner_rect.x.saturating_add(start_col),
+                hit.inner_rect.y.saturating_add(viewport_row),
+                end_col.saturating_add(1).saturating_sub(start_col),
+                1,
+            ));
             for col in start_col..=end_col {
                 buffer[(
                     hit.inner_rect.x.saturating_add(col),
@@ -97,6 +105,7 @@ pub(super) fn render_copy_cursor(
     copy_mode: &CopyModeState,
     hit: &PaneHit,
     palette: &Palette,
+    occlusion: &mut crate::kitty_graphics::Occlusion,
 ) -> bool {
     let viewport_top = copy_mode
         .max_offset_from_bottom
@@ -110,6 +119,7 @@ pub(super) fn render_copy_cursor(
         && x < buffer.area.width
         && y < buffer.area.height
     {
+        occlusion.cover(Rect::new(x, y, 1, 1));
         buffer[(x, y)].set_style(
             Style::default()
                 .fg(match palette.panel_bg {

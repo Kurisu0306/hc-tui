@@ -134,3 +134,49 @@ async fn a_new_wire_drops_a_held_frame_instead_of_painting_it() {
     paint(&mut pane, &mut rx, &mut core2, b"fresh wire").await;
     assert_eq!(screen_text(&mut pane), "fresh wire");
 }
+
+#[tokio::test]
+async fn timeout_release_bypasses_sync_hold_even_with_repeated_begin() {
+    let (mut pane, mut rx, mut core) = painted_active().await;
+    core.send_stream(CH, Kind::Data, b"\x1b[?2026hpart1\x1b[?2026hpart2")
+        .await;
+    step(&mut pane, &mut rx).await;
+    assert!(!screen_text(&mut pane).contains("part1"));
+    assert!(pane.fire_retry(Instant::now() + HOLD));
+    let screen = screen_text(&mut pane);
+    assert!(screen.contains("part1"), "{screen}");
+    assert!(screen.contains("part2"), "{screen}");
+    assert!(
+        pane.next_wake().is_none(),
+        "timeout release must not re-open a sync hold on an inner 2026h"
+    );
+}
+
+#[tokio::test]
+async fn graphics_enabled_pane_holds_synchronized_frame_past_text_cap() {
+    let (mut pane, mut rx, mut accept) = rig();
+    pane.set_kitty_graphics(true);
+    pane.want(Some(spec(Role::Active)));
+    let mut core = serve(&mut accept, true).await;
+    step(&mut pane, &mut rx).await;
+    paint(&mut pane, &mut rx, &mut core, b"before image").await;
+
+    // 300 KiB synchronized frame (> 256 KiB text cap, < 16 MiB graphics cap).
+    core.send_stream(CH, Kind::Data, b"\x1b[?2026h\x1b[H\x1b[2J")
+        .await;
+    step(&mut pane, &mut rx).await;
+    let filler = vec![b' '; 64 * 1024];
+    for _ in 0..5 {
+        core.send_stream(CH, Kind::Data, &filler).await;
+        step(&mut pane, &mut rx).await;
+    }
+    assert_eq!(
+        screen_text(&mut pane),
+        "before image",
+        "graphics-enabled pane must keep holding past the 256 KiB text cap"
+    );
+    core.send_stream(CH, Kind::Data, b"\x1b[H\x1b[2Jafter image\x1b[?2026l")
+        .await;
+    step(&mut pane, &mut rx).await;
+    assert_eq!(screen_text(&mut pane), "after image");
+}

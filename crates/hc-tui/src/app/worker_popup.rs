@@ -64,14 +64,6 @@ impl App {
             .map(|popup| popup.terminal.as_str())
     }
 
-    /// The pane the open worker popup types into.
-    pub(super) fn worker_popup_pane(&mut self) -> Option<&mut super::pane::Pane> {
-        self.popup
-            .as_mut()
-            .filter(|popup| popup.worker.is_some())
-            .map(|popup| &mut popup.pane)
-    }
-
     /// The open worker popup's terminal once its pane has a fresh paint: the
     /// worker counts as viewed (acknowledged, `herdr.seen` written).
     pub(super) fn viewed_worker_popup(&self) -> Option<String> {
@@ -326,11 +318,11 @@ impl App {
         }
     }
 
-    /// Send host-committed text to the open worker popup, or else to the
+    /// Send host-committed text to the open popup terminal, or else to the
     /// focused pane.
     pub(super) fn send_committed_text(&mut self, text: Vec<u8>) {
-        if let Some(pane) = self.worker_popup_pane() {
-            pane.input_encoded(text);
+        if self.popup.is_some() {
+            self.popup_text(text);
         } else {
             self.reset_displayed_scroll();
             self.pane.input_encoded(text);

@@ -32,8 +32,28 @@ impl App {
             diagnostics.push(format!("{diagnostic}; keeping previous [ui] settings"));
             next = previous.clone();
         }
+        // Inline images come from `[terminal]` (or the older `[experimental]`
+        // key). An invalid section keeps the running value, and neither an
+        // invalid `[ui]` section nor its fallback above can discard it.
+        (next.kitty_graphics, next.kitty_graphics_explicit) =
+            match loaded.config.terminal.kitty_graphics {
+                Some(enabled) if !invalid("terminal") => (enabled, enabled),
+                _ if invalid("terminal") || invalid("experimental") => {
+                    (previous.kitty_graphics, previous.kitty_graphics_explicit)
+                }
+                _ => (
+                    loaded.config.kitty_graphics_enabled(),
+                    loaded.config.kitty_graphics_explicit(),
+                ),
+            };
+        next.register_herdr_app_terminals = if invalid("experimental") {
+            previous.register_herdr_app_terminals
+        } else {
+            loaded.config.experimental.register_herdr_app_terminals
+        };
         // Reload does not reset startup preferences or a user's current collapse state.
         next.sidebar_start_collapsed = previous.sidebar_start_collapsed;
+        next.select_reporting_panes = previous.select_reporting_panes;
         // The endpoint's preferences file and its loaded choices carry
         // over: `from_config` starts them empty.
         next.preferences = previous.preferences.clone();
@@ -68,13 +88,34 @@ impl App {
         }
         next.startup_config_diagnostic = crate::config::config_diagnostic_summary(&diagnostics);
         self.live = next.keybinds.clone();
+        let old_sidebar_width = self.sidebar_width;
         if !self.sidebar_width_manual {
             self.sidebar_width = next.sidebar_width;
         }
         if self.agent_panel_sort_manual {
             next.agent_panel_sort = previous.agent_panel_sort;
         }
+        let chrome_geometry_changed = old_sidebar_width != self.sidebar_width
+            || previous.sidebar_min_width != next.sidebar_min_width
+            || previous.sidebar_max_width != next.sidebar_max_width
+            || previous.sidebar_collapsed_mode != next.sidebar_collapsed_mode
+            || previous.mobile_width_threshold != next.mobile_width_threshold
+            || previous.tab_bar_position != next.tab_bar_position
+            || previous.hide_tab_bar_when_single_tab != next.hide_tab_bar_when_single_tab
+            || previous.pane_borders != next.pane_borders
+            || previous.pane_gaps != next.pane_gaps
+            || previous.pane_outer_borders != next.pane_outer_borders
+            || previous.pane_scrollbars != next.pane_scrollbars;
         self.shell = next;
+        if chrome_geometry_changed {
+            self.sizing.authorize_local_geometry();
+        }
+        if previous.kitty_graphics != self.shell.kitty_graphics
+            || (!previous.kitty_graphics_explicit && self.shell.kitty_graphics_explicit)
+        {
+            self.apply_kitty_graphics();
+            self.notice_unsupported_kitty_graphics();
+        }
         self.prefix.reset();
         self.release_pane_mouse();
         self.chrome_drag = None;
@@ -90,5 +131,19 @@ impl App {
         self.popup_resize();
         self.sync_pixel_mouse();
         self.sched.mark_dirty(Instant::now());
+    }
+
+    /// Hands the effective image gate — `terminal.kitty_graphics` AND a
+    /// positive host probe — to every pane that is drawn in the layout, so
+    /// attaches to come and panes already open answer image queries exactly
+    /// as the app draws: a program only ever sees image support the host can
+    /// really render. `set_kitty_graphics` is idempotent, so this doubles as
+    /// the probe-resolution re-evaluation for existing panes.
+    pub(super) fn apply_kitty_graphics(&mut self) {
+        let enabled = self.host_graphics_enabled();
+        self.pane.set_kitty_graphics(enabled);
+        for observer in self.observers.values_mut() {
+            observer.set_kitty_graphics(enabled);
+        }
     }
 }

@@ -36,7 +36,7 @@ pub(super) async fn run(
     let tab_local = edit::local_key(&edit.tab)
         .ok_or("Invalid keep tab identity")?
         .to_owned();
-    let written = update(client, |document| {
+    let mut written = update(client, |document| {
         edit.apply(document)?;
         let order = document
             .order
@@ -55,5 +55,11 @@ pub(super) async fn run(
         )
         .await
         .map_err(|e| e.to_string())?;
+    written.local_effect = LocalLayoutEffect {
+        focus: Some(terminal),
+        claim_focus: true,
+        geometry_changed: true,
+        ..Default::default()
+    };
     Ok(Outcome::Written(Box::new(written)))
 }

@@ -2,7 +2,7 @@ use super::*;
 use hc_proto::{
     client::{CallError, Client},
     doc::{DocGetParams, DocSetParams},
-    terminal::TerminalParams,
+    terminal::{Terminal, TerminalParams},
 };
 
 /// A fresh read on every attempt preserves opaque fields and unrelated
@@ -11,6 +11,16 @@ pub(super) async fn update(
     client: &Client,
     apply: impl Fn(&mut Document) -> Result<(), String>,
 ) -> Result<Written, String> {
+    update_with(client, |mut document| {
+        std::future::ready(apply(&mut document).map(|()| document))
+    })
+    .await
+}
+
+async fn update_with<F>(client: &Client, apply: impl Fn(Document) -> F) -> Result<Written, String>
+where
+    F: Future<Output = Result<Document, String>>,
+{
     for _ in 0..8 {
         let current = client
             .doc_get(DocGetParams {
@@ -19,8 +29,7 @@ pub(super) async fn update(
             })
             .await
             .map_err(|e| e.to_string())?;
-        let mut document = Document::decode(current.value)?;
-        apply(&mut document)?;
+        let document = apply(Document::decode(current.value)?).await?;
         let value = serde_json::to_value(&document).map_err(|e| e.to_string())?;
         if serde_json::to_vec(&value).map_err(|e| e.to_string())?.len() > 1024 * 1024 {
             return Err("Layout exceeds the core's document limit".into());
@@ -40,6 +49,8 @@ pub(super) async fn update(
                     document,
                     version: result.version,
                     created: None,
+                    local_effect: LocalLayoutEffect::default(),
+                    herdr_app_warning: None,
                 });
             }
             Err(CallError::Rpc(error))
@@ -55,6 +66,46 @@ pub(super) async fn update(
         }
     }
     Err("Layout kept changing; retry the action".into())
+}
+
+async fn apply_edit(client: &Client, edit: &Edit, document: &mut Document) -> Result<(), String> {
+    let Change::Ratio { expected, .. } = &edit.change else {
+        return edit.apply(document);
+    };
+    let (tab, _) = rebase::canonical(document, &edit.tab, &edit.space);
+    let Some(stored) = document.tabs.get(&tab).and_then(|t| t.root.as_ref()) else {
+        return edit.apply(document);
+    };
+    if rebase::same_topology(stored, expected) {
+        return edit.apply(document);
+    }
+
+    // The inventory at grab time can miss a concurrent split. Only core can
+    // confirm an extra leaf is gone, and each CAS attempt checks its own read.
+    let expected = expected.terminals().into_iter().collect::<BTreeSet<_>>();
+    let mut gone = BTreeSet::new();
+    for terminal in stored
+        .terminals()
+        .into_iter()
+        .filter(|id| !expected.contains(id))
+    {
+        let confirmed = match client
+            .terminal_get(TerminalParams {
+                terminal: terminal.clone(),
+                caller: None,
+            })
+            .await
+        {
+            Ok(record) => record.state == "finished",
+            Err(error) => error.is_not_found() || error.is_kind("removed"),
+        };
+        if !confirmed {
+            // An extra live or unverified leaf means the topology cannot match.
+            return edit.apply(document);
+        }
+        gone.insert(terminal);
+    }
+    edit.apply_verified(document, &gone)
 }
 
 pub(super) async fn run(
@@ -116,6 +167,10 @@ pub(super) async fn run(
         Action::Hibernate { .. } => &["terminal.get", "terminal.label", "machine.exec"],
         Action::Wake { .. } => &["terminal.get", "terminal.label", "terminal.send"],
         Action::Exec { .. } => &["machine.exec"],
+        Action::WorktreePrepare { .. }
+        | Action::WorktreeAdd { .. }
+        | Action::WorktreeRecheck { .. }
+        | Action::WorktreeRemove { .. } => &["machine.exec"],
         Action::RunPopup { .. } => &["terminal.run"],
         // `terminal.put` exists on every core hc-tui runs on; the pieces
         // path is chosen further in, so a core without `put_chunks`
@@ -135,24 +190,27 @@ pub(super) async fn run(
         }
     }
     match request.action {
-        Action::Edit(edit) => update(client, |document| edit.apply(document))
+        Action::Edit(edit) => {
+            let local_effect = edit.local_effect();
+            update_with(client, |mut document| {
+                let edit = &edit;
+                async move {
+                    apply_edit(client, edit, &mut document).await?;
+                    Ok(document)
+                }
+            })
             .await
-            .map(|w| Outcome::Written(Box::new(w))),
+            .map(|mut written| {
+                written.local_effect = local_effect;
+                Outcome::Written(Box::new(written))
+            })
+        }
         Action::Create(mut creation) => {
-            super::adoption::prepare(client, &mut creation).await?;
-            let current = client
-                .doc_get(DocGetParams {
-                    name: "hc-tui".into(),
-                    on: None,
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-            validate_creation(&creation, &Document::decode(current.value)?)?;
-            let terminal = client
-                .terminal_run(creation.params)
-                .await
-                .map_err(|e| format!("Creation failed: {e}; the request was not replayed"))?
-                .terminal;
+            let Some(terminal) = start_terminal(client, &mut creation).await? else {
+                return Ok(Outcome::Done);
+            };
+            let raw_space_label = creation.params.labels.get("herdr.space").cloned();
+            let raw_tab_label = creation.params.labels.get("herdr.tab").cloned();
             if let Some(proposal) = &mut creation.space_adoption
                 && !proposal.custom_label
                 && proposal.name.is_empty()
@@ -165,6 +223,7 @@ pub(super) async fn run(
                 };
             }
             let address = terminal.address.clone();
+            let cwd = terminal.cwd.clone();
             let mut edit = creation.edit;
             match &mut edit.change {
                 Change::Split { terminal: id, .. } | Change::NewTab { terminal: id, .. } => {
@@ -172,15 +231,21 @@ pub(super) async fn run(
                 }
                 _ => return Err("Invalid creation placement".into()),
             }
-            update(client, |document| {
+            let tab_name = match &edit.change {
+                Change::NewTab { name, .. } => Some(name.clone()),
+                _ => None,
+            };
+            let is_new_tab = tab_name.is_some();
+            let mut written = update(client, |document| {
                 edit.apply(document)?;
+                super::default_workspace::release(document, &edit.space);
                 if let Some(proposal) = &creation.space_adoption {
                     document
                         .adoptions
                         .entry(edit.space.clone())
                         .or_insert_with(|| proposal.clone());
                 }
-                if matches!(&edit.change, Change::NewTab { .. }) {
+                if is_new_tab {
                     let order = document
                         .order
                         .entry(edit.space.clone())
@@ -199,11 +264,39 @@ pub(super) async fn run(
                 }
                 Ok(())
             })
-            .await
-            .map(|mut written| {
-                written.created = creation.report_created.then_some(address);
-                Outcome::Written(Box::new(written))
-            })
+            .await?;
+            written.local_effect = LocalLayoutEffect {
+                focus: Some(address.clone()),
+                claim_focus: true,
+                geometry_changed: true,
+                ..Default::default()
+            };
+            written.created = creation.report_created.then_some(address.clone());
+            if creation.register_herdr_app
+                && !creation.report_created
+                && let Some(tab_name) = tab_name
+                && let (Some(raw_space), Some(raw_tab)) = (raw_space_label, raw_tab_label)
+            {
+                let (machine, local_terminal) = address
+                    .split_once('/')
+                    .map_or((None, address.as_str()), |(m, t)| (Some(m.to_owned()), t));
+                let new_space = creation
+                    .space_adoption
+                    .as_ref()
+                    .map(|p| (p.name.clone(), cwd));
+                let reg = super::herdr_app::Registration {
+                    machine,
+                    local_terminal: local_terminal.to_owned(),
+                    raw_space,
+                    raw_tab,
+                    tab_name,
+                    new_space,
+                };
+                if let Err(warning) = super::herdr_app::register(client, reg).await {
+                    written.herdr_app_warning = Some(warning);
+                }
+            }
+            Ok(Outcome::Written(Box::new(written)))
         }
         Action::Forget {
             terminal,
@@ -212,12 +305,20 @@ pub(super) async fn run(
             // A `pane` command's overlay terminal exited: drop it from the
             // layout — the split collapses and the saved focus returns,
             // like the reference's `restore_overlay_after_exit`.
+            let closed = terminal.clone();
             update(client, |document| {
                 edit::hide(document, &terminal, created_ms);
                 Ok(())
             })
             .await
-            .map(|w| Outcome::Written(Box::new(w)))
+            .map(|mut written| {
+                written.local_effect = LocalLayoutEffect {
+                    closed: vec![closed],
+                    geometry_changed: true,
+                    ..Default::default()
+                };
+                Outcome::Written(Box::new(written))
+            })
         }
         Action::Close {
             terminals,
@@ -226,6 +327,7 @@ pub(super) async fn run(
             next,
         } => {
             let mut last = None;
+            let mut closed = Vec::with_capacity(terminals.len());
             // A confirmed group close can partially succeed. Persist each
             // successful close before proceeding, and surface any later error.
             for (terminal, created_ms) in terminals {
@@ -271,6 +373,7 @@ pub(super) async fn run(
                     Err(error) => return Err(error.to_string()),
                 }
                 rm_after_kill(client, &terminal).await?;
+                closed.push(terminal.clone());
                 last = Some(
                     update(client, |document| {
                         for (key, tab) in &fallback {
@@ -288,7 +391,16 @@ pub(super) async fn run(
                     .await?,
                 );
             }
-            Ok(last.map_or(Outcome::Done, |w| Outcome::Written(Box::new(w))))
+            Ok(last.map_or(Outcome::Done, |mut written| {
+                written.local_effect = LocalLayoutEffect {
+                    focus: None,
+                    claim_focus: false,
+                    close_next: next,
+                    closed,
+                    geometry_changed: true,
+                };
+                Outcome::Written(Box::new(written))
+            }))
         }
         action => rpc_actions::run_action(client, action).await,
     }
@@ -322,6 +434,43 @@ pub(super) async fn rm_after_kill(client: &Client, terminal: &str) -> Result<(),
         }
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// Start the new terminal. `None`: this was to be the default workspace, and
+/// another client is creating it or the core is no longer empty.
+async fn start_terminal(
+    client: &Client,
+    creation: &mut Creation,
+) -> Result<Option<Terminal>, String> {
+    let Some(known) = &creation.only_if_empty else {
+        return spawn(client, creation).await.map(Some);
+    };
+    let space = creation.edit.space.clone();
+    if !super::default_workspace::claim(client, &space, known).await? {
+        return Ok(None);
+    }
+    let spawned = spawn(client, creation).await;
+    if spawned.is_err() {
+        super::default_workspace::abandon(client, &space).await;
+    }
+    spawned.map(Some)
+}
+
+async fn spawn(client: &Client, creation: &mut Creation) -> Result<Terminal, String> {
+    super::adoption::prepare(client, creation).await?;
+    let current = client
+        .doc_get(DocGetParams {
+            name: "hc-tui".into(),
+            on: None,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    validate_creation(creation, &Document::decode(current.value)?)?;
+    client
+        .terminal_run(creation.params.clone())
+        .await
+        .map(|started| started.terminal)
+        .map_err(|e| format!("Creation failed: {e}; the request was not replayed"))
 }
 
 fn validate_creation(creation: &Creation, document: &Document) -> Result<(), String> {

@@ -10,6 +10,7 @@ fn context<'a>(
 ) -> AgentTokenContext<'a> {
     AgentTokenContext {
         reason: None,
+        status_message: None,
         machine: None,
         workspace: "herdr",
         tab: Some("1"),

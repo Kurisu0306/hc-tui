@@ -35,13 +35,21 @@ pub enum Kind {
     Facts,
     /// Terminal-generated reply bytes, not human activity, viewer to core.
     AutomaticInput,
-    /// A semantically tagged human release, accepted only after negotiation.
-    QuietHumanRelease,
+    /// Wire byte 7: core → viewer `SIZE_CONTROL` (5 bytes: cols, rows, flags)
+    /// when `size_control` is negotiated, or fork viewer → core
+    /// `QuietHumanRelease` (release bytes) when `quiet_human_release` is
+    /// negotiated. The two travel in opposite directions under distinct
+    /// `hello` feature flags.
+    SizeControl,
     /// A kind this protocol version does not define; payload passes through.
     Unknown(u8),
 }
 
 impl Kind {
+    /// Fork viewer → core alias for wire byte 7 (`quiet_human_release`).
+    #[allow(non_upper_case_globals)]
+    pub const QuietHumanRelease: Kind = Kind::SizeControl;
+
     /// Maps a wire byte to a kind; undefined bytes become [`Kind::Unknown`].
     pub fn from_u8(b: u8) -> Kind {
         match b {
@@ -52,7 +60,7 @@ impl Kind {
             4 => Kind::Focus,
             5 => Kind::Facts,
             6 => Kind::AutomaticInput,
-            7 => Kind::QuietHumanRelease,
+            7 => Kind::SizeControl,
             other => Kind::Unknown(other),
         }
     }
@@ -67,7 +75,7 @@ impl Kind {
             Kind::Focus => 4,
             Kind::Facts => 5,
             Kind::AutomaticInput => 6,
-            Kind::QuietHumanRelease => 7,
+            Kind::SizeControl => 7,
             Kind::Unknown(b) => b,
         }
     }
@@ -259,6 +267,36 @@ impl Frame {
         Frame::new(channel, Kind::AutomaticInput, payload)
     }
 
+    /// A core → viewer SIZE_CONTROL frame (wire byte 7): `u16 LE cols`,
+    /// `u16 LE rows`, `u8 flags` (`bit 0` = this viewer leads).
+    pub fn size_control(channel: u32, cols: u16, rows: u16, leads: bool) -> Frame {
+        let mut payload = Vec::with_capacity(5);
+        payload.extend_from_slice(&cols.to_le_bytes());
+        payload.extend_from_slice(&rows.to_le_bytes());
+        payload.push(u8::from(leads));
+        Frame::new(channel, Kind::SizeControl, payload)
+    }
+
+    /// A fork viewer → core quiet-human-release frame (wire byte 7).
+    pub fn quiet_human_release(channel: u32, payload: impl Into<Vec<u8>>) -> Frame {
+        Frame::new(channel, Kind::QuietHumanRelease, payload)
+    }
+
+    /// Decodes a core → viewer `SIZE_CONTROL` payload (`cols`, `rows`, `leads`).
+    pub fn parse_size_control(&self) -> Result<(u16, u16, bool), FormatError> {
+        if self.payload.len() != 5 {
+            return Err(FormatError::BadControlLen {
+                kind: self.kind.to_u8(),
+                expected: 5,
+                actual: self.payload.len(),
+            });
+        }
+        let cols = u16::from_le_bytes(self.payload[0..2].try_into().expect("2 bytes"));
+        let rows = u16::from_le_bytes(self.payload[2..4].try_into().expect("2 bytes"));
+        let leads = (self.payload[4] & 1) != 0;
+        Ok((cols, rows, leads))
+    }
+
     /// The whole frame on the wire — header plus payload — appended to
     /// `out`, so a writer round can gather several frames into one write.
     /// Panics when the payload exceeds [`MAX_PAYLOAD`] — that is a bug
@@ -319,7 +357,7 @@ impl Frame {
             }
             Kind::Facts => Ok(Control::Facts(&self.payload)),
             Kind::AutomaticInput => Ok(Control::AutomaticInput(&self.payload)),
-            Kind::QuietHumanRelease => Ok(Control::QuietHumanRelease(&self.payload)),
+            Kind::SizeControl => Ok(Control::QuietHumanRelease(&self.payload)),
             Kind::Unknown(kind) => Ok(Control::Unknown {
                 kind,
                 payload: &self.payload,

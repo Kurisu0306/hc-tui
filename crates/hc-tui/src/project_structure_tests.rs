@@ -422,25 +422,6 @@ fn a_new_workspace_that_kept_its_suggested_name_follows_its_live_folder() {
 }
 
 #[test]
-fn a_new_workspace_in_a_repository_is_named_for_the_repository() {
-    let mut v = created_space(Some("/src/acme/web"), "web", false);
-    let mut shell = v.inventory.get("t1").unwrap().clone();
-    shell.repository = crate::git_probe::parse(
-        "gitdir=/src/acme/.git\ncommon=/src/acme/.git\ntop=/src/acme\nbare=false\nbranch=main\nab=\n",
-        "core-a",
-        "/src/acme/web",
-    );
-    v.inventory_mut().replace(2, vec![shell.clone()]);
-    assert_eq!(workspace_label(&v), ("acme".to_owned(), false));
-
-    // Facts for another folder than the one the terminal is in now say
-    // nothing about it: the folder's own name shows until they catch up.
-    shell.foreground = foreground("zsh", "/tmp/scratch");
-    v.inventory_mut().replace(3, vec![shell]);
-    assert_eq!(workspace_label(&v), ("scratch".to_owned(), false));
-}
-
-#[test]
 fn a_chosen_workspace_name_stays_when_its_terminal_moves() {
     let v = created_space(Some("/home/user/jayrome-website"), "mine", true);
     assert_eq!(workspace_label(&v), ("mine".to_owned(), true));
@@ -453,6 +434,27 @@ fn a_new_workspace_with_no_live_folder_keeps_its_recorded_name() {
     shell.cwd = String::new();
     v.inventory_mut().replace(2, vec![shell]);
     assert_eq!(workspace_label(&v), ("dotfiles".to_owned(), false));
+}
+
+/// A remote terminal as the machine reports it: tagged with opaque 128-bit
+/// hex ids in `herdr.space`/`herdr.tab`, working in `/srv/projects/website`,
+/// with no adoption record on this side.
+fn remote_terminal_fixture(space: &str) -> View {
+    let mut shell = tagged(term("t1"), space, "0123456789abcdef0123456789abcdef");
+    shell.cwd = "/srv/projects/website".into();
+    view(vec![shell], vec![])
+}
+
+#[test]
+fn a_space_tagged_only_with_an_opaque_id_shows_its_folder_not_the_id() {
+    let v = remote_terminal_fixture("89b6dde8dbf40f4a1c2d3e4f5a6b7c8d");
+    assert_eq!(workspace_label(&v), ("website".to_owned(), false));
+}
+
+#[test]
+fn a_space_tagged_with_a_chosen_name_keeps_it() {
+    let v = remote_terminal_fixture("myproj");
+    assert_eq!(workspace_label(&v), ("myproj".to_owned(), true));
 }
 
 #[test]

@@ -260,3 +260,43 @@ pub(crate) fn list_scroll_start_to_reveal(
     }
     start
 }
+
+/// Scroll start that reveals `target` together with its section context:
+///
+/// - When `target` immediately follows a section header (`is_header(target - 1)`),
+///   revealing upward brings that header into view too so the top `Local` (or any
+///   machine) header stays reachable without a mouse.
+/// - When every row after `target` is a trailing empty section header (such as a
+///   connected machine with no open workspaces yet), advancing as far as fits
+///   without pushing `target` or its header off the top reveals those trailing
+///   headers too.
+pub(crate) fn list_scroll_start_to_reveal_in_section(
+    row_heights: &[u16],
+    gaps_after: &[u16],
+    body_height: u16,
+    requested_start: usize,
+    target: usize,
+    is_header: impl Fn(usize) -> bool,
+) -> usize {
+    let header = (target > 0 && is_header(target - 1)).then_some(target - 1);
+    let low = header.unwrap_or(target);
+    let mut start =
+        list_scroll_start_to_reveal(row_heights, gaps_after, body_height, requested_start, low);
+    // Guarantee `target` itself stays visible even if `header` + `target`
+    // exceed a very short viewport.
+    start = list_scroll_start_to_reveal(row_heights, gaps_after, body_height, start, target);
+    let tail_start = target.saturating_add(1);
+    if tail_start < row_heights.len() && (tail_start..row_heights.len()).all(&is_header) {
+        let tail_end = row_heights.len() - 1;
+        let ceiling = low.min(target);
+        let mut metrics = list_scroll_metrics(row_heights, gaps_after, body_height, start);
+        while tail_end >= start.saturating_add(metrics.viewport_rows)
+            && start < ceiling
+            && start < metrics.max_offset_from_bottom
+        {
+            start = start.saturating_add(1);
+            metrics = list_scroll_metrics(row_heights, gaps_after, body_height, start);
+        }
+    }
+    start
+}

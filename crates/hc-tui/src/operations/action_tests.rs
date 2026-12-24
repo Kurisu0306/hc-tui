@@ -169,6 +169,8 @@ async fn workspace_creation_runs_a_kept_labelled_terminal_and_records_its_adopti
                 ..Default::default()
             }),
             report_created: false,
+            register_herdr_app: false,
+            only_if_empty: None,
             order: vec![],
         }))))
         .unwrap();

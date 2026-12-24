@@ -34,8 +34,10 @@ impl TestDir {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            // Claim the name atomically; never adopt a leftover directory.
-            match fs::create_dir(&path) {
+            // Claim the name atomically; never adopt a leftover directory. The
+            // mode is set by the `mkdir` itself, so the umask cannot leave the
+            // directory open to other users.
+            match create_private_atomic(&path) {
                 Ok(()) => {
                     return TestDir { path, keep: false };
                 }
@@ -43,6 +45,20 @@ impl TestDir {
                 Err(e) => panic!("create test dir {}: {e}", path.display()),
             }
         }
+    }
+
+    /// Removes the directory now, unless `HC_TUI_KEEP_TEST_DIRS` is set. For a
+    /// `TestDir` in a static, which is never dropped: call it from an
+    /// `atexit` handler. [`Drop`] does the same.
+    pub fn cleanup(&self) {
+        if self.keep {
+            return;
+        }
+        if std::env::var_os("HC_TUI_KEEP_TEST_DIRS").is_some() {
+            eprintln!("keeping test dir {}", self.path.display());
+            return;
+        }
+        let _ = fs::remove_dir_all(&self.path);
     }
 
     pub fn path(&self) -> &Path {
@@ -71,13 +87,41 @@ impl AsRef<Path> for TestDir {
 
 impl Drop for TestDir {
     fn drop(&mut self) {
-        if self.keep {
-            return;
-        }
-        if std::env::var_os("HC_TUI_KEEP_TEST_DIRS").is_some() {
-            eprintln!("keeping test dir {}", self.path.display());
-            return;
-        }
-        let _ = fs::remove_dir_all(&self.path);
+        self.cleanup();
     }
+}
+
+/// `mkdir path` with mode `0o700` on Unix; fails with `AlreadyExists` rather
+/// than adopting an existing directory.
+fn create_private_atomic(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(path)
+}
+
+/// Creates `path` and any missing parents, tightening `path` to `0o700` on Unix.
+pub fn create_private_dir(path: &Path) -> io::Result<()> {
+    fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// Ensures `state`, `state/herdr-core`, and `state/herdr-core/<session>` exist
+/// under `root` as private scratch directories.
+pub fn create_private_state_dir(root: &Path, session: &str) -> io::Result<PathBuf> {
+    let state_root = root.join("state");
+    let herdr_core = state_root.join("herdr-core");
+    let session_dir = herdr_core.join(session);
+    create_private_dir(&state_root)?;
+    create_private_dir(&herdr_core)?;
+    create_private_dir(&session_dir)?;
+    Ok(session_dir)
 }

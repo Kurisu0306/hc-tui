@@ -15,6 +15,7 @@ use super::render::{
     ShellHitMap, ShellRenderState, WORKSPACE_HEADER_ROWS, WorkspaceHit, put_right_text,
     put_segment, put_text, put_version_badge,
 };
+use super::sidebar_tab_rows::{ChildArea, child_takes_focus, draw_children, entry_height};
 use super::snapshot::{ClientEndpointId, ClientShellSnapshot, ClientShellWorkspace};
 use super::spans::{expanded_sidebar_sections, resolved_token_spans, sidebar_section_divider_rect};
 use super::status::{AgentStatus, status_color, status_icon, status_priority, status_text};
@@ -32,6 +33,12 @@ pub(crate) fn render_sidebar(
     state: &mut ShellRenderState<'_>,
     hits: &mut ShellHitMap,
 ) {
+    if config.compact_sidebar {
+        super::sidebar_compact_panels::render_compact_sidebar(
+            buffer, area, snapshot, config, state, hits,
+        );
+        return;
+    }
     if config.sidebar_tree {
         return super::sidebar_tree::render(buffer, area, snapshot, config, state, hits);
     }
@@ -81,26 +88,31 @@ pub(crate) fn render_sidebar(
             .saturating_sub(WORKSPACE_HEADER_ROWS + 1),
     );
     hits.workspace_body = body;
-    let row_heights = entries
-        .iter()
-        .map(|entry| {
-            snapshot
-                .workspaces
-                .get(entry.index)
-                .map(|workspace| {
-                    workspace_rows(
-                        workspace,
-                        displayed_workspace_status(snapshot, workspace, state.collapsed_groups),
-                        entry.indented,
-                        &config.spaces,
-                    )
-                    .len()
-                    .max(1)
-                    .min(u16::MAX as usize) as u16
-                })
-                .unwrap_or(1)
-        })
-        .collect::<Vec<_>>();
+    let collapsed_groups = state.collapsed_groups;
+    let heights_in = |body_height: u16| {
+        entries
+            .iter()
+            .map(|entry| {
+                snapshot
+                    .workspaces
+                    .get(entry.index)
+                    .map(|workspace| {
+                        let own = workspace_rows(
+                            workspace,
+                            displayed_workspace_status(snapshot, workspace, collapsed_groups),
+                            entry.indented,
+                            &config.spaces,
+                        )
+                        .len()
+                        .max(1)
+                        .min(u16::MAX as usize) as u16;
+                        entry_height(config, snapshot, workspace, own, body_height).0
+                    })
+                    .unwrap_or(1)
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut row_heights = heights_in(body.height);
     let gaps = entries
         .iter()
         .enumerate()
@@ -111,6 +123,10 @@ pub(crate) fn render_sidebar(
         })
         .collect::<Vec<_>>();
     let hint = super::scroll_hint::reserve(&mut body, &row_heights, &gaps);
+    if hint.is_some() && config.workspace_tab_rows {
+        // Child rows fit what the hint leaves.
+        row_heights = heights_in(body.height);
+    }
     let mut metrics = super::scroll::list_scroll_metrics(
         &row_heights,
         &gaps,
@@ -152,7 +168,8 @@ pub(crate) fn render_sidebar(
         let status = displayed_workspace_status(snapshot, workspace, state.collapsed_groups);
         let rows = workspace_rows(workspace, status, entry.indented, &config.spaces);
         let row_height = (rows.len().max(1).min(u16::MAX as usize) as u16).min(body.height);
-        if y.saturating_add(row_height) > body.bottom() {
+        let (total, children) = entry_height(config, snapshot, workspace, row_height, body.height);
+        if y.saturating_add(total) > body.bottom() {
             break;
         }
         let rect = Rect::new(body.x, y, content_width, row_height);
@@ -160,11 +177,13 @@ pub(crate) fn render_sidebar(
             target.matches(state.active_endpoint_id, &workspace.workspace_id)
         });
         let dragged = state.dragged_workspace_id == Some(workspace.workspace_id.as_str());
+        // A focused child row (`workspace_tab_rows`) takes the focus fill.
+        let focus_fill = !child_takes_focus(&children);
         if selected {
             buffer.set_style(rect, Style::default().bg(palette.selection_bg));
         } else if dragged {
             buffer.set_style(rect, Style::default().bg(palette.surface1));
-        } else if workspace.focused {
+        } else if workspace.focused && focus_fill {
             buffer.set_style(rect, Style::default().bg(palette.active_row_bg));
         }
         render_workspace_rows(
@@ -174,12 +193,27 @@ pub(crate) fn render_sidebar(
             config.status_indicators,
             entry,
             rows,
-            workspace.focused,
+            (workspace.focused, focus_fill),
             selected,
             state.selected_workspace_id.is_some(),
             dragged,
             palette,
         );
+        let area = ChildArea {
+            draw: rect,
+            hit: rect,
+            entry,
+            endpoint_id: &ClientEndpointId::Local,
+            dim: false,
+            rail: !entry.indented
+                && entries
+                    .get(entry_position + 1)
+                    .is_some_and(|next| next.indented),
+            highlight: workspace.focused.then(|| {
+                workspace_active_background(palette, state.selected_workspace_id.is_some())
+            }),
+        };
+        draw_children(buffer, hits, &children, area, config);
         let group_toggle = render_parent_group_toggle(
             buffer,
             rect,
@@ -198,7 +232,7 @@ pub(crate) fn render_sidebar(
         let gap = entries
             .get(entry_position + 1)
             .map_or(0, |next| u16::from(!next.indented) * config.spaces.row_gap);
-        y = y.saturating_add(row_height + gap);
+        y = y.saturating_add(total).saturating_add(gap);
     }
 
     if show_scrollbar {
@@ -237,13 +271,12 @@ pub(crate) fn render_sidebar(
 
     render_sidebar_footer(buffer, workspace_area, config, state.update_badge, hits);
 
-    super::agents::render_agent_panel(
+    super::agents::render_agent_panel_with_folds(
         buffer,
         detail_area,
-        state.active_endpoint_id,
         snapshot,
         config,
-        state.agent_folds,
+        &state.agent_folds,
         state.agent_scroll,
         state.reveal_focused_agent,
         hits,

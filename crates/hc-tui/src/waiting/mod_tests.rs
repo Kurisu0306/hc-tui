@@ -19,38 +19,76 @@ fn agent(address: &str, word: &str, app: &str) -> hc_proto::terminal::Terminal {
     term
 }
 
+/// A verdict probed for `term`'s current fingerprint.
+fn verdict_for(term: &hc_proto::terminal::Terminal, waiting: bool) -> Verdict {
+    Verdict {
+        fingerprint: Fingerprint::of(term).unwrap(),
+        waiting,
+        candidate: false,
+        probed_at: Instant::now(),
+        reprobe: false,
+    }
+}
+
 #[test]
-fn the_overlay_replaces_only_a_shown_idle() {
-    assert_eq!(overlay(AgentStatus::Idle, true), AgentStatus::Waiting);
-    assert_eq!(overlay(AgentStatus::Idle, false), AgentStatus::Idle);
+fn the_overlay_replaces_a_shown_idle() {
+    let idle = verdict_for(&agent("t1", "idle", "devin"), true);
+    assert_eq!(
+        overlay(AgentStatus::Idle, Some(&idle)),
+        AgentStatus::Waiting
+    );
+    assert_eq!(overlay(AgentStatus::Idle, None), AgentStatus::Idle);
+    let quiet = verdict_for(&agent("t1", "idle", "devin"), false);
+    assert_eq!(overlay(AgentStatus::Idle, Some(&quiet)), AgentStatus::Idle);
     // An unseen completion keeps `Done` — Waiting never hides it.
-    assert_eq!(overlay(AgentStatus::Done, true), AgentStatus::Done);
-    // Working, blocked and unknown pass through untouched.
+    assert_eq!(overlay(AgentStatus::Done, Some(&idle)), AgentStatus::Done);
+    // Blocked and unknown pass through untouched, and a verdict probed
+    // for an idle word never covers a shown Working.
     for status in [
         AgentStatus::Working,
         AgentStatus::Blocked,
         AgentStatus::Unknown,
     ] {
-        assert_eq!(overlay(status, true), status);
+        assert_eq!(overlay(status, Some(&idle)), status);
+    }
+}
+
+#[test]
+fn a_working_word_verdict_covers_a_shown_working_only() {
+    let working = verdict_for(&agent("t1", "working", "claude-code"), true);
+    assert_eq!(
+        overlay(AgentStatus::Working, Some(&working)),
+        AgentStatus::Waiting
+    );
+    let busy = verdict_for(&agent("t1", "working", "claude-code"), false);
+    assert_eq!(
+        overlay(AgentStatus::Working, Some(&busy)),
+        AgentStatus::Working
+    );
+    // Blocked always wins; Done keeps its completion.
+    for status in [AgentStatus::Blocked, AgentStatus::Done] {
+        assert_eq!(overlay(status, Some(&working)), status);
     }
 }
 
 #[test]
 fn only_claude_code_has_a_layer2_entry_today() {
     use super::Layer2;
-    assert_eq!(
-        layer2_for("claude-code", "idle"),
-        Some(Layer2::ClaudeSessions)
-    );
-    assert_eq!(
-        layer2_for("claude-code", "done"),
-        Some(Layer2::ClaudeSessions)
-    );
-    // Its file rule is an idle/done fact; a working word probes nothing
-    // until a message entry exists for it.
-    assert_eq!(layer2_for("claude-code", "working"), None);
+    // Claude reports `working` while background tasks outlive its turn:
+    // its sessions file covers that word as well as the idle ones.
+    for word in ["idle", "done", "working"] {
+        assert_eq!(
+            layer2_for("claude-code", word),
+            Some(Layer2::ClaudeSessions),
+            "{word}"
+        );
+    }
+    for word in ["blocked", "error", "mystery"] {
+        assert_eq!(layer2_for("claude-code", word), None, "{word}");
+    }
     for app in ["devin", "codex", "cursor-agent", "agy", "opencode", ""] {
         assert_eq!(layer2_for(app, "idle"), None, "{app}");
+        assert_eq!(layer2_for(app, "working"), None, "{app}");
     }
 }
 
@@ -126,9 +164,101 @@ fn a_probe_plan_routes_each_layer_to_the_terminals_machine() {
     let plan = probe_plan(&agent("t7", "done", "claude-code")).unwrap();
     assert!(plan.process_tree);
     assert_eq!(plan.layer2, Some(Layer2::ClaudeSessions));
-    // A working word with no message entry probes nothing.
-    assert_eq!(probe_plan(&agent("t7", "working", "claude-code")), None);
+    // Claude on a working word reads only the sessions file — no
+    // process listing runs for it.
+    let plan = probe_plan(&agent("t7", "working", "claude-code")).unwrap();
+    assert!(!plan.process_tree);
+    assert_eq!(plan.layer2, Some(Layer2::ClaudeSessions));
+    // A working word without an entry probes nothing.
     assert_eq!(probe_plan(&agent("t7", "working", "devin")), None);
     // Blocked is never probed.
     assert_eq!(probe_plan(&agent("t7", "blocked", "claude-code")), None);
+}
+
+fn with_msg(mut term: hc_proto::terminal::Terminal, msg: &str) -> hc_proto::terminal::Terminal {
+    term.status.as_mut().unwrap().msg = msg.into();
+    term
+}
+
+#[test]
+fn a_working_word_pins_the_roots_message_as_its_turn_key() {
+    let shells = with_msg(
+        agent("t1", "working", "claude-code"),
+        "2 shells still running",
+    );
+    let fingerprint = Fingerprint::of(&shells).unwrap();
+    assert_eq!(
+        fingerprint.turn_key,
+        Some(("working".into(), "2 shells still running".into()))
+    );
+    // A new turn keeps `working` but moves the message to the task
+    // title: the fingerprint changes, so a Waiting verdict drops.
+    let turn = with_msg(shells.clone(), "Review the parser");
+    assert_ne!(Fingerprint::of(&turn), Some(fingerprint.clone()));
+    // A done root with a working background record: the record wins,
+    // and the root starting a new turn takes the win back.
+    let mut background = with_msg(agent("t1", "done", "claude-code"), "");
+    background.records.insert(
+        "task-1".into(),
+        Status {
+            state: "working".into(),
+            app: "claude-code".into(),
+            title: "Watch the build".into(),
+            ..Status::default()
+        },
+    );
+    let waiting = Fingerprint::of(&background).unwrap();
+    assert_eq!(waiting.record.as_deref(), Some("task-1"));
+    assert_eq!(waiting.turn_key, Some(("done".into(), String::new())));
+    let mut started = background.clone();
+    started.status.as_mut().unwrap().state = "working".into();
+    let busy = Fingerprint::of(&started).unwrap();
+    assert_eq!(busy.record, None);
+    assert_ne!(busy, waiting);
+}
+
+#[test]
+fn an_idle_word_ignores_message_churn() {
+    // The process layer's two-listing count survives a moved message.
+    let idle = Fingerprint::of(&with_msg(agent("t1", "idle", "devin"), "a")).unwrap();
+    assert_eq!(idle.turn_key, None);
+    let moved = Fingerprint::of(&with_msg(agent("t1", "idle", "devin"), "b"));
+    assert_eq!(moved, Some(idle));
+}
+
+#[test]
+fn only_a_moved_working_message_keeps_the_same_run() {
+    let two = with_msg(
+        agent("t1", "working", "claude-code"),
+        "2 shells still running",
+    );
+    let before = Fingerprint::of(&two).unwrap();
+    let one = Fingerprint::of(&with_msg(two.clone(), "1 shell still running")).unwrap();
+    assert!(one.message_moved(&before));
+    // Identical is not a move; a new pid, incarnation or word is a new run.
+    assert!(!before.message_moved(&before));
+    let mut other = with_msg(two.clone(), "1 shell still running");
+    other.foreground.as_mut().unwrap().pid = 7;
+    assert!(!Fingerprint::of(&other).unwrap().message_moved(&before));
+    let mut rerun = with_msg(two.clone(), "1 shell still running");
+    rerun.created_ms += 1;
+    assert!(!Fingerprint::of(&rerun).unwrap().message_moved(&before));
+    let idle = Fingerprint::of(&with_msg(agent("t1", "idle", "claude-code"), "x")).unwrap();
+    assert!(!idle.message_moved(&before));
+    // A done root starting a turn changes the winning record: a new run.
+    let mut background = with_msg(agent("t1", "done", "claude-code"), "");
+    background.records.insert(
+        "task-1".into(),
+        Status {
+            state: "working".into(),
+            ..Status::default()
+        },
+    );
+    let waiting = Fingerprint::of(&background).unwrap();
+    let mut started = background.clone();
+    started.status.as_mut().unwrap().state = "working".into();
+    assert!(!Fingerprint::of(&started).unwrap().message_moved(&waiting));
+    // Its root changing message alone, record still winning, is a move.
+    let moved = Fingerprint::of(&with_msg(background, "1 shell still running")).unwrap();
+    assert!(moved.message_moved(&waiting));
 }

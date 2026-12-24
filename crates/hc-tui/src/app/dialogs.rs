@@ -337,7 +337,7 @@ impl App {
                 Some(Action::Create(creation))
             }
             Target::Workspace { key, mut proposal } => {
-                if name.is_empty() {
+                if name.is_empty() || (!proposal.custom_label && name == proposal.name.trim()) {
                     None
                 } else {
                     proposal.name = name;

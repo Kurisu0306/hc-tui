@@ -68,10 +68,11 @@ mod tests {
             title: None,
             terminal_title: None,
             terminal_title_stripped: None,
+            status_msg: None,
             agent_status: status,
             reason: None,
+            status_ms: None,
             state_change_seq: 0,
-            state_changed_at_ms: None,
             state_labels: Vec::new(),
             tokens: Vec::new(),
             focused: false,
@@ -94,6 +95,13 @@ mod tests {
             ["a", "b", "c", "d", "e"].map(|id| urgency.of(id)),
             [6, 6, 6, 4, 3]
         );
+        let with_error = [
+            agent("a", None, Idle),
+            agent("b", Some("a"), Error),
+            agent("c", None, Done),
+        ];
+        let urgency = urgency_by_pane(&with_error);
+        assert_eq!(["a", "b", "c"].map(|id| urgency.of(id)), [5, 5, 4]);
     }
 
     #[test]

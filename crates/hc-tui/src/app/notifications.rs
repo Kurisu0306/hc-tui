@@ -372,7 +372,7 @@ impl App {
     }
 
     /// `agent.agent_status` on the endpoint's snapshot — the projected
-    /// status the reference client reads at validation.
+    /// status the reference client reads at validation, minus Waiting.
     fn projected_agent_status(
         &self,
         endpoint_id: &ClientEndpointId,
@@ -389,7 +389,7 @@ impl App {
                     .iter()
                     .find(|agent| agent.pane_id == pane_id)
             })
-            .map(|agent| agent.agent_status)
+            .map(|agent| self.presentation.unmasked(pane_id, agent.agent_status))
     }
 
     /// The next notification deadline — folded into the runtime wake set.

@@ -150,18 +150,26 @@ impl App {
 impl Drop for App {
     /// Dropping the app aborts the seen writer, the probe worker and
     /// the reaper — a detached worker would keep its `Client` clone
-    /// (and any ssh child) alive past the app's lifetime.
+    /// (and any ssh child) alive past the app's lifetime. It also frees the
+    /// images this client left on the host terminal when `run` ended early
+    /// or unwound; a normal exit freed them already.
     fn drop(&mut self) {
+        self.file_preview = None;
+        self.release_host_images();
         if let Some(task) = self.seen_task.take() {
             task.abort();
         }
         if let Some(task) = self.waiting_task.take() {
             task.abort();
         }
+        self.branch.stop();
         if let Some(task) = self.reap_task.take() {
             task.abort();
         }
         if let Some(task) = self.image_read_task.take() {
+            task.abort();
+        }
+        if let Some(task) = self.file_preview_task.take() {
             task.abort();
         }
     }

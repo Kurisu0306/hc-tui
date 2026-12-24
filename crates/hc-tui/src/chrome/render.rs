@@ -5,6 +5,9 @@ use std::collections::{HashMap, HashSet};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use unicode_width::UnicodeWidthStr;
 
+pub(crate) use super::version_badge::UpdateBadge;
+pub(super) use super::version_badge::{put_version_badge, version_badge_width};
+
 use super::navigate::WorkspaceNavigationTarget;
 use super::palette::Palette;
 use super::scroll::ScrollMetrics;
@@ -103,6 +106,8 @@ pub(crate) struct ShellHitMap {
     pub global_launcher: Rect,
     /// Row hit areas of the open global command menu, filled during draw.
     pub global_menu_rows: Vec<(Rect, usize)>,
+    /// Row hit areas of the open machines popup, filled during draw.
+    pub machine_rows: super::machines::MachineRows,
     /// Row hit areas of the open context menu, filled during draw.
     pub context_menu_rows: Vec<(Rect, usize)>,
     /// Hits kept apart from this flat list: the agent space headers and the
@@ -155,6 +160,7 @@ pub(crate) struct ShellRenderState<'a> {
     /// The badge's update hint: a newer release's ` ↑v…` or a
     /// verified install's ` ↻v…` while it awaits its restart.
     pub update_badge: UpdateBadge<'a>,
+    pub compact: super::sidebar_compact::CompactRenderContext<'a>,
 }
 
 pub(crate) fn render_sidebar_background(buffer: &mut Buffer, area: Rect, palette: &Palette) {
@@ -187,7 +193,18 @@ pub(crate) fn render_shell(
         );
     }
     if layout.sidebar.width > 0 {
-        if state.endpoints.len() > 1 {
+        if state.sidebar_collapsed
+            && config.sidebar_collapsed_mode == crate::config::SidebarCollapsedModeConfig::Rail
+        {
+            super::sidebar_rail::render_rail(
+                buffer,
+                layout.sidebar,
+                snapshot,
+                config,
+                &mut state,
+                &mut hits,
+            );
+        } else if state.endpoints.len() > 1 {
             if state.sidebar_collapsed {
                 super::endpoint_sidebar::render_collapsed(
                     buffer,
@@ -256,6 +273,8 @@ pub(crate) fn render_shell(
         hits.tab_scroll_right = Rect::default();
         hits.new_tab = Rect::default();
         hits.update_badge = Rect::default();
+        hits.extra.sidebar_search = None;
+        hits.extra.workspace_children.clear();
     }
     // The reveal belongs to the frame that armed it: whichever agents list
     // drew consumed it, and a sidebar that scrolls no agent list at all
@@ -298,111 +317,4 @@ pub(super) fn put_text(buffer: &mut Buffer, x: u16, y: u16, width: u16, text: &s
 
 pub(super) fn display_width(text: &str) -> u16 {
     UnicodeWidthStr::width(text).min(u16::MAX as usize) as u16
-}
-
-/// The version badge's update hint — ` ↑v…` in accent while a newer
-/// release is offered, ` ↻v…` in green once a verified install only
-/// waits on its restart. The restart hint wins while both are known.
-#[derive(Clone, Copy)]
-pub(crate) enum UpdateBadge<'a> {
-    None,
-    Update(&'a str),
-    Restart(&'a str),
-}
-
-impl<'a> UpdateBadge<'a> {
-    pub(crate) fn new(update: Option<&'a str>, restart: Option<&'a str>) -> Self {
-        match (restart, update) {
-            (Some(version), _) => Self::Restart(version),
-            (None, Some(version)) => Self::Update(version),
-            (None, None) => Self::None,
-        }
-    }
-}
-
-impl UpdateBadge<'_> {
-    /// The accent of the update dot and the collapsed toggle: accent while
-    /// an update waits, green once an install waits for its restart.
-    pub(crate) fn accent_style(self, palette: &Palette) -> Option<Style> {
-        match self {
-            UpdateBadge::None => None,
-            UpdateBadge::Update(_) => Some(
-                Style::default()
-                    .fg(palette.accent)
-                    .add_modifier(ratatui::style::Modifier::BOLD),
-            ),
-            UpdateBadge::Restart(_) => Some(
-                Style::default()
-                    .fg(palette.green)
-                    .add_modifier(ratatui::style::Modifier::BOLD),
-            ),
-        }
-    }
-}
-
-/// The badge's two parts: the running `vX.Y.Z`, and — once the
-/// update check reported a newer release — the ` ↑v…` hint in the
-/// notice toast's accent (or ` ↻v…` in green for a pending restart).
-/// The hint stays tight so a two-digit pair still fits the
-/// default-width header.
-fn version_badge_text(update_badge: UpdateBadge<'_>) -> (String, Option<String>) {
-    let hint = match update_badge {
-        UpdateBadge::Update(latest) => Some(format!(" ↑v{latest}")),
-        UpdateBadge::Restart(version) => Some(format!(" ↻v{version}")),
-        UpdateBadge::None => None,
-    };
-    (format!("v{}", env!("CARGO_PKG_VERSION")), hint)
-}
-
-/// Width of the fully drawn badge — callers reserve a slot with it.
-pub(super) fn version_badge_width(update_badge: UpdateBadge<'_>) -> u16 {
-    let (version, hint) = version_badge_text(update_badge);
-    display_width(&version) + hint.as_deref().map_or(0, display_width)
-}
-
-/// Right-aligns the badge inside `row` without crossing `min_left`:
-/// the update hint drops first under pressure, then the whole badge.
-/// Returns the hint's rect — the clickable slice — empty otherwise.
-pub(super) fn put_version_badge(
-    buffer: &mut Buffer,
-    row: Rect,
-    min_left: u16,
-    update_badge: UpdateBadge<'_>,
-    palette: &Palette,
-) -> Rect {
-    let (version, hint) = version_badge_text(update_badge);
-    let ver_w = display_width(&version);
-    let hint_w = hint.as_deref().map_or(0, display_width);
-    let right = row.right();
-    let draw_hint = hint.is_some() && right >= min_left.saturating_add(ver_w + hint_w);
-    let total = ver_w + if draw_hint { hint_w } else { 0 };
-    if right < min_left.saturating_add(total) {
-        return Rect::default();
-    }
-    let ver_x = right.saturating_sub(total);
-    put_text(
-        buffer,
-        ver_x,
-        row.y,
-        ver_w,
-        &version,
-        Style::default().fg(palette.overlay0),
-    );
-    if !draw_hint {
-        return Rect::default();
-    }
-    let hint_x = ver_x.saturating_add(ver_w);
-    let hint_color = match update_badge {
-        UpdateBadge::Restart(_) => palette.green,
-        _ => palette.accent,
-    };
-    put_text(
-        buffer,
-        hint_x,
-        row.y,
-        hint_w,
-        hint.as_deref().unwrap_or_default(),
-        Style::default().fg(hint_color),
-    );
-    Rect::new(hint_x, row.y, hint_w, 1)
 }

@@ -8,6 +8,8 @@ use common::inventory::{end_data, ev, term, terminal};
 use common::minimal_terminal;
 use hc_proto::events::{EventParams, SubscribeParams};
 use hc_proto::inventory::{DocRef, Inventory};
+use hc_proto::terminal::{Status, Terminal};
+use hc_proto::watch::ActivityReceipts;
 use serde_json::{Value, json};
 
 #[test]
@@ -261,4 +263,111 @@ fn an_events_view_of_a_remote_terminal_uses_its_address() {
     record["address"] = json!("host-b/t7");
     inv.apply(&ev(2, "created", Some("host-b/t7"), record));
     assert!(inv.get("host-b/t7").is_some());
+}
+
+fn status_ev(seq: u64, state: Option<&str>, status_ms: Option<Value>) -> EventParams {
+    let mut data = json!({
+        "status": state.map(|s| json!({"state": s})),
+        "records": {},
+        "reported": state.is_some(),
+    });
+    if let Some(ms) = status_ms {
+        data["status_ms"] = ms;
+    }
+    ev(seq, "status", Some("t7"), data)
+}
+
+fn live_agent(address: &str, pid: u32, state: &str, status_ms: Option<u64>) -> Terminal {
+    let mut record = term(address);
+    record.pid = Some(pid);
+    record.status = Some(Status {
+        state: state.into(),
+        ..Status::default()
+    });
+    record.status_ms = status_ms;
+    record.reported = true;
+    record
+}
+
+#[test]
+fn incremental_status_updates_retains_when_omitted_and_clears_on_null() {
+    let mut inv = Inventory::unfiltered();
+    inv.replace(1, vec![term("t7")]);
+    let effect = inv.apply(&status_ev(2, Some("working"), Some(json!(100))));
+    assert_eq!(effect.changed, ["t7"]);
+    assert_eq!(inv.get("t7").unwrap().status_ms, Some(100));
+
+    inv.apply(&status_ev(3, Some("done"), Some(json!(200))));
+    assert_eq!(inv.get("t7").unwrap().status_ms, Some(200));
+
+    // Older peers omit `status_ms`; preserve the prior timestamp.
+    inv.apply(&status_ev(4, Some("idle"), None));
+    assert_eq!(inv.get("t7").unwrap().status_ms, Some(200));
+
+    // Explicit `null` clears `status_ms` back to `None`.
+    inv.apply(&status_ev(5, None, Some(Value::Null)));
+    assert_eq!(inv.get("t7").unwrap().status, None);
+    assert_eq!(inv.get("t7").unwrap().status_ms, None);
+
+    // Snapshot `status_ms` also survives omitted updates and clears on `null`.
+    inv.replace(6, vec![live_agent("t7", 101, "working", Some(500))]);
+    inv.apply(&status_ev(7, Some("done"), None));
+    assert_eq!(inv.get("t7").unwrap().status_ms, Some(500));
+    inv.apply(&status_ev(8, Some("idle"), Some(Value::Null)));
+    assert_eq!(inv.get("t7").unwrap().status_ms, None);
+}
+
+#[test]
+fn malformed_status_ms_is_rejected_atomically() {
+    let cases = [json!("100"), json!(-1), json!(1.5), json!(true), json!({})];
+    for bad in cases {
+        let mut inv = Inventory::unfiltered();
+        inv.replace(1, vec![live_agent("t7", 101, "working", Some(100))]);
+        let before = inv.get("t7").unwrap().clone();
+        let effect = inv.apply(&status_ev(2, Some("done"), Some(bad.clone())));
+        assert!(effect.malformed && effect.resync && inv.is_stale(), "{bad}");
+        assert_eq!(inv.seq(), 1, "{bad}");
+        assert_eq!(inv.get("t7").unwrap(), &before, "{bad}");
+    }
+}
+
+#[test]
+fn snapshot_and_whole_records_keep_status_ms_without_affecting_order() {
+    let val = |t: &Terminal| serde_json::to_value(t).unwrap();
+    let mut inv = Inventory::unfiltered();
+    let t7 = live_agent("t7", 101, "working", Some(100));
+    let mut t8 = live_agent("t8", 102, "working", Some(200));
+    inv.replace(1, vec![t7, t8.clone()]);
+    assert_eq!(inv.get("t7").unwrap().status_ms, Some(100));
+
+    let t9 = live_agent("t9", 103, "working", Some(300));
+    inv.apply(&ev(2, "created", Some("t9"), val(&t9)));
+    assert_eq!(inv.get("t9").unwrap().status_ms, Some(300));
+
+    t8.status_ms = Some(400);
+    inv.apply(&ev(3, "restarted", Some("t8"), val(&t8)));
+    assert_eq!(inv.get("t8").unwrap().status_ms, Some(400));
+
+    let t10 = live_agent("t10", 104, "working", Some(500));
+    let labels = json!({"labels": {"herdr.space": "work"}, "record": val(&t10)});
+    inv.apply(&ev(4, "labels", Some("t10"), labels));
+    assert_eq!(inv.get("t10").unwrap().status_ms, Some(500));
+
+    let mut receipts = ActivityReceipts::default();
+    receipts.ingest(&inv, &[]);
+    let initial_ranks = ["t7", "t8", "t9", "t10"].map(|addr| receipts.rank(addr));
+    assert_eq!(initial_ranks, [1, 2, 3, 4]);
+
+    inv.apply(&status_ev(5, Some("done"), Some(json!(9_999_999u64))));
+    assert_eq!(inv.get("t7").unwrap().status_ms, Some(9_999_999));
+    receipts.ingest(&inv, &[]);
+    let order: Vec<&str> = inv
+        .ordered_terminals()
+        .map(|t| t.address.as_str())
+        .collect();
+    assert_eq!(order, ["t7", "t8", "t9", "t10"]);
+    assert_eq!(
+        ["t7", "t8", "t9", "t10"].map(|addr| receipts.rank(addr)),
+        initial_ranks
+    );
 }

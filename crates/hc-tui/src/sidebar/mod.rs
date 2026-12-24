@@ -9,9 +9,11 @@
 //! renderers.
 
 pub mod status;
+pub(crate) mod status_message;
 pub(crate) mod text;
 
 pub(crate) use status::{Life, classify, effective};
+pub(crate) use status_message::clean_status_message;
 pub(crate) use text::clean;
 
 /// Minimal core-shaped records for tests; tweak fields as needed.
@@ -97,6 +99,15 @@ pub(crate) mod fixture {
             since_ms: None,
             temporary: false,
             via: false,
+            network: false,
+            shadows_network: None,
+            admin: None,
+            key: None,
+            inbound: None,
+            outbound: None,
+            expires_at: None,
+            keeps_running_after_logout: None,
+            logout_linger_user: None,
             why: None,
         }
     }

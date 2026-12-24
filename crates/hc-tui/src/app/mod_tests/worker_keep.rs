@@ -2,7 +2,8 @@
 //! promoting a folder space on the way, whichever space has focus and
 //! whichever dialog it is kept from.
 use super::agent_fixtures::spaced;
-use super::image_paste::{core_id, operations, settle};
+use super::floats::operations;
+use super::image_paste::{core_id, settle};
 use super::keep_folder::{
     inventory_of, is_minted, methods, reformed_folder_app, seed_stored_folder_adoption, serve,
 };

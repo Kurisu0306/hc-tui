@@ -110,3 +110,12 @@ fn native_mouse_modes_change_live_and_untracked_motion_stays_quiet() {
     vt.feed(b"\x1b[?1000l");
     assert!(vt.mouse(input).unwrap().is_empty());
 }
+
+#[path = "pane_mouse_shift_tests.rs"]
+mod shift_bypass;
+
+#[path = "pane_mouse_graphics_tests.rs"]
+mod graphics;
+
+#[path = "kitty_occlusion_tests.rs"]
+mod kitty_occlusion;

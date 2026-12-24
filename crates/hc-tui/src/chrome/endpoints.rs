@@ -9,6 +9,7 @@ use super::palette::Palette;
 use super::render::ShellRenderState;
 use super::snapshot::{
     ClientEndpointId, ClientEndpointStatus, ClientShellEndpoint, ClientShellSnapshot,
+    EndpointDetail,
 };
 
 pub(crate) fn endpoint_status_presentation(
@@ -21,6 +22,20 @@ pub(crate) fn endpoint_status_presentation(
         ClientEndpointStatus::Reconnecting => ("◐", "reconnecting", palette.yellow),
         ClientEndpointStatus::Attention => ("!", "attention", palette.red),
         ClientEndpointStatus::Disabled => ("·", "disabled", palette.overlay0),
+    }
+}
+
+/// hc-tui only: [`endpoint_status_presentation`] refined by the machine's
+/// detail — glyph, state word and colour.
+pub(crate) fn endpoint_badge(
+    endpoint: &ClientShellEndpoint,
+    palette: &Palette,
+) -> (&'static str, String, ratatui::style::Color) {
+    let (glyph, word, color) = endpoint_status_presentation(endpoint.status, palette);
+    match &endpoint.detail {
+        Some(EndpointDetail::Down(state)) => ("·", state.clone(), palette.overlay0),
+        Some(EndpointDetail::NeedsLogin) => (glyph, "needs login".into(), color),
+        None => (glyph, word.into(), color),
     }
 }
 
@@ -66,15 +81,13 @@ pub(crate) struct AggregateAgentRow<'a> {
     pub urgency: u8,
 }
 
-/// Endpoint-ordered agent rows, narrowed to the chip `filter`'s space while
-/// that space exists. `agent_view` filtering is not part of hc-tui's M2
-/// projection, so this is the reference's non-view path. Each machine's
+/// Endpoint-ordered agent rows. `agent_view` filtering is not part of hc-tui's
+/// M2 projection, so this is the reference's non-view path. Each machine's
 /// same-named spaces are kept together in the grouped order.
 pub(crate) fn aggregate_agent_rows<'a>(
     endpoints: &'a [ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
     sort: crate::config::AgentPanelSortConfig,
-    filter: Option<&super::agent_filter::AgentPanelFilter>,
 ) -> Vec<AggregateAgentRow<'a>> {
     let mut rows = cached_endpoint_snapshots(endpoints)
         .flat_map(|endpoint| {
@@ -106,6 +119,18 @@ pub(crate) fn aggregate_agent_rows<'a>(
         });
     }
     let _ = active_endpoint_id;
+    rows
+}
+
+/// `aggregate_agent_rows` narrowed to the chip `filter`'s space while that
+/// space exists.
+pub(crate) fn filtered_agent_rows<'a>(
+    endpoints: &'a [ClientShellEndpoint],
+    active_endpoint_id: &ClientEndpointId,
+    sort: crate::config::AgentPanelSortConfig,
+    filter: Option<&super::agent_filter::AgentPanelFilter>,
+) -> Vec<AggregateAgentRow<'a>> {
+    let mut rows = aggregate_agent_rows(endpoints, active_endpoint_id, sort);
     if let Some(filter) = super::agent_filter::live_filter(filter, endpoints) {
         let spaces = endpoints
             .iter()
@@ -152,7 +177,7 @@ pub(crate) fn listed_agent_rows<'a>(
             })
             .collect();
     }
-    let mut rows = aggregate_agent_rows(
+    let mut rows = filtered_agent_rows(
         endpoints,
         active_endpoint_id,
         config.agent_panel_sort,
@@ -204,15 +229,16 @@ pub(crate) fn listed_agent_rows<'a>(
 pub(crate) struct AggregateAgentTarget {
     pub endpoint_id: ClientEndpointId,
     pub pane_id: String,
-    /// Index among the panel's rendered entries, space headers and stale
-    /// endpoints' rows included: the position the sidebar scrolls to.
+    /// Index in `listed_agent_rows`, stale endpoints' rows included: where
+    /// the sidebar scrolls to when the panel does not render the row.
     pub row_index: usize,
 }
 
-/// The agent rows previous/next/focus agent navigation may land on: the
-/// agents the multi-machine panel lists, in its order, on endpoints whose
-/// transport is Online. An agent folded away or filtered out is not a
-/// target. Derived from `aggregate_navigation.rs::online_agent_targets`.
+/// The agent rows previous/next/focus agent navigation may land on:
+/// `listed_agent_rows` reduced to endpoints whose transport is Online. An
+/// agent in a folded space or filtered out is not a target; one inside a
+/// folded parent, the `pinned` or the `idle` group is, and landing on it
+/// opens that. Derived from `aggregate_navigation.rs::online_agent_targets`.
 pub(crate) fn online_agent_targets(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
@@ -220,13 +246,22 @@ pub(crate) fn online_agent_targets(
     config: &super::ClientShellConfig,
     folds: super::agent_folds::AgentFolds<'_>,
 ) -> Vec<AggregateAgentTarget> {
-    super::endpoint_agents::listed_agent_targets(
+    listed_agent_rows(
         endpoints,
         active_endpoint_id,
         agent_view_label,
         config,
         folds,
     )
+    .into_iter()
+    .enumerate()
+    .filter(|(_, row)| row.endpoint.status == ClientEndpointStatus::Online)
+    .map(|(row_index, row)| AggregateAgentTarget {
+        endpoint_id: row.endpoint.endpoint_id.clone(),
+        pane_id: row.agent.pane_id.clone(),
+        row_index,
+    })
+    .collect()
 }
 
 pub(crate) fn collapsed_groups_for_endpoint<'a>(

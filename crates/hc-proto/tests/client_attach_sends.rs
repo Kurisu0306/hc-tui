@@ -84,6 +84,7 @@ async fn controls_encode_on_the_wire() {
         cell: Some([8, 16]),
         cursor: Some("#ff00ff".into()),
         fg: None,
+        size: None,
     };
     let (seen, seen_rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {

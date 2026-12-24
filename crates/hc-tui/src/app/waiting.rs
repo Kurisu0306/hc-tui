@@ -5,11 +5,12 @@
 //! terminal. A method the core does not offer turns its layer off
 //! quietly; a wire failure skips the cycle, never raises a notice.
 //! Verdicts never mutate core status: they only decide whether a shown
-//! `Idle` draws as `Waiting` (see `crate::waiting` for the rules and
-//! docs/sidebar.md for the semantics).
+//! `Idle`, or a shown `Working` a layer-2 entry covers, draws as
+//! `Waiting` (see `crate::waiting` for the rules and docs/sidebar.md
+//! for the semantics).
 
 use super::agent_presentation::project_aggregate_status;
-use super::waiting_wire::{exec_stdout, home_of, read_file};
+use super::waiting_wire::{HomeCache, exec_stdout, home_of, read_file};
 use super::*;
 use crate::waiting::{self, Fingerprint, Layer2, ProbePlan, Verdict};
 use hc_proto::client::Client;
@@ -17,13 +18,17 @@ use hc_proto::watch::{Link, OpenRpc};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// The re-probe cadence while a terminal has a candidate shell or a
-/// Waiting verdict — it must show and clear quickly.
+/// The re-probe cadence while a terminal has a candidate shell, a
+/// Waiting verdict or a `working` word — it must show and clear
+/// quickly.
 const ACTIVE: Duration = Duration::from_secs(3);
 /// The cadence once a listing found nothing for a terminal.
 const QUIET: Duration = Duration::from_secs(10);
 /// How soon a tick retries after a full request channel.
 const RETRY: Duration = Duration::from_secs(1);
+/// The minimum spacing between a terminal's probes when only its
+/// message moved — a busy turn's message may change often.
+const RESPACE: Duration = Duration::from_secs(1);
 
 /// One cycle's request: the terminals due now, plus every eligible
 /// address so the worker can keep the sightings of terminals whose
@@ -46,9 +51,15 @@ pub(super) struct Outcome {
 }
 
 /// A verdict's re-probe interval: fast while a shell is a candidate
-/// or the verdict is Waiting, quiet once the listing is empty.
+/// or the verdict is Waiting, quiet once the listing is empty. A
+/// `working` word (layer 2 only: one `file.read`, no listing) stays
+/// fast too — the turn key re-probes a moved message at once, but the
+/// sessions file may still say `busy` at that moment, and the turn's
+/// end must not wait the quiet interval to show Waiting.
 fn cadence_of(verdict: &Verdict) -> Duration {
-    if verdict.waiting || verdict.candidate {
+    if verdict.reprobe {
+        RESPACE
+    } else if verdict.waiting || verdict.candidate || verdict.fingerprint.word == "working" {
         ACTIVE
     } else {
         QUIET
@@ -66,7 +77,7 @@ fn spawn_waiting_worker(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut client = None;
-        let mut homes: BTreeMap<Option<String>, Option<String>> = BTreeMap::new();
+        let mut homes = HomeCache::default();
         // One listing's tool shells are candidates: a shell becomes
         // evidence only when the same pid shows in two consecutive
         // listings for the same terminal identity — a transient
@@ -186,7 +197,10 @@ impl App {
     /// armed deadline — never on a bare input wake.
     pub(super) fn tick_waiting(&mut self, now: Instant) {
         // The moment a terminal is no longer eligible — state, pid,
-        // incarnation or record changed — its verdict is dropped.
+        // incarnation, record or root state changed — its verdict is
+        // dropped. When only a working word's message moved, the verdict
+        // stays shown (no Working blink while Waiting) and re-probes
+        // after `RESPACE`; the answer replaces it.
         let fingerprints: std::collections::HashMap<String, Fingerprint> = self
             .view
             .inventory
@@ -196,7 +210,15 @@ impl App {
             .collect();
         let before = self.waiting.len();
         self.waiting
-            .retain(|address, verdict| fingerprints.get(address) == Some(&verdict.fingerprint));
+            .retain(|address, verdict| match fingerprints.get(address) {
+                Some(live) if live == &verdict.fingerprint => true,
+                Some(live) if live.message_moved(&verdict.fingerprint) => {
+                    verdict.fingerprint = live.clone();
+                    verdict.reprobe = true;
+                    true
+                }
+                _ => false,
+            });
         if self.waiting.len() < before && self.apply_waiting_overlay() {
             self.sched.mark_dirty(now);
         }
@@ -238,12 +260,16 @@ impl App {
             // starts now regardless of the worker's run time.
             self.waiting
                 .entry(plan.address.clone())
-                .and_modify(|v| v.probed_at = now)
+                .and_modify(|v| {
+                    v.probed_at = now;
+                    v.reprobe = false;
+                })
                 .or_insert(Verdict {
                     fingerprint: plan.fingerprint,
                     waiting: false,
                     candidate: false,
                     probed_at: now,
+                    reprobe: false,
                 });
         }
         self.waiting_due = self.waiting_next_due();
@@ -261,7 +287,8 @@ impl App {
 
     /// A verdict landed: keep it only while the fingerprint it was
     /// probed for is still the live one, then fold it into the shown
-    /// statuses — the overlay replaces a shown `Idle`, nothing else.
+    /// statuses — the overlay replaces a shown `Idle`, or a shown
+    /// `Working` the verdict covers, nothing else.
     pub(super) fn on_waiting_result(&mut self, outcome: Outcome) {
         let current = self
             .view
@@ -279,11 +306,13 @@ impl App {
                 waiting: false,
                 candidate: false,
                 probed_at: Instant::now(),
+                reprobe: false,
             });
         entry.fingerprint = outcome.fingerprint;
         let flipped = entry.waiting != outcome.waiting;
         entry.waiting = outcome.waiting;
         entry.candidate = outcome.candidate;
+        entry.reprobe = false;
         // A sighted candidate or a fresh verdict re-arms the deadline —
         // the next probe may be closer than the armed one.
         self.waiting_due = self.waiting_next_due();
@@ -305,10 +334,7 @@ impl App {
                 let Some(base) = self.presentation.pane_status(&agent.pane_id) else {
                     continue;
                 };
-                let next = waiting::overlay(
-                    base,
-                    self.waiting.get(&agent.pane_id).is_some_and(|v| v.waiting),
-                );
+                let next = waiting::overlay(base, self.waiting.get(&agent.pane_id));
                 if next != agent.agent_status {
                     agent.agent_status = next;
                     changed = true;
@@ -318,6 +344,7 @@ impl App {
         }
         if changed {
             self.presentation.refresh_active(&mut self.projection);
+            self.sync_agent_status_clock(Instant::now());
         }
         changed
     }

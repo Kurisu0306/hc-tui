@@ -4,6 +4,7 @@
 //! work retries when capacity frees).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hc_proto::client::{Attach, AttachError};
 use hc_proto::terminal::AttachParams;
@@ -50,6 +51,33 @@ impl Out {
     }
 }
 
+/// Strips locally generated DEC mode 2048 in-band size reports
+/// (`CSI 48 ; <rows> ; <cols> ; <height> ; <width> t`). On a negotiated
+/// `size_control` wire, the core emits mode 2048 geometry using the leader's
+/// display facts, so viewers suppress their own copies.
+pub(super) fn without_mode_2048_replies(bytes: &[u8]) -> Vec<u8> {
+    const PREFIX: &[u8] = b"\x1b[48;";
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(PREFIX) {
+            let mut j = i + PREFIX.len();
+            let mut has_digit = false;
+            while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b';') {
+                has_digit |= bytes[j].is_ascii_digit();
+                j += 1;
+            }
+            if has_digit && j < bytes.len() && bytes[j] == b't' {
+                i = j + 1;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
 /// Drains `Out` commands to the attach in order. Parked `send_input`
 /// only stalls input — the reader and the app keep moving; a closed
 /// stream ends the queue and the task. Every completed send reports
@@ -60,6 +88,7 @@ pub(crate) async fn writer_task(
     mut rx: mpsc::Receiver<Out>,
     ev: mpsc::Sender<PaneEv>,
     generation: u64,
+    progress_queued: Arc<AtomicBool>,
 ) -> Result<(), String> {
     while let Some(out) = rx.recv().await {
         // Controls use the protocol's priority queue. Cross the DATA write
@@ -74,7 +103,23 @@ pub(crate) async fn writer_task(
             (Err(error), _) => Err(error),
             (Ok(()), Out::Input(bytes)) => attach.send_input(&bytes).await,
             (Ok(()), Out::Release(bytes)) => attach.send_release(&bytes).await,
-            (Ok(()), Out::Reply(bytes)) => attach.reply(&bytes).await,
+            (Ok(()), Out::Reply(bytes)) => {
+                let bytes = if attach.size_control() {
+                    without_mode_2048_replies(&bytes)
+                } else {
+                    bytes
+                };
+                let bytes = if attach.automatic_input() {
+                    bytes
+                } else {
+                    crate::kitty_graphics::without_graphics_answers(&bytes)
+                };
+                if bytes.is_empty() {
+                    Ok(())
+                } else {
+                    attach.reply(&bytes).await
+                }
+            }
             (Ok(()), Out::Resize(c, r)) => attach.resize(c, r).await,
             (Ok(()), Out::Focus(f)) => attach.focus(f).await,
             (Ok(()), Out::Facts(facts)) => attach.facts(&facts).await,
@@ -87,7 +132,11 @@ pub(crate) async fn writer_task(
             Ok(()) => {
                 // Closing the UI receiver on exit releases backpressure here;
                 // accepted input still drains before the write fence and CLOSE.
-                let _ = ev.send(PaneEv::WriterProgress { generation }).await;
+                // Coalesce wakes so mouse bursts cannot flood `pane_rx` with
+                // duplicate `WriterProgress` events ahead of child `DATA`.
+                if !progress_queued.swap(true, Ordering::AcqRel) {
+                    let _ = ev.send(PaneEv::WriterProgress { generation }).await;
+                }
             }
             Err(e) => {
                 let _ = ev

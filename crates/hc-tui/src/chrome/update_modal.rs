@@ -71,6 +71,8 @@ pub(crate) struct ModalView<'a> {
 /// Hit rectangles and scroll bounds from the last frame.
 #[derive(Default)]
 pub(crate) struct ModalRender {
+    /// The painted outer popup rectangle, including the gutter.
+    pub area: Rect,
     pub buttons: Vec<(Rect, Button)>,
     pub track: Option<Rect>,
     /// The largest useful scroll offset for this frame.
@@ -137,7 +139,10 @@ pub(crate) fn render_with_shadow(
         shadow,
     )?;
     let inner = geom.inner;
-    let mut out = ModalRender::default();
+    let mut out = ModalRender {
+        area: geom.outer,
+        ..Default::default()
+    };
     if inner.height < 8 || inner.width < 20 {
         return Some(out);
     }

@@ -96,6 +96,9 @@ pub(super) fn draw_terminal_counted(
         surface.vt_id = vt.id();
         surface.paint = paint;
         surface.colors = frame.colors.clone();
+        surface.hyperlinks = vt
+            .viewport_hyperlinks(inner.width, inner.height)
+            .unwrap_or_default();
     } else if !frame.rows.is_empty() {
         let surface = cache.as_mut().expect("cache hit without a cache");
         for row in &frame.rows {
@@ -114,6 +117,9 @@ pub(super) fn draw_terminal_counted(
         surface.vt_id = vt.id();
         surface.paint = paint;
         surface.colors = frame.colors.clone();
+        surface.hyperlinks = vt
+            .viewport_hyperlinks(inner.width, inner.height)
+            .unwrap_or_default();
     }
     let _ = vt.clean();
 
@@ -170,6 +176,7 @@ fn surface_for(vt_id: u64, frame: &hc_vt::Frame, paint: &Paint, inner: Rect) -> 
         paint: *paint,
         colors: frame.colors.clone(),
         buf: Buffer::empty(Rect::new(0, 0, inner.width, inner.height)),
+        hyperlinks: Vec::new(),
     }
 }
 

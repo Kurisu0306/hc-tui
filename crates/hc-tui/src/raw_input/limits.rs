@@ -130,6 +130,7 @@ impl RawInputByteFramer {
         self.host_color_replies_awaited = 0;
         self.host_cell_size_replies_awaited = 0;
         self.host_appearance_reply_awaited = false;
+        self.host_graphics_reply_awaited = false;
         self.host_reply_activity_at = None;
         self.host_escape_disambiguation_active = false;
         self.awaiting_mouse_tail_after = None;

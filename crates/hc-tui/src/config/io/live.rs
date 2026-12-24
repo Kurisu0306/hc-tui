@@ -57,6 +57,7 @@ pub fn load_live(path: &Path) -> Result<LoadedConfig, Vec<String>> {
     section!(ui, "ui config");
     section!(worktrees, "worktree config");
     section!(experimental, "experimental config");
+    section!(terminal, "terminal config");
     section!(update, "update config");
     diagnostics.extend(config.theme.diagnostics());
     Ok(LoadedConfig {

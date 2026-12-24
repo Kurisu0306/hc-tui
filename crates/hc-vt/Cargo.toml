@@ -5,3 +5,6 @@ edition.workspace = true
 license.workspace = true
 description = "Safe VT adapter over pinned libghostty-vt (vendor/ghostty)"
 links = "ghostty-vt"
+
+[dependencies]
+png = "0.18.1"

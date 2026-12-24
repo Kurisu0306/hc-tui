@@ -48,6 +48,8 @@ impl App {
             }
             self.presentation
                 .project(&self.view, &mut self.projection, &self.waiting);
+            self.sync_agent_status_clock(Instant::now());
+            self.apply_branch_overlay();
             self.probe
                 .projections
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -77,10 +79,10 @@ impl App {
     /// Everything `on_view` does after the view lands — split out so
     /// tests can publish a synthetic `self.view` through the same path.
     pub(super) fn reconcile_published_view(&mut self) {
-        // Records without origin repository facts take this client's own
-        // before anything below reads the view.
-        self.apply_git_overlay();
         self.fence_chrome_core();
+        self.sizing
+            .fence_core(self.view.core.as_ref().map(|c| c.id.as_str()));
+        self.apply_pending_local_effect();
         self.follow_shared_focus();
         self.focus_visible_worker_parent();
         // The dead pane's context survives the reprojection for the
@@ -88,6 +90,25 @@ impl App {
         // layout write that names the real successor.
         let previous_tab = self.projection.snapshot.focused_tab_id.clone();
         let previous_workspace = self.projection.snapshot.focused_workspace_id.clone();
+        let previous_tab_panes: Vec<String> = previous_tab
+            .as_ref()
+            .map(|tab_id| {
+                self.projection
+                    .snapshot
+                    .panes
+                    .iter()
+                    .filter(|p| &p.tab_id == tab_id)
+                    .map(|p| p.pane_id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let focused_owned_exited = self
+            .focused
+            .clone()
+            .is_some_and(|id| self.pane_was_locally_owned(&id) && self.exited_naturally(&id));
+        let owned_pane_exited_in_tab = previous_tab_panes
+            .iter()
+            .any(|id| self.pane_was_locally_owned(id) && self.exited_naturally(id));
         // If the focused terminal fell out of the projected panes,
         // prefer a sibling in the same tab, then the same workspace —
         // never a global first pane that could ack another space's work.
@@ -119,19 +140,41 @@ impl App {
                 .or_else(|| panes.first())
                 .map(|p| p.pane_id.clone());
             if fallback != self.focused {
+                let keep_local = focused_owned_exited
+                    && fallback
+                        .as_deref()
+                        .is_some_and(|id| self.pane_was_locally_owned(id));
+                if keep_local {
+                    self.sizing.authorize_local_focus();
+                } else if self.focused.is_some() || self.sizing.is_bootstrapped() {
+                    self.sizing.mark_passive_focus();
+                } else if fallback.is_some() {
+                    self.sizing.mark_bootstrapped();
+                }
                 self.focused = fallback;
             }
+        }
+        if owned_pane_exited_in_tab {
+            self.sizing.authorize_local_geometry();
         }
         // Probe bookkeeping precedes the reprojection so a fingerprint
         // the publish just invalidated cannot paint a stale Waiting.
         self.tick_waiting(Instant::now());
-        self.tick_git(Instant::now());
+        self.tick_branch(Instant::now());
+        // A core change ends a running worktree action; the remove wait
+        // advances when a publish drops the closed terminals from the
+        // inventory.
+        self.fence_worktree_core();
+        self.tick_worktree_remove(Instant::now());
         self.refresh_projection();
+        self.apply_focus_request();
         // Focusing marks the active tab's panes seen — an idle agent
         // reports `Done` only while its workspace stayed background.
         self.mark_active_seen();
         self.sync_target();
         self.pane.on_view(&self.view);
+        self.sizing
+            .sync_ownership(&self.pane, &self.size_leases, &self.view);
         if let Some(popup) = self.popup.as_mut() {
             popup.pane.on_view(&self.view);
         }
@@ -143,6 +186,7 @@ impl App {
         self.synthesize_alerts(Instant::now());
         self.share_seen();
         self.reap_exited();
+        self.ensure_default_workspace();
     }
 
     /// Move focus off a live unplaced worker that nesting hides, climbing
@@ -193,6 +237,7 @@ impl App {
             current = parent.to_owned();
         }
         if current != original {
+            self.sizing.mark_passive_focus();
             self.focused = Some(current);
         }
     }
@@ -200,7 +245,7 @@ impl App {
     /// `self.focused` fell out of the publish's projected panes — gone
     /// from the inventory, closed by the layout document, or a
     /// popup-owned terminal the projection never lists.
-    fn focus_missing(&mut self) -> bool {
+    pub(super) fn focus_missing(&mut self) -> bool {
         let Some(focused) = self.focused.clone() else {
             return true;
         };
@@ -225,6 +270,31 @@ impl App {
                         .iter()
                         .any(|pane| pane.pane_id == focused)
             }
+        }
+    }
+
+    /// Whether `id` was locally owned for PTY sizing before the latest
+    /// inventory publish pruned vanished terminals.
+    fn pane_was_locally_owned(&self, id: &str) -> bool {
+        self.sizing.owns(id)
+            || self
+                .pane
+                .size_owned_grid()
+                .is_some_and(|(target, _)| target == id)
+            || self
+                .size_leases
+                .get(id)
+                .and_then(pane::Pane::size_owned_grid)
+                .is_some()
+    }
+
+    /// Whether `id` exited on its own (e.g. `Ctrl+D` / `exit`), rather than
+    /// being closed via a layout-document tombstone from another client.
+    fn exited_naturally(&mut self, id: &str) -> bool {
+        let own = self.project_cache.own_document(&self.view);
+        match self.view.inventory.get(id) {
+            None => !own.closed.contains_key(id),
+            Some(term) => term.state == "finished" && own.closed.get(id) != Some(&term.created_ms),
         }
     }
 

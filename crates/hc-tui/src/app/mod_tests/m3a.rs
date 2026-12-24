@@ -68,6 +68,11 @@ async fn confirmed_write_survives_older_watcher_and_pending_focus_does_not_roll_
             document: crate::structure::Document::decode(json!({"schema":1,"focus":"t2"})).unwrap(),
             version: 5,
             created: None,
+            local_effect: crate::operations::LocalLayoutEffect {
+                focus: Some("t2".into()),
+                ..Default::default()
+            },
+            herdr_app_warning: None,
         },
     )))));
     assert_eq!(app.focused.as_deref(), Some("t1"));

@@ -3,25 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>hc-tui — Terminal UI for herdr-core (hc)</title>
-  <meta name="description" content="An unofficial terminal UI for herdr-core (hc): sidebar of spaces and agents, tabs, splits, zoom, OSC 52 selection, persistent floating terminals, and SSH support with image paste.">
+  <meta name="google-site-verification" content="VMh0BKvKyFv7e93j7x_5_znAgOtc02duDVnZamyynHg">
+  <title>hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)</title>
+  <meta name="description" content="An unofficial terminal UI for herdr-core (hc) and coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode: zero-config multi-client sessions, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics with overlay cropping, Git worktrees, Docker, and SSH.">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#181825" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0c14" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
   <link rel="canonical" href="https://followcat.github.io/hc-tui/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://followcat.github.io/hc-tui/">
-  <meta property="og:title" content="hc-tui — Terminal UI for herdr-core (hc)">
-  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc). Manage spaces, agents, splits, floating shells, and persistent SSH sessions from your terminal.">
+  <meta property="og:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
+  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc) built for coding agents: zero-config multi-client sessions, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, Docker, and SSH.">
   <meta property="og:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
   <meta property="og:image:width" content="1600">
   <meta property="og:image:height" content="900">
   <meta property="og:image:alt" content="hc-tui showing a sidebar of spaces and agents alongside three terminal panes">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="hc-tui — Terminal UI for herdr-core (hc)">
-  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc).">
+  <meta name="twitter:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
+  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc) for coding agents — zero-config multi-client sessions, clickable code/image/audio/HTML Quick Preview, inline Kitty graphics, Git worktrees, Docker, and SSH.">
   <meta name="twitter:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23181825'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%2345475a' stroke-width='2'/%3E%3Crect x='4' y='6' width='4' height='4' fill='%23f9e2af'/%3E%3Crect x='4' y='13' width='4' height='4' fill='%23f38ba8'/%3E%3Crect x='4' y='20' width='4' height='4' fill='none' stroke='%23a6e3a1' stroke-width='1.5'/%3E%3Crect x='11' y='4' width='9' height='3' fill='%2389b4fa'/%3E%3Crect x='11' y='9' width='17' height='19' fill='%231e1e2e' stroke='%2389b4fa' stroke-width='1.5'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181825'/%3E%3Crect x='1' y='1' width='30' height='30' rx='5' fill='none' stroke='%2345475a' stroke-width='1.5'/%3E%3Ccircle cx='6' cy='8' r='2' fill='%23f9e2af'/%3E%3Ccircle cx='6' cy='15' r='2' fill='%23f38ba8'/%3E%3Ccircle cx='6' cy='22' r='2' fill='none' stroke='%23a6e3a1' stroke-width='1.5'/%3E%3Crect x='11' y='5' width='9' height='3' rx='1' fill='%2389b4fa'/%3E%3Crect x='11' y='10' width='17' height='17' rx='2' fill='%231e1e2e' stroke='%2389b4fa' stroke-width='1.5'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('hc-tui-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -30,94 +39,315 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand-group">
-        <a class="brand-tab" href="#">hc-tui</a>
-        <span class="brand-note">unofficial · Apache-2.0</span>
+        <a class="brand-link" href="#">
+          <svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#181825"/>
+            <rect x="1" y="1" width="30" height="30" rx="6" fill="none" stroke="#45475a" stroke-width="1.5"/>
+            <circle cx="6.2" cy="8.5" r="2" fill="#f9e2af"/>
+            <circle cx="6.2" cy="15.5" r="2" fill="#f38ba8"/>
+            <circle cx="6.2" cy="22.5" r="2" fill="none" stroke="#a6e3a1" stroke-width="1.5"/>
+            <rect x="11" y="5.5" width="9" height="3" rx="1.2" fill="#89b4fa"/>
+            <rect x="11" y="10.5" width="16.5" height="16" rx="2.2" fill="#1e1e2e" stroke="#89b4fa" stroke-width="1.4"/>
+          </svg>
+          <span>hc-tui</span>
+        </a>
+        <a class="version-pill" href="https://github.com/followcat/hc-tui/releases/tag/v0.1.55">v0.1.55</a>
       </div>
-      <nav class="nav" aria-label="Primary">
-        <a href="#features">features</a>
-        <a href="#install">install</a>
-        <a href="#getting-started">keys</a>
-        <a href="#compatibility">compatibility</a>
-        <a href="#links">docs</a>
-        <a href="https://github.com/followcat/hc-tui">github</a>
-      </nav>
+
+      <div class="topbar-right">
+        <nav class="nav" aria-label="Primary">
+          <a href="#demos">Demos</a>
+          <a href="#features">Features</a>
+          <a href="#install">Install</a>
+          <a href="#getting-started">Keys</a>
+          <a href="#compatibility">Compatibility</a>
+          <a href="#links">Docs</a>
+        </nav>
+        <div class="nav-actions">
+          <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle dark / light theme">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+          </button>
+          <a class="gh-btn" href="https://github.com/followcat/hc-tui">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </div>
     </div>
   </header>
 
   <main id="main">
+    <!-- Hero -->
     <section class="hero">
       <div class="container">
         <div class="hero-head">
           <div class="eyebrow">
             <span class="eyebrow-markers" aria-hidden="true">
-              <span class="sq sq--blocked"></span>
-              <span class="sq sq--done"></span>
-              <span class="sq sq--working"></span>
-              <span class="sq sq--waiting"></span>
-              <span class="sq sq--idle"></span>
+              <span class="dot dot--blocked"></span>
+              <span class="dot dot--done"></span>
+              <span class="dot dot--working"></span>
+              <span class="dot dot--waiting"></span>
+              <span class="dot dot--idle"></span>
             </span>
-            <span>terminal client for herdr-core (hc)</span>
+            <span>Unofficial Terminal UI · herdr-core (hc) · Apache-2.0</span>
           </div>
-          <h1>An unofficial terminal UI for herdr-core (<code>hc</code>).</h1>
+
+          <h1>Command your coding agents from <span class="gradient-text">any terminal</span>.</h1>
+
           <p class="hero-lead">
-            Use it when you work in a terminal or on a machine with no desktop, and want the Herdr TUI on top of
-            <a href="https://github.com/herdrdev/herdr-core">herdr-core</a> — locally or over plain SSH.
+            A single-binary terminal UI for <a href="https://github.com/herdrdev/herdr-core">herdr-core</a>
+            <span class="nowrap">(<code>hc</code>)</span> built for Claude Code, Codex, Gemini, Cursor, Devin,
+            OpenCode, GitHub Copilot, Cline, and Antigravity — locally, inside Docker containers, headless, or over
+            plain SSH. Works out of the box with zero configuration while <code>hc</code> stays the status authority
+            (OSC 7501 on official <code>hc</code>, plus screen-read status on the
+            <a href="https://github.com/followcat/herdr-core">followcat/herdr-core</a> fork).
           </p>
 
           <div class="hero-install">
-            <div class="cmd-box">
-              <div class="cmd-scroll">
-                <span class="cmd-prompt" aria-hidden="true">$</span>
-                <pre><code>curl -fsSL https://followcat.github.io/hc-tui/install.sh | sh</code></pre>
+            <div class="cmd-panel">
+              <div class="cmd-tabs" role="tablist" aria-label="Quick command presets">
+                <button class="cmd-tab" type="button" role="tab" aria-selected="true"
+                  data-cmd="curl -fsSL https://followcat.github.io/hc-tui/install.sh | sh"
+                  data-note="Installs to ~/.local/bin without sudo, verified against sha256sums.txt.">curl</button>
+                <button class="cmd-tab" type="button" role="tab" aria-selected="false"
+                  data-cmd="mise use -g github:followcat/hc-tui"
+                  data-note="Installs from GitHub releases via mise. Use the curl script if hc is not installed yet.">mise</button>
+                <button class="cmd-tab" type="button" role="tab" aria-selected="false"
+                  data-cmd="hc-tui --upgrade"
+                  data-note="Upgrades the running install in place (or press Ctrl+B u inside hc-tui).">upgrade</button>
+                <button class="cmd-tab" type="button" role="tab" aria-selected="false"
+                  data-cmd="hc-tui --skill"
+                  data-note="Prints the coding-agent manual describing your workspaces, panes, and status markers.">--skill</button>
               </div>
-              <button class="copy-btn" type="button" hidden data-copy="curl -fsSL https://followcat.github.io/hc-tui/install.sh | sh" aria-label="Copy install command">copy</button>
+              <div class="cmd-box">
+                <div class="cmd-scroll">
+                  <span class="cmd-prompt" aria-hidden="true">$</span>
+                  <pre><code id="hero-cmd">curl -fsSL https://followcat.github.io/hc-tui/install.sh | sh</code></pre>
+                </div>
+                <button class="copy-btn" id="hero-copy" type="button" hidden data-copy="curl -fsSL https://followcat.github.io/hc-tui/install.sh | sh" aria-label="Copy command">copy</button>
+              </div>
             </div>
             <div class="hero-meta">
-              <span>Installs to <code>~/.local/bin</code> without sudo, verified against <code>sha256sums.txt</code>.</span>
+              <span id="hero-cmd-note">Installs to <code>~/.local/bin</code> without sudo, verified against <code>sha256sums.txt</code>.</span>
               <span class="hero-links">
-                <a href="https://github.com/followcat/hc-tui">Repository</a>
                 <a href="https://github.com/followcat/hc-tui/releases">Releases</a>
                 <a href="#getting-started">Quick start</a>
+                <a href="#compatibility">Core matrix</a>
               </span>
             </div>
           </div>
+
+          <div class="hero-chips" aria-label="Highlights">
+            <span class="chip">Zero-Config Multi-Client</span>
+            <span class="chip">HTML Reports</span>
+            <span class="chip">Quick Preview</span>
+            <span class="chip">Kitty Graphics</span>
+            <span class="chip">Docker &amp; SSH</span>
+            <span class="chip">Pure-Rust Audio</span>
+            <span class="chip">Git Worktrees</span>
+            <span class="chip">24 Agent Profiles</span>
+          </div>
         </div>
 
-        <figure class="shot shot--hero">
-          <img src="images/hc-tui.png" width="1600" height="900" fetchpriority="high" alt="hc-tui interface showing a sidebar with spaces and agents on the left and three split terminal panes on the right">
-          <figcaption>Sidebar of spaces and agents beside a multi-pane workspace (storefront tab active).</figcaption>
+        <figure class="term-window term-window--hero">
+          <div class="term-bar" aria-hidden="true">
+            <span class="term-dots"><span></span><span></span><span></span></span>
+            <span class="term-title">hc-tui v0.1.55 — local · acme-shop (main ↑2 ↓1)</span>
+            <span class="term-tag term-tag--live">multi-pane · live</span>
+          </div>
+          <img src="images/hc-tui.png" width="1600" height="900" fetchpriority="high" alt="hc-tui interface showing a sidebar with spaces, linked worktrees, and live agent status messages alongside three split terminal panes">
+          <figcaption>Zero-config sidebar with Git ↑N ↓M counts, linked worktrees, and live agent status messages beside a three-pane workspace.</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="section" id="features">
+    <!-- Flagship Demos -->
+    <section class="section" id="demos">
       <div class="container">
         <div class="section-head">
-          <div class="section-label"><span class="sq sq--accent" aria-hidden="true"></span><span>Features</span></div>
-          <h2>Built for terminal workflows on top of <code>hc</code></h2>
+          <span class="section-label">In action</span>
+          <h2>Inspect outputs, switch trees, and manage checkouts without leaving your terminal</h2>
           <p>
-            Every feature stays within a single static binary talking directly to local or remote <code>hc</code>
-            cores, sharing spaces and tabs with your existing Herdr setup.
+            Captured directly from real <code>hc-tui</code> rendering — works identically on local workspaces and across
+            remote SSH machines.
           </p>
         </div>
 
-        <div class="features-stack">
-          <!-- 1. Sidebar and agent states -->
-          <article class="feature-panel">
-            <div class="feature-copy">
-              <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>Sidebar and agent states</span></h3>
+        <div class="spotlights">
+          <!-- Spotlight 1: Quick Preview GIF (Code, Image, Audio) -->
+          <article class="spotlight">
+            <div class="spotlight-copy">
+              <span class="badge">hc-tui only</span>
+              <h3>Clickable file links &amp; Quick Preview (code, images &amp; audio)</h3>
               <p>
-                A live sidebar lists your spaces and running agents across local and remote machines. Each agent
-                reports whether it is blocked, done, working, waiting, or idle, and spaces and tabs come from the same
-                read-only <code>herdr-app</code> document the desktop app uses.
+                Hold <kbd>Ctrl</kbd> (or <kbd>Super</kbd>) over any OSC 8 <code>file://</code> URI or plain-text path
+                printed by an agent — including <code>src/app.rs:14-24</code>, <code>#L10-L25</code>,
+                <code>sandbox:/...</code>, bare filenames, and soft-wrapped lines — for a live hint bar, then
+                <kbd>Ctrl+Click</kbd> to open <strong>Quick Preview</strong> in place.
               </p>
-              <ul class="feature-meta-list">
-                <li>Machines added with <code>hc machine add</code> appear grouped in the same sidebar.</li>
-                <li>Default agent sort orders by priority; set <code>agent_panel_sort = "spaces"</code> for space order.</li>
-                <li>Sidebar width, split, sort toggle, and collapses persist per endpoint.</li>
+              <ul class="feature-list">
+                <li><strong>Soft-wrapped code &amp; text:</strong> async cross-machine read (<code>file.read</code> / <code>machine.exec</code>), automatic soft-wrap (<kbd>w</kbd>) with CJK &amp; resize handling, target line highlighting, <kbd>/</kbd> search (<kbd>n</kbd>/<kbd>N</kbd>), <kbd>c</kbd> OSC 52 copy, <kbd>e</kbd> ephemeral <code>$EDITOR</code> on that host, and <kbd>o</kbd> custom <code>[ui] file_link_opener</code>.</li>
+                <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, and <code>.bmp</code> locally or over remote cores — full-res Kitty graphics when supported, 24-bit TrueColor half-block fallback otherwise.</li>
+                <li><strong>Pure-Rust audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, and <code>.flac</code> decoded via <code>symphonia</code> (zero C deps) with live waveform, clickable seek bar, and chunked remote transfer.</li>
               </ul>
+              <div class="key-strip">
+                <span><kbd>Ctrl+Click</kbd> preview</span>
+                <span><kbd>w</kbd> soft-wrap</span>
+                <span><kbd>/</kbd> search</span>
+                <span><kbd>e</kbd> $EDITOR</span>
+                <span><kbd>Space</kbd> play/pause</span>
+                <span><kbd>←</kbd>/<kbd>→</kbd> seek ±5s</span>
+              </div>
             </div>
 
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">Quick Preview · code · PNG · WAV</span>
+                <span class="term-tag">demo · 12fps</span>
+              </div>
+              <img src="images/quick-preview.gif" width="1120" height="630" loading="lazy" alt="Animation of Ctrl+Click Quick Preview opening auto soft-wrapped Rust code with live search, a 24-bit TrueColor PNG diagram, and a WAV audio file with live waveform playback">
+              <figcaption>Ctrl+Click opens auto soft-wrapped code with search, inline images, and pure-Rust audio waveform playback.</figcaption>
+            </figure>
+          </article>
+
+          <!-- Spotlight 2: Zero-Config HTML Report Preview GIF -->
+          <article class="spotlight spotlight--reverse">
+            <div class="spotlight-copy">
+              <span class="badge">NEW · zero config</span>
+              <h3>Built-in HTML report preview: Gallery, Reader &amp; Source</h3>
+              <p>
+                Agents frequently output self-contained <code>.html</code> / <code>.htm</code> review reports and
+                <code>sandbox:/...</code> artifact links with embedded screenshots. <kbd>Ctrl+Click</kbd> opens them
+                instantly in-terminal across local or remote machines — with zero external browser setup required.
+              </p>
+              <ul class="feature-list">
+                <li><strong>Gallery mode (default when figures exist):</strong> extracts embedded <code>data:image/*</code> in DOM <code>&lt;img&gt;</code> tags or inline <code>&lt;script&gt;</code> data plus local relative images, pairing each slide with its section heading, note, and <code>&lt;figcaption&gt;</code> above Kitty graphics or 24-bit half-block rendering.</li>
+                <li><strong>Reader (<kbd>t</kbd>) &amp; Source (<kbd>s</kbd>):</strong> switch to a soft-wrapped outline of headings, bullets, and tables with <kbd>/</kbd> search, or inspect raw HTML with long base64 payloads collapsed for readability.</li>
+                <li><strong>One-key host browser (<kbd>o</kbd>):</strong> opens local HTML directly or materializes remote HTML into a private <code>0600</code> temp file (auto-cleaned on exit) via <code>xdg-open</code> / <code>open</code>.</li>
+              </ul>
+              <div class="key-strip">
+                <span><kbd>←</kbd>/<kbd>→</kbd> slide</span>
+                <span><kbd>t</kbd> reader / gallery</span>
+                <span><kbd>s</kbd> source</span>
+                <span><kbd>/</kbd> search</span>
+                <span><kbd>o</kbd> host browser</span>
+                <span><kbd>e</kbd> $EDITOR</span>
+              </div>
+            </div>
+
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">HTML Quick Preview · Gallery · Reader · Source</span>
+                <span class="term-tag term-tag--live">demo · 12fps</span>
+              </div>
+              <img src="images/html-preview.gif" width="1120" height="630" loading="lazy" alt="Animation of Ctrl+Click opening an HTML acceptance report in Gallery mode with two embedded charts, switching to Reader mode with headings and tables and live search, then Source mode with collapsed base64 data">
+              <figcaption>Browse embedded report figures in Gallery, search structured tables in Reader (t), or inspect collapsed base64 in Source (s).</figcaption>
+            </figure>
+          </article>
+
+          <!-- Spotlight 3: Worktrees, Tabs & Machines GIF -->
+          <article class="spotlight">
+            <div class="spotlight-copy">
+              <span class="badge badge--teal">official hc &amp; fork</span>
+              <h3>Sidebar tab trees, status messages, Git worktrees &amp; Machines</h3>
+              <p>
+                Keep parallel agents organized across branches, remote SSH hosts, and peer-to-peer Herdr networks
+                without bouncing out to extra shells. Git metadata and worktree overlays run on both official
+                <code>hc</code> and the fork.
+              </p>
+              <ul class="feature-list">
+                <li><strong>Live status messages &amp; expandable trees:</strong> agent rows show reported task titles or shell counts by default alongside <code>◌ waiting</code>; enable <code>[ui] workspace_tab_rows = true</code> <em>(hc-tui only)</em> for clickable tab and multi-agent subtrees, and jump workspaces with <kbd>Alt+PageUp</kbd>/<kbd>PageDown</kbd>.</li>
+                <li><strong>Git branches &amp; worktrees:</strong> shows live branch and upstream ahead/behind counts (<code>↑N ↓M</code>), nests linked worktrees under their main repo (distinguishing submodules cleanly), and provides <strong>New</strong>, <strong>Open</strong>, and safe <strong>Delete</strong> overlays.</li>
+                <li><strong>Machines popup (<kbd>Ctrl+B</kbd> <kbd>m</kbd>):</strong> displays online, <code>! needs login</code>, and peer-to-peer <code>network</code> states (<kbd>Enter</kbd> runs <code>machine.connect</code> on offline peers or <code>hc machine login</code> on SSH hosts; <kbd>n</kbd> spawns a new workspace).</li>
+              </ul>
+              <div class="key-strip">
+                <span><kbd>Alt+PgUp</kbd>/<kbd>PgDn</kbd> workspaces</span>
+                <span><kbd>Ctrl+B</kbd> <kbd>m</kbd> machines</span>
+                <span><kbd>n</kbd> new workspace</span>
+                <span><kbd>/</kbd> filter worktrees</span>
+                <span><code>↑N ↓M</code> upstream</span>
+              </div>
+            </div>
+
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">workspace_tab_rows · worktrees · machines</span>
+                <span class="term-tag">demo · 12fps</span>
+              </div>
+              <img src="images/worktrees-tabs.gif" width="1120" height="630" loading="lazy" alt="Animation of clicking tabs and agents with live status messages in the expanded sidebar tree, switching workspaces with Alt+PageDown, filtering the Open Worktree modal, and inspecting SSH and peer-to-peer network machines in the Machines popup">
+              <figcaption>Click tabs and multi-agent rows, switch workspaces with Alt+PageDown, filter Git worktrees, and connect SSH or P2P machines.</figcaption>
+            </figure>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bento Features + Workflow Gallery -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-label">Capabilities</span>
+          <h2>Everything a multi-agent terminal workflow needs — nothing it doesn't</h2>
+          <p>
+            One static binary talking directly to local or remote <code>hc</code> cores, preserving your spaces, tabs,
+            theme, and key bindings from Herdr.
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <!-- Bento 1: Sidebar & 24 agents -->
+          <article class="bento-card bento-span-7">
+            <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Zero-config sidebar &amp; 24 canonical agent profiles</span></h3>
+            <p>
+              Reads spaces and tabs from the same read-only <code>herdr-app</code> document the desktop app uses,
+              grouping SSH and peer-to-peer machines in one unified sidebar. Out of the box, <code>hc-tui</code>
+              enables pinned agents, space headers, folded worker helpers, and live agent <code>status_message</code>
+              rows (such as <code>2 shells still running</code> or Claude Code's task title) while persisting layout
+              preferences per endpoint.
+            </p>
+            <div class="agent-tags" aria-label="Canonical agent profiles">
+              <span class="agent-tag">Claude Code</span>
+              <span class="agent-tag">Codex</span>
+              <span class="agent-tag">Gemini</span>
+              <span class="agent-tag">Cursor</span>
+              <span class="agent-tag">Devin</span>
+              <span class="agent-tag">Antigravity</span>
+              <span class="agent-tag">OpenCode</span>
+              <span class="agent-tag">GitHub Copilot</span>
+              <span class="agent-tag">Cline</span>
+              <span class="agent-tag">Pi</span>
+              <span class="agent-tag">Omp</span>
+              <span class="agent-tag">Mastracode</span>
+              <span class="agent-tag">Kimi</span>
+              <span class="agent-tag">Kiro</span>
+              <span class="agent-tag">Droid</span>
+              <span class="agent-tag">Amp</span>
+              <span class="agent-tag">Grok</span>
+              <span class="agent-tag">Hermes</span>
+              <span class="agent-tag">Kilo</span>
+              <span class="agent-tag">Qodercli</span>
+              <span class="agent-tag">Qwen</span>
+              <span class="agent-tag">Letta</span>
+              <span class="agent-tag">Maki</span>
+              <span class="agent-tag">Muse</span>
+              <span class="agent-tag agent-tag--muted">+ any OSC 7501 reporter</span>
+            </div>
+            <p class="note">
+              24 canonical labels in <code>config/agent.rs</code> for sidebar layout and per-agent sound overrides (22
+              per-agent sound fields; Omp and Mastracode use the default). Default sort is by priority; set
+              <code>agent_panel_sort = "spaces"</code> for space order.
+            </p>
+          </article>
+
+          <!-- Bento 2: Priority states + waiting -->
+          <article class="bento-card bento-span-5">
+            <h3><span class="dot dot--waiting" aria-hidden="true"></span><span>Agent states &amp; <code class="waiting-code">◌ waiting</code></span></h3>
             <div class="state-board" aria-label="Agent states in priority order">
               <div class="state-board-head">
                 <span>agents · priority order</span>
@@ -125,222 +355,254 @@
               </div>
               <ul class="state-list">
                 <li class="state-item">
-                  <span class="sq sq--blocked" aria-hidden="true"></span>
+                  <span class="dot dot--blocked" aria-hidden="true"></span>
                   <span class="state-name">blocked</span>
                   <span class="state-desc">Needs input or approval</span>
                 </li>
                 <li class="state-item">
-                  <span class="sq sq--done" aria-hidden="true"></span>
+                  <span class="dot dot--done" aria-hidden="true"></span>
                   <span class="state-name">done</span>
                   <span class="state-desc">Unseen completed turn</span>
                 </li>
                 <li class="state-item">
-                  <span class="sq sq--working" aria-hidden="true"></span>
+                  <span class="dot dot--working" aria-hidden="true"></span>
                   <span class="state-name">working</span>
                   <span class="state-desc">Active turn in progress</span>
                 </li>
                 <li class="state-item">
-                  <span class="sq sq--waiting" aria-hidden="true"></span>
+                  <span class="dot dot--waiting" aria-hidden="true"></span>
                   <span class="state-name">◌ waiting</span>
-                  <span class="state-desc">Quiet turn; background work still runs</span>
+                  <span class="state-desc">Quiet turn; background work runs</span>
                 </li>
                 <li class="state-item">
-                  <span class="sq sq--idle" aria-hidden="true"></span>
+                  <span class="dot dot--idle" aria-hidden="true"></span>
                   <span class="state-name">idle</span>
                   <span class="state-desc">Ready for the next prompt</span>
                 </li>
                 <li class="state-item">
-                  <span class="sq sq--unknown" aria-hidden="true"></span>
+                  <span class="dot dot--unknown" aria-hidden="true"></span>
                   <span class="state-name">unknown</span>
-                  <span class="state-desc">Unrecognized reported status word</span>
+                  <span class="state-desc">Unrecognized status word</span>
                 </li>
               </ul>
-              <div class="state-foot">Priority: blocked &gt; done &gt; working &gt; waiting &gt; idle &gt; unknown</div>
+              <div class="state-foot">blocked &gt; done &gt; working &gt; waiting &gt; idle &gt; unknown</div>
             </div>
+            <p class="note">
+              Client-side <code>◌ waiting</code> detects live background <code>-c</code> shells across two consecutive
+              <code>machine.exec</code> listings or Claude Code <code>status = "shell"</code> via
+              <code>file.read</code> (retrying remote home lookups every 30 s after outages) without mutating core state.
+            </p>
           </article>
 
-          <!-- 2. Tabs, splits and zoom -->
-          <article class="feature-row">
-            <div class="feature-copy">
-              <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>Tabs, splits and zoom</span></h3>
+          <!-- Bento 3: Inline Kitty Graphics -->
+          <article class="bento-card bento-span-6">
+            <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Inline Kitty graphics with overlay cropping</span></h3>
+            <p>
+              Auto-enabled when your host terminal passes the startup capability probe (opt out with
+              <code>[terminal] kitty_graphics = false</code>) to render <code>kitten icat</code> and
+              agent-generated images directly inside local or remote panes on Ghostty, kitty, and compatible terminals.
+            </p>
+            <dl class="mini-kv">
+              <div>
+                <dt>Seamless overlay cropping &amp; alt-screen replay</dt>
+                <dd>Inline images crop cleanly around popups, peeks, floats, menus, dialogs, Quick Preview, toasts, and selections without re-uploading pixels, and survive tab switches in full-screen apps (like Neovim with <code>snacks.nvim</code>).</dd>
+              </div>
+              <div>
+                <dt>Zlib uploads, SHA-256 dedup &amp; 64 MiB LRU cache</dt>
+                <dd>Large frames compress automatically (<code>o=z</code>), deduplicate by SHA-256, and cache up to 16 off-screen images alongside linear-time <code>?2026</code> synchronized output for smooth scrolling.</dd>
+              </div>
+            </dl>
+          </article>
+
+          <!-- Bento 4: Zero-Config Multi-Client Sessions -->
+          <article class="bento-card bento-span-6">
+            <h3><span class="dot dot--done" aria-hidden="true"></span><span>Zero-config multi-client sessions</span></h3>
+            <p>
+              Attach to the same <code>hc</code> core from a laptop, desktop, and SSH terminal at once with zero
+              configuration — no layout thrashing or focus fights.
+            </p>
+            <dl class="mini-kv">
+              <div>
+                <dt>Independent per-client focus, shared structure</dt>
+                <dd>Each client restores the last shared focus once on startup and then navigates workspaces and tabs independently while keeping spaces, splits, and zoom synced.</dd>
+              </div>
+              <div>
+                <dt>Ordered <code>SIZE_CONTROL</code> &amp; passive PTY sizing</dt>
+                <dd>Viewing, switching tabs, or resizing on a second device stays passive (<code>FACTS.size</code> + warm VT reuse) and never steals PTY geometry or triggers redraw churn until you type or click.</dd>
+              </div>
+            </dl>
+          </article>
+
+          <!-- Bento 5: Plain SSH, Docker Containers & Remote Image Paste -->
+          <article class="bento-card bento-span-6">
+            <h3><span class="dot dot--working" aria-hidden="true"></span><span>Plain SSH, Docker containers &amp; image paste</span></h3>
+            <p>
+              Attach over SSH (<code>hc-tui --remote host-a --session work</code>) using your existing
+              <code>~/.ssh/config</code>, keys, and <code>ProxyJump</code> over a shared 10-minute OpenSSH control
+              socket — or attach directly inside containers with
+              <code>hc-tui --remote docker://[user@]&lt;container&gt;</code> via the local <code>docker</code> CLI.
+            </p>
+            <dl class="mini-kv">
+              <div>
+                <dt><kbd>Ctrl+V</kbd> clipboard image upload</dt>
+                <dd>Over SSH, Docker, or in a remote machine pane (<code>machine/tN</code>), uploads PNG, JPEG, GIF, WebP, or BMP up to 8 MB via <code>put_chunks</code> / <code>terminal.put</code> (<code>wl-paste</code> or <code>xclip</code> on Linux) and pastes the remote path. <kbd>Ctrl+Shift+V</kbd> stays text paste.</dd>
+              </div>
+            </dl>
+          </article>
+
+          <!-- Bento 6: Update check, --skill & External Focus -->
+          <article class="bento-card bento-span-6">
+            <h3><span class="dot dot--idle" aria-hidden="true"></span><span>In-client <code>--upgrade</code>, <code>--skill</code> &amp; focus API</span></h3>
+            <p>
+              24h-cached startup release check (opt out via <code>update.version_check = false</code> or
+              <code>HC_TUI_NO_UPDATE_CHECK=1</code>), plus <kbd>Ctrl+B</kbd> <kbd>u</kbd> to read release notes and
+              restart in place (safely refusing mise, Nix, cargo, and dev builds).
+            </p>
+            <dl class="mini-kv">
+              <div>
+                <dt>Coding-agent manual (<code>hc-tui --skill</code>)</dt>
+                <dd>Install <a href="https://github.com/followcat/hc-tui/blob/main/skills/hc-tui/SKILL.md"><code>skills/hc-tui</code></a> so agents understand your spaces, worktrees, and sidebar status markers.</dd>
+              </div>
+              <div>
+                <dt>External focus control (<code>hc-tui-focus</code>)</dt>
+                <dd>Scripts and agents can programmatically focus a terminal, space/tab, or sidebar index by writing a <code>schema: 1</code> request to the <code>hc-tui-focus</code> document via <code>doc.set</code>.</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+
+        <!-- Workflow Gallery -->
+        <div class="gallery-head">
+          <h3>Core TUI workflows</h3>
+          <p>Splits, prefix-free Alt navigation, observe-only Peek, OSC 52 selection, Herdr settings, and layered floating terminals.</p>
+        </div>
+
+        <div class="gallery-grid">
+          <!-- Tabs, splits & Alt+Arrows -->
+          <article class="gallery-card">
+            <div class="gallery-card-head">
+              <h4><span class="dot dot--accent" aria-hidden="true"></span><span>Tabs, splits, zoom &amp; Alt shortcuts</span></h4>
               <p>
-                Create tabs (<kbd>Ctrl+B</kbd> <kbd>c</kbd>), split panes right or down (<kbd>Ctrl+B</kbd> <kbd>v</kbd>,
-                <kbd>Ctrl+B</kbd> <kbd>-</kbd>), resize splits, and zoom a single pane full-frame (<kbd>Ctrl+B</kbd>
-                <kbd>z</kbd>). Press <kbd>Ctrl+G</kbd> to lock keyboard shortcuts so every key goes straight to the
-                program.
-              </p>
-              <p>
-                With a few optional lines in your Herdr config, <kbd>Alt+Left</kbd>/<kbd>Alt+Right</kbd> step across
-                tabs and <kbd>Alt+Up</kbd>/<kbd>Alt+Down</kbd> jump through agents across tabs, workspaces, and
-                machines without the prefix.
+                Create tabs (<kbd>Ctrl+B</kbd> <kbd>c</kbd>), split right/down (<kbd>v</kbd>/<kbd>-</kbd>), zoom
+                full-frame (<kbd>z</kbd>), and lock shortcuts with <kbd>Ctrl+G</kbd>. Optional Herdr bindings add
+                prefix-free <kbd>Alt+Left</kbd>/<kbd>Right</kbd> tabs and <kbd>Alt+Up</kbd>/<kbd>Down</kbd> agents.
               </p>
             </div>
-            <figure class="shot">
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">Alt+Arrows navigation</span>
+                <span class="term-tag">gif</span>
+              </div>
               <img src="images/alt-arrows.gif" width="1120" height="630" loading="lazy" alt="Animation of switching tabs with Alt+Left and Alt+Right and jumping between agents across workspaces with Alt+Up and Alt+Down">
-              <figcaption>Prefix-free switching across tabs and agents with optional Alt+arrow bindings.</figcaption>
             </figure>
           </article>
 
-          <!-- 3. Mouse selection with OSC 52 -->
-          <article class="feature-row feature-row--reverse">
-            <div class="feature-copy">
-              <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>Mouse selection with OSC 52</span></h3>
+          <!-- Agent Peek -->
+          <article class="gallery-card">
+            <div class="gallery-card-head">
+              <h4><span class="dot dot--done" aria-hidden="true"></span><span>Agent Peek</span></h4>
               <p>
-                Drag with the mouse in any pane or floating popup to select text; letting go copies it straight to your
-                clipboard over OSC 52 (your outer terminal needs OSC 52 enabled).
-              </p>
-              <p>
-                Prefer the keyboard? <kbd>Ctrl+B</kbd> <kbd>[</kbd> opens vi-style
-                <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md#copy-mode">copy mode</a> across the
-                visible screen and scrollback, with <kbd>/</kbd> and <kbd>?</kbd> search, visual line selection, and
-                <kbd>y</kbd> to yank via OSC 52.
+                Open Peek from the agents panel to inspect a running agent in an observe-only floating view, then dismiss
+                it without disturbing the active layout or agent session.
               </p>
             </div>
-            <figure class="shot">
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">Observe-only Agent Peek</span>
+                <span class="term-tag">gif</span>
+              </div>
+              <img src="images/peek.gif" width="1120" height="630" loading="lazy" alt="Animation of opening an agent Peek from the agents panel, typing, and closing it">
+            </figure>
+          </article>
+
+          <!-- Mouse Selection & Copy Mode -->
+          <article class="gallery-card">
+            <div class="gallery-card-head">
+              <h4><span class="dot dot--working" aria-hidden="true"></span><span>Mouse selection &amp; vi copy mode</span></h4>
+              <p>
+                Drag to select and auto-copy via OSC 52: hold <kbd>Shift+Drag</kbd> inside mouse-reporting TUIs (vim,
+                coding agents), or toggle <strong>Select text with plain left drag</strong> in the pane right-click menu
+                (saved per endpoint while keeping clicks forwarded to the program). Press <kbd>Ctrl+B</kbd> <kbd>[</kbd>
+                for vi <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md#copy-mode">copy mode</a> with
+                <kbd>/</kbd> search and <kbd>y</kbd> yank.
+              </p>
+            </div>
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">OSC 52 selection</span>
+                <span class="term-tag">png</span>
+              </div>
               <img src="images/selection.png" width="1600" height="900" loading="lazy" alt="Highlighted text selected with the mouse inside an hc-tui terminal pane">
-              <figcaption>Mouse selection copies to your local clipboard on release through OSC 52.</figcaption>
             </figure>
           </article>
 
-          <!-- 4. Herdr config carry-over -->
-          <article class="feature-row">
-            <div class="feature-copy">
-              <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>Herdr config carry-over</span></h3>
+          <!-- Herdr Config & Settings -->
+          <article class="gallery-card">
+            <div class="gallery-card-head">
+              <h4><span class="dot dot--idle" aria-hidden="true"></span><span>Herdr config carry-over &amp; Settings</span></h4>
               <p>
-                Your existing <code>~/.config/herdr/config.toml</code> works right away — prefix, custom key bindings,
-                theme, sidebar layout, and pane chrome carry over automatically. Press <kbd>Ctrl+B</kbd>
-                <kbd>Shift+R</kbd> to reload config changes live.
-              </p>
-              <p>
-                Changes made inside Settings (<kbd>Ctrl+B</kbd> <kbd>s</kbd> — theme, status indicators, sound, and
-                toast delivery) save cleanly back to your Herdr config without touching the rest of the file.
+                Your existing <code>~/.config/herdr/config.toml</code> works immediately and reloads live with
+                <kbd>Ctrl+B</kbd> <kbd>Shift+R</kbd>. Settings (<kbd>Ctrl+B</kbd> <kbd>s</kbd>) writes theme, indicator,
+                sound, and toast changes cleanly back to disk.
               </p>
             </div>
-            <figure class="shot">
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">Settings · Ctrl+B s</span>
+                <span class="term-tag">png</span>
+              </div>
               <img src="images/settings.png" width="1600" height="900" loading="lazy" alt="hc-tui Settings overlay listing built-in dark and light themes including Catppuccin, Tokyo Night, Dracula, Nord, Gruvbox, One Dark, and Solarized">
-              <figcaption>Settings overlay (<kbd>Ctrl+B</kbd> <kbd>s</kbd>) carrying over Herdr themes and preferences.</figcaption>
             </figure>
           </article>
 
-          <!-- 5 & 6. Local or SSH + Image paste over SSH -->
-          <div class="cards-2">
-            <article class="card">
-              <h3><span class="sq sq--accent" aria-hidden="true"></span><span>Local or SSH, with persistent terminals</span></h3>
-              <p>
-                Run locally or attach over plain SSH with <code>hc-tui --remote host-a --session work</code>. Logins
-                use your existing <code>~/.ssh/config</code>, keys, SSH agent, and <code>ProxyJump</code> — hc-tui
-                never prompts for or stores passwords.
-              </p>
-              <p>
-                Streams share one OpenSSH control socket per host (persisting 10 minutes after close). Detach with
-                <kbd>Ctrl+B</kbd> <kbd>q</kbd> or drop off the network and your terminals stay running on the server;
-                clients attached to the same core share tabs and splits.
-              </p>
-            </article>
-
-            <article class="card">
-              <h3><span class="sq sq--accent" aria-hidden="true"></span><span>Image paste over SSH</span></h3>
-              <p>
-                Over SSH — or into a remote machine pane (<code>machine/tN</code>) — <kbd>Ctrl+V</kbd> reads an image
-                or copied image file from your local clipboard, uploads it to the agent's machine via
-                <code>terminal.put</code> (or chunked <code>put_chunks</code> on <code>hc</code> 0.1.21+), and passes
-                the uploaded path to the program.
-              </p>
-              <p>
-                <kbd>Ctrl+Shift+V</kbd> stays bracketed text paste, and plain local endpoints leave <kbd>Ctrl+V</kbd>
-                untouched. Recognizes PNG, JPEG, GIF, WebP, and BMP up to 8 MB; uses <code>wl-paste</code> (Wayland) or
-                <code>xclip</code> (X11) on Linux.
-              </p>
-            </article>
-          </div>
-
-          <!-- 7. The floating terminal -->
-          <article class="feature-row feature-row--reverse">
-            <div class="feature-copy">
-              <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>The floating terminal</span></h3>
+          <!-- Floating Terminal (spans 2 columns with both static chrome + Alt+F gif) -->
+          <article class="gallery-card gallery-span-2">
+            <div class="gallery-card-head">
+              <h4><span class="dot dot--accent" aria-hidden="true"></span><span>Persistent floating terminal (<kbd>Alt+F</kbd>) &amp; layered popup chrome</span></h4>
               <p>
                 Bind a key such as <kbd>Alt+F</kbd> to a <code>type = "popup"</code> shell in your Herdr config for a
-                persistent floating terminal per tab. It starts in that tab's project directory, hides when you toggle
-                it or switch tabs and agents, and keeps running in the background until its program exits or the tab
-                closes.
-              </p>
-              <p>
-                Persistent floats draw a dimmed backdrop, one-cell gutter, drop shadow, and accent frame; set
-                <code>persistent = false</code> when you want a one-shot popup instead. The same 0.1.22 popup
-                chrome carries settings, key help, menus, and agent Peek. See
+                persistent per-tab floating shell starting in that tab's directory — dimmed backdrop, gutter, drop
+                shadow, and accent frame (or <code>persistent = false</code> for one-shot popups). See
                 <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md#floating-terminal">docs/keys.md</a>
-                for the config snippet.
+                for the snippet.
               </p>
             </div>
-            <figure class="shot">
-              <img src="images/popup.png" width="1600" height="900" loading="lazy" alt="A persistent floating shell popup in hc-tui with a dimmed backdrop, gutter, rounded border, and shadow">
-              <img src="images/alt-f.gif" width="1120" height="630" loading="lazy" alt="Animation of opening and hiding a persistent floating shell with Alt+F">
-              <figcaption>The 0.1.22 popup chrome, and the same floating shell opened with Alt+F.</figcaption>
-            </figure>
-          </article>
-
-          <!-- Peek animation -->
-          <article class="feature-row">
-            <div class="feature-copy">
-              <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>Agent Peek</span></h3>
-              <p>Open Peek from the agents panel to look at a running agent in an observe-only floating view, then close it without changing the agent.</p>
+            <div class="dual-shots">
+              <figure class="term-window">
+                <div class="term-bar" aria-hidden="true">
+                  <span class="term-dots"><span></span><span></span><span></span></span>
+                  <span class="term-title">Layered popup chrome</span>
+                  <span class="term-tag">png</span>
+                </div>
+                <img src="images/popup.png" width="1600" height="900" loading="lazy" alt="A persistent floating shell popup in hc-tui with a dimmed backdrop, gutter, rounded border, and shadow">
+              </figure>
+              <figure class="term-window">
+                <div class="term-bar" aria-hidden="true">
+                  <span class="term-dots"><span></span><span></span><span></span></span>
+                  <span class="term-title">Toggle with Alt+F</span>
+                  <span class="term-tag">gif</span>
+                </div>
+                <img src="images/alt-f.gif" width="1120" height="630" loading="lazy" alt="Animation of opening and hiding a persistent floating shell with Alt+F">
+              </figure>
             </div>
-            <figure class="shot">
-              <img src="images/peek.gif" width="1120" height="630" loading="lazy" alt="Animation of opening an agent Peek from the agents panel, typing, and closing it">
-              <figcaption>Agent Peek opened from the agents panel.</figcaption>
-            </figure>
           </article>
-
-          <!-- 8 & 9. Update check & --upgrade + The waiting state -->
-          <div class="cards-2">
-            <article class="card">
-              <h3><span class="sq sq--accent" aria-hidden="true"></span><span>Update check and <code>--upgrade</code></span></h3>
-              <p>
-                On startup, hc-tui runs one asynchronous, 5-second-bounded <code>HEAD</code> request to GitHub
-                <code>releases/latest</code>, cached for 24 hours and silent on failure. Opt out with
-                <code>update.version_check = false</code> or <code>HC_TUI_NO_UPDATE_CHECK=1</code>.
-              </p>
-              <p>
-                Run <code>hc-tui --upgrade</code> or press <kbd>Ctrl+B</kbd> <kbd>u</kbd> (or click the
-                <code>↑v…</code> badge) to read release notes, update locally, and restart in place. Binaries managed
-                by mise, Nix, cargo, or dev builds are refused safely with the package manager's own command
-                printed instead. Homebrew has no hc-tui formula; the Homebrew command is printed only for a
-                binary already installed as a keg.
-              </p>
-            </article>
-
-            <article class="card">
-              <h3><span class="sq sq--waiting" aria-hidden="true"></span><span>The <code class="waiting-code">◌ waiting</code> state</span></h3>
-              <p>
-                When an agent's own turn is quiet (<code>Idle</code>) while background work it started is still
-                running, the sidebar overlays <code>◌ waiting</code> — ranked below <code>working</code> and above
-                <code>idle</code>. It never mutates core state, seen state, or notifications.
-              </p>
-              <dl class="mini-kv">
-                <div>
-                  <dt>Process tree check (<code>machine.exec</code>)</dt>
-                  <dd>Detects live <code>-c</code> shells (<code>sh</code>, <code>bash</code>, <code>zsh</code>, <code>dash</code>, <code>fish</code>, <code>ksh</code>) across two consecutive listings to ignore transient hooks.</dd>
-                </div>
-                <div>
-                  <dt>Session file check (<code>file.read</code>)</dt>
-                  <dd>For Claude Code, reads only <code>pid</code> and <code>status = "shell"</code> from its session file to confirm running background tasks.</dd>
-                </div>
-              </dl>
-            </article>
-          </div>
         </div>
       </div>
     </section>
 
+    <!-- Install & Platforms -->
     <section class="section" id="install">
       <div class="container">
         <div class="section-head">
-          <div class="section-label"><span class="sq sq--accent" aria-hidden="true"></span><span>Install and upgrade</span></div>
-          <h2>Single binary, verified before install</h2>
+          <span class="section-label">Install &amp; upgrade</span>
+          <h2>Single binary, SHA-256 verified before install</h2>
           <p>
-            The installer fetches the archive for your OS and architecture, verifies its SHA-256 against the release's
-            <code>sha256sums.txt</code>, installs into <code>~/.local/bin</code> without sudo, and runs the official
-            <code>hc</code> installer if <code>hc</code> isn't already present.
+            Fetches the archive for your OS and architecture, verifies its checksum against <code>sha256sums.txt</code>,
+            installs into <code>~/.local/bin</code> without sudo, and installs official <code>hc</code> if missing.
           </p>
         </div>
 
@@ -371,9 +633,8 @@
                   <button class="copy-btn" type="button" hidden data-copy="mise use -g github:followcat/hc-tui" aria-label="Copy mise install command">copy</button>
                 </div>
                 <p class="note">
-                  Installs from this repository's GitHub releases. To bump an existing pin:
-                  <code>mise upgrade --bump github:followcat/hc-tui</code>. mise does not install the
-                  <code>hc</code> core; use the script above when <code>hc</code> is missing.
+                  To bump an existing pin: <code>mise upgrade --bump github:followcat/hc-tui</code>. mise does not
+                  install <code>hc</code>; use the script above when <code>hc</code> is missing.
                 </p>
               </div>
 
@@ -382,14 +643,14 @@
                 <div class="cmd-box cmd-box--multi">
                   <div class="cmd-scroll">
                     <pre><code>curl -fsSL https://followcat.github.io/hc-tui/install.sh \
-  | HC_TUI_VERSION=v0.1.22 sh</code></pre>
+  | HC_TUI_VERSION=v0.1.55 sh</code></pre>
                   </div>
-                  <button class="copy-btn" type="button" hidden data-copy="curl -fsSL https://followcat.github.io/hc-tui/install.sh | HC_TUI_VERSION=v0.1.22 sh" aria-label="Copy version-pinned install command">copy</button>
+                  <button class="copy-btn" type="button" hidden data-copy="curl -fsSL https://followcat.github.io/hc-tui/install.sh | HC_TUI_VERSION=v0.1.55 sh" aria-label="Copy version-pinned install command">copy</button>
                 </div>
                 <dl class="env-list">
                   <div>
                     <dt><code>HC_TUI_VERSION</code></dt>
-                    <dd>Pin a release tag (<code>v0.1.22</code> or <code>0.1.22</code>); latest by default.</dd>
+                    <dd>Pin a release tag (<code>v0.1.55</code> or <code>0.1.55</code>); latest by default.</dd>
                   </div>
                   <div>
                     <dt><code>HC_TUI_INSTALL_DIR</code></dt>
@@ -415,19 +676,18 @@
                 </div>
                 <p class="note">
                   Upgrades the directory of the running binary (or set <code>HC_TUI_VERSION=v&lt;version&gt;</code> to
-                  move to a specific release). Inside hc-tui, <kbd>Ctrl+B</kbd> <kbd>u</kbd> shows release notes,
-                  updates locally, and restarts in place.
+                  switch releases). Inside hc-tui, <kbd>Ctrl+B</kbd> <kbd>u</kbd> shows release notes, updates locally,
+                  and restarts in place.
                 </p>
               </div>
 
               <div class="stack-sm">
-                <div class="subhead">Package managers, uninstall, and source builds</div>
+                <div class="subhead">Package managers, uninstall &amp; source builds</div>
                 <p class="note">
-                  Package-managed installs are refused with the channel's own command: mise prints
-                  <code>mise upgrade --bump github:followcat/hc-tui</code>; Nix and cargo follow the configuration
-                  that installed them. Homebrew core and cask have no hc-tui formula; <code>brew upgrade hc-tui</code>
-                  is printed only if the running binary is already a Homebrew keg. Uninstall of the script install is
-                  <code>rm ~/.local/bin/hc-tui</code>.
+                  Package-managed installs are refused safely with their own command: mise prints
+                  <code>mise upgrade --bump github:followcat/hc-tui</code>; Nix and cargo follow the configuration that
+                  installed them. Homebrew has no hc-tui formula; <code>brew upgrade hc-tui</code> is printed only for an
+                  existing keg. Uninstall a script install with <code>rm ~/.local/bin/hc-tui</code>.
                 </p>
                 <p class="note">
                   Checksum verification uses <code>sha256sum</code>, <code>shasum</code>, or <code>openssl</code>.
@@ -447,29 +707,29 @@
                   <tr>
                     <th scope="col">Platform</th>
                     <th scope="col">Archive target</th>
-                    <th scope="col">Notes</th>
+                    <th scope="col">Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td>Linux x86_64</td>
                     <td><code>x86_64-unknown-linux-musl</code></td>
-                    <td>Static binary</td>
+                    <td><span class="cell-status"><span class="dot dot--idle" aria-hidden="true"></span>Static binary · daily driver</span></td>
                   </tr>
                   <tr>
                     <td>Linux aarch64</td>
                     <td><code>aarch64-unknown-linux-musl</code></td>
-                    <td>Static binary</td>
+                    <td><span class="cell-status"><span class="dot dot--idle" aria-hidden="true"></span>Static binary · CI verified</span></td>
                   </tr>
                   <tr>
                     <td>macOS arm64</td>
                     <td><code>aarch64-apple-darwin</code></td>
-                    <td>Passes CI; not yet tested on a real Mac</td>
+                    <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>Passes CI · tried live on Apple Silicon with official <code>hc</code></span></td>
                   </tr>
                   <tr>
                     <td>macOS Intel</td>
                     <td><code>x86_64-apple-darwin</code></td>
-                    <td>Passes CI; not yet tested on a real Mac</td>
+                    <td><span class="cell-status"><span class="dot dot--working" aria-hidden="true"></span>Passes CI (not yet tried on Intel Mac hardware)</span></td>
                   </tr>
                 </tbody>
               </table>
@@ -479,10 +739,11 @@
       </div>
     </section>
 
+    <!-- Getting Started & Keys -->
     <section class="section" id="getting-started">
       <div class="container">
         <div class="section-head">
-          <div class="section-label"><span class="sq sq--accent" aria-hidden="true"></span><span>Getting started</span></div>
+          <span class="section-label">Quick start</span>
           <h2>First commands and essential keys</h2>
           <p>
             <code>hc-tui</code> starts a local <code>hc</code> core automatically when nothing answers on the session
@@ -493,11 +754,13 @@
         <div class="start-grid">
           <div class="cmd-box cmd-box--multi">
             <div class="cmd-scroll">
-              <pre><code>hc-tui                                  # default local session
+              <pre><code>hc-tui                                          # default local session
 hc-tui --session work
-hc-tui --remote host-a --session work   # attach over SSH</code></pre>
+hc-tui --remote host-a --session work           # attach over plain SSH
+hc-tui --remote docker://dev-box --session work # attach inside Docker container
+hc-tui --skill                                  # print the coding-agent manual</code></pre>
             </div>
-            <button class="copy-btn" type="button" hidden data-copy="hc-tui&#10;hc-tui --session work&#10;hc-tui --remote host-a --session work" aria-label="Copy startup commands">copy</button>
+            <button class="copy-btn" type="button" hidden data-copy="hc-tui&#10;hc-tui --session work&#10;hc-tui --remote host-a --session work&#10;hc-tui --remote docker://dev-box --session work&#10;hc-tui --skill" aria-label="Copy startup commands">copy</button>
           </div>
 
           <div class="keys-layout">
@@ -515,6 +778,10 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
                     <tr>
                       <td class="key-cell"><kbd>Ctrl+B</kbd> <kbd>w</kbd></td>
                       <td>Navigate workspaces</td>
+                    </tr>
+                    <tr>
+                      <td class="key-cell"><kbd>Alt+PageUp</kbd>, <kbd>Alt+PageDown</kbd></td>
+                      <td>Switch to previous / next workspace (<em>hc-tui default</em>)</td>
                     </tr>
                     <tr>
                       <td class="key-cell"><kbd>Ctrl+B</kbd> <kbd>c</kbd></td>
@@ -541,6 +808,10 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
                       <td>Copy mode (vi scrollback &amp; yank)</td>
                     </tr>
                     <tr>
+                      <td class="key-cell"><kbd>Ctrl+B</kbd> <kbd>m</kbd></td>
+                      <td>Machines popup (login &amp; new workspace, <em>hc-tui only</em>)</td>
+                    </tr>
+                    <tr>
                       <td class="key-cell"><kbd>Ctrl+B</kbd> <kbd>s</kbd></td>
                       <td>Open Settings</td>
                     </tr>
@@ -560,6 +831,10 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
                       <td class="key-cell"><kbd>Ctrl+G</kbd></td>
                       <td>Lock / unlock keyboard shortcuts</td>
                     </tr>
+                    <tr>
+                      <td class="key-cell"><kbd>Ctrl+Click</kbd></td>
+                      <td>Quick Preview code, image, audio, or HTML link (<em>hc-tui only</em>)</td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
@@ -568,36 +843,41 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
                 resize mode, scrolling, and optional
                 <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md#alt-shortcuts">Alt shortcuts</a>
                 (<kbd>Alt+Left</kbd>/<kbd>Right</kbd>, <kbd>Alt+Up</kbd>/<kbd>Down</kbd>, <kbd>Alt+F</kbd>), read the
-                full <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md">Keys guide</a> on GitHub.
+                full <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md">Keys guide</a>.
               </p>
             </div>
 
-            <figure class="shot">
+            <figure class="term-window">
+              <div class="term-bar" aria-hidden="true">
+                <span class="term-dots"><span></span><span></span><span></span></span>
+                <span class="term-title">Key bindings · Ctrl+B ?</span>
+                <span class="term-tag">searchable</span>
+              </div>
               <img src="images/keybinds.png" width="1600" height="900" loading="lazy" alt="Searchable key bindings overlay in hc-tui opened with Ctrl+B ?">
-              <figcaption>Press <kbd>Ctrl+B</kbd> <kbd>?</kbd> anytime to search the live binding table.</figcaption>
+              <figcaption>Press <kbd>Ctrl+B</kbd> <kbd>?</kbd> anytime to search your active binding table.</figcaption>
             </figure>
           </div>
         </div>
       </div>
     </section>
 
+    <!-- Compatibility -->
     <section class="section" id="compatibility">
       <div class="container">
         <div class="section-head">
-          <div class="section-label"><span class="sq sq--accent" aria-hidden="true"></span><span>Compatibility</span></div>
-          <h2>Works with official <code>hc</code> and the followcat fork</h2>
+          <span class="section-label">Core compatibility</span>
+          <h2>Works cleanly with official <code>hc</code> and the followcat fork</h2>
           <p>
             Capabilities are discovered per core from <code>hello.result.features</code> and field presence, so one
-            sidebar can mix official and fork machines cleanly. Missing capabilities stay off without errors or retry
-            loops.
+            sidebar can mix official and fork machines cleanly without errors or retry loops.
           </p>
         </div>
 
         <div class="compat-summary">
           <div class="compat-pill">
-            <h3>Tested against 0.1.22</h3>
+            <h3>Tested against 0.1.23</h3>
             <p>
-              Built and tested in CI against pinned official <code>hc</code> <strong>0.1.22</strong> and the
+              Built and tested in CI against pinned official <code>hc</code> <strong>0.1.23</strong> and the
               <a href="https://github.com/followcat/herdr-core">followcat/herdr-core</a> fork
               <strong>0.1.22-followcat.1</strong>.
             </p>
@@ -605,8 +885,8 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
           <div class="compat-pill compat-pill--muted">
             <h3>Older official cores: 0.1.18+</h3>
             <p>
-              Official <code>hc</code> releases from <strong>0.1.18</strong> onward keep working; features absent on an
-              older core gracefully fall back or stay off.
+              Official <code>hc</code> releases from <strong>0.1.18</strong> onward keep working; capabilities absent on
+              older cores fall back or stay off cleanly.
             </p>
           </div>
         </div>
@@ -624,32 +904,50 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
             <tbody>
               <tr>
                 <td>Protocol generation 1 (framed &amp; plain)</td>
-                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>yes</span></td>
-                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>yes</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>yes</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>yes</span></td>
                 <td>Identical behaviour.</td>
               </tr>
               <tr>
+                <td>Ordered <code>size_control</code> &amp; <code>FACTS.size</code></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>post-0.1.23</span></td>
+                <td><span class="cell-status"><span class="dot dot--working" aria-hidden="true"></span>passive fallback</span></td>
+                <td>Negotiated via <code>hello.features</code>; older cores &amp; fork fall back cleanly and keep <code>quiet_human_release</code>.</td>
+              </tr>
+              <tr>
+                <td>Peer-to-peer <code>network</code> &amp; <code>--hidden</code> machines</td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>post-0.1.23</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>optional fields</span></td>
+                <td>Down peers run <code>machine.connect</code>; <code>blocked</code> / <code>inbound_only</code> / <code>needs_update</code> badges show cleanly; older cores ignore optional fields.</td>
+              </tr>
+              <tr>
                 <td>Chunked image paste (<code>put_chunks</code>)</td>
-                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>0.1.21+</span></td>
-                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>advertised</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>0.1.21+</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>advertised</span></td>
                 <td>Older cores fall back to a single <code>terminal.put</code>.</td>
               </tr>
               <tr>
                 <td>Agent status</td>
-                <td><span class="cell-status"><span class="sq sq--working" aria-hidden="true"></span>OSC 7501</span></td>
-                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>screen + 7501</span></td>
-                <td>Agents show a status only when they emit OSC 7501 themselves.</td>
+                <td><span class="cell-status"><span class="dot dot--working" aria-hidden="true"></span>OSC 7501</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>screen + 7501</span></td>
+                <td>Agents show a status when they emit OSC 7501 themselves.</td>
               </tr>
               <tr>
-                <td>Git repo/branch &amp; OS hostname</td>
-                <td><span class="cell-status"><span class="sq sq--unknown" aria-hidden="true"></span>absent</span></td>
-                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>advertised</span></td>
-                <td>Workspace uses cwd folder name; machine uses its <code>hello</code> name.</td>
+                <td>Git branch, ahead/behind (<code>↑N ↓M</code>) &amp; worktrees</td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span><code>machine.exec</code></span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>advertised</span></td>
+                <td>Probed via <code>git</code> on the workspace's machine; New/Open/Delete worktree overlays work on both.</td>
+              </tr>
+              <tr>
+                <td>OS hostname details</td>
+                <td><span class="cell-status"><span class="dot dot--unknown" aria-hidden="true"></span>absent</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>advertised</span></td>
+                <td>Machine row uses its <code>hello</code> / configured machine name.</td>
               </tr>
               <tr>
                 <td>Completion ordinals (<code>record_activity</code>)</td>
-                <td><span class="cell-status"><span class="sq sq--unknown" aria-hidden="true"></span>absent</span></td>
-                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>advertised</span></td>
+                <td><span class="cell-status"><span class="dot dot--unknown" aria-hidden="true"></span>absent</span></td>
+                <td><span class="cell-status"><span class="dot dot--done" aria-hidden="true"></span>advertised</span></td>
                 <td>Falls back to per-terminal <code>turn</code> and shared <code>herdr.seen</code> label.</td>
               </tr>
             </tbody>
@@ -670,37 +968,48 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
     <div class="container">
       <div class="links-grid">
         <div class="link-col">
-          <h3><span class="sq sq--accent" aria-hidden="true"></span><span>Project</span></h3>
+          <h3><span class="dot dot--accent" aria-hidden="true"></span><span>Project</span></h3>
           <ul>
             <li><a href="https://github.com/followcat/hc-tui">GitHub repository</a></li>
             <li><a href="https://github.com/followcat/hc-tui/releases">Releases &amp; checksums</a></li>
             <li><a href="https://github.com/followcat/hc-tui#build-from-source">Build from source</a></li>
             <li><a href="https://github.com/followcat/hc-tui/blob/main/LICENSE">Apache License 2.0</a></li>
+            <li><a href="https://followcat.github.io/backlot/">backlot (agent-studio fork)</a></li>
           </ul>
         </div>
 
         <div class="link-col">
-          <h3><span class="sq sq--done" aria-hidden="true"></span><span>Documentation</span></h3>
+          <h3><span class="dot dot--done" aria-hidden="true"></span><span>Documentation</span></h3>
           <ul>
             <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/install.md">Install, upgrade, uninstall</a></li>
-            <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md">Keys &amp; Alt shortcuts</a></li>
+            <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md">Keys, Quick Preview &amp; Alt shortcuts</a></li>
             <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/remote.md">Remote use over SSH</a></li>
             <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/compatibility.md">Core compatibility</a></li>
             <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/troubleshooting.md">Troubleshooting</a></li>
-            <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/runtime.md">Runtime behaviour</a></li>
+            <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/runtime.md">Runtime behaviour &amp; Kitty graphics</a></li>
             <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/sidebar.md">Sidebar data &amp; presentation</a></li>
             <li><a href="https://github.com/followcat/hc-tui/blob/main/docs/layout.md">Shared structure &amp; layout</a></li>
           </ul>
         </div>
 
         <div class="link-col">
-          <h3><span class="sq sq--working" aria-hidden="true"></span><span>Core &amp; Upstream</span></h3>
+          <h3><span class="dot dot--working" aria-hidden="true"></span><span>Core &amp; Upstream</span></h3>
           <ul>
             <li><a href="https://github.com/herdrdev/herdr-core">herdr-core (upstream)</a></li>
             <li><a href="https://github.com/followcat/herdr-core">followcat/herdr-core (fork)</a></li>
             <li><a href="https://github.com/followcat/herdr-core/blob/v0.1.22-followcat.1/docs/fork-features.md">Fork client contract</a></li>
           </ul>
         </div>
+      </div>
+
+      <div class="related-callout">
+        <p>
+          <strong>Related project:</strong> <code>hc-tui</code> stays a plain, general-purpose terminal client for
+          <code>herdr-core</code> (<code>hc</code>). <a href="https://followcat.github.io/backlot/">backlot</a> is a
+          separate work-in-progress project forked from <code>hc-tui</code> that also runs on <code>hc</code>, adding a
+          film-studio layer to coordinate a cast of coding agents with separate git worktrees, a ledger, and gated
+          actions (its plain multiplexer lives behind <code>backlot --plain</code>).
+        </p>
       </div>
 
       <div class="disclaimer">
@@ -714,22 +1023,71 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
   </footer>
 
   <script>
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      document.querySelectorAll('.copy-btn[data-copy]').forEach(function (btn) {
-        btn.hidden = false;
-        btn.addEventListener('click', function () {
-          navigator.clipboard.writeText(btn.getAttribute('data-copy')).then(function () {
-            btn.textContent = 'copied';
-            btn.setAttribute('data-copied', 'true');
-            clearTimeout(btn._t);
-            btn._t = setTimeout(function () {
-              btn.textContent = 'copy';
-              btn.removeAttribute('data-copied');
-            }, 1500);
+    (function () {
+      // 1. Copy buttons (progressive enhancement)
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        document.querySelectorAll('.copy-btn[data-copy]').forEach(function (btn) {
+          btn.hidden = false;
+          btn.addEventListener('click', function () {
+            navigator.clipboard.writeText(btn.getAttribute('data-copy')).then(function () {
+              btn.textContent = 'copied';
+              btn.setAttribute('data-copied', 'true');
+              clearTimeout(btn._t);
+              btn._t = setTimeout(function () {
+                btn.textContent = 'copy';
+                btn.removeAttribute('data-copied');
+              }, 1500);
+            });
           });
         });
+      }
+
+      // 2. Hero command preset tabs
+      var tabs = document.querySelectorAll('.cmd-tab');
+      var heroCmd = document.getElementById('hero-cmd');
+      var heroCopy = document.getElementById('hero-copy');
+      var heroNote = document.getElementById('hero-cmd-note');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) { t.setAttribute('aria-selected', 'false'); });
+          tab.setAttribute('aria-selected', 'true');
+          var cmd = tab.getAttribute('data-cmd');
+          var note = tab.getAttribute('data-note');
+          if (heroCmd) heroCmd.textContent = cmd;
+          if (heroCopy) heroCopy.setAttribute('data-copy', cmd);
+          if (heroNote && note) heroNote.textContent = note;
+        });
       });
-    }
+
+      // 3. Dark / Light theme toggle
+      var toggle = document.getElementById('theme-toggle');
+      var root = document.documentElement;
+      var sunSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+      var moonSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+      function currentTheme() {
+        var explicit = root.getAttribute('data-theme');
+        if (explicit === 'light' || explicit === 'dark') return explicit;
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+
+      function syncThemeBtn() {
+        if (!toggle) return;
+        var mode = currentTheme();
+        toggle.innerHTML = mode === 'dark' ? sunSvg : moonSvg;
+        toggle.setAttribute('aria-label', mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+      }
+
+      syncThemeBtn();
+      if (toggle) {
+        toggle.addEventListener('click', function () {
+          var next = currentTheme() === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('hc-tui-theme', next); } catch (e) {}
+          syncThemeBtn();
+        });
+      }
+    })();
   </script>
 </body>
 </html>

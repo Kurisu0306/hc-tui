@@ -65,11 +65,11 @@ pub(crate) struct ProjectCache {
     endpoints: BTreeMap<Option<String>, EndpointEntry>,
 }
 
-fn stream_offline(view: &View) -> bool {
+pub(crate) fn stream_offline(view: &View) -> bool {
     !matches!(view.link, Link::Online | Link::Static { .. }) || view.inventory.is_offline()
 }
 
-fn rpc_offline(view: &View) -> bool {
+pub(crate) fn rpc_offline(view: &View) -> bool {
     matches!(view.rpc, Link::Offline { .. } | Link::Stopped)
 }
 

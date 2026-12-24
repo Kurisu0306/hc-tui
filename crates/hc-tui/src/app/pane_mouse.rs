@@ -1,19 +1,26 @@
 // Derived from herdr src/client/shell/mouse.rs (Apache-2.0).
 //! Content gestures stay with their original attach generation through release.
 use hc_vt::{Mods, MouseAction, MousePosition};
-use ratatui::layout::Position;
 
 use super::App;
 use super::input::{MouseButton, MouseEventKind, MouseInput};
 use crate::chrome::render::PaneHit;
 
-pub(super) struct Gesture {
-    hit: PaneHit,
-    generation: u64,
-    button: MouseButton,
-    stripped: Mods,
-    last: MouseInput,
-    pixels: Option<crate::mouse_geometry::HostPixels>,
+/// Result of routing a host mouse event: whether chrome should ignore it,
+/// whether it was forwarded without changing any visible client state, or
+/// whether client state changed and needs a redraw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MouseOutcome {
+    Unhandled,
+    Forwarded,
+    Changed,
+}
+
+#[cfg(test)]
+impl MouseOutcome {
+    pub(crate) fn is_handled(self) -> bool {
+        self != Self::Unhandled
+    }
 }
 
 impl App {
@@ -36,7 +43,7 @@ impl App {
         }
     }
 
-    pub(super) fn on_host_mouse(&mut self, mut mouse: MouseInput) {
+    pub(super) fn on_host_mouse(&mut self, mut mouse: MouseInput) -> MouseOutcome {
         self.host_mouse_pixels = None;
         if let Some((x, y)) = mouse.sgr_position {
             if self.host_pixel_mouse_active {
@@ -50,181 +57,30 @@ impl App {
                     )
                 });
                 let Some(geometry) = geometry else {
-                    return;
+                    return MouseOutcome::Unhandled;
                 };
                 let Some((column, row)) = geometry.cell(x, y) else {
-                    return;
+                    return MouseOutcome::Unhandled;
                 };
                 mouse.col = column;
                 mouse.row = row;
                 self.host_mouse_pixels = Some(crate::mouse_geometry::HostPixels { x, y, geometry });
             } else if x > u32::from(u16::MAX) + 1 || y > u32::from(u16::MAX) + 1 {
-                return;
+                return MouseOutcome::Unhandled;
             }
         }
-        self.on_mouse(mouse);
+        let outcome = self.on_mouse(mouse);
         self.host_mouse_pixels = None;
+        outcome
     }
 
-    /// Return true if pane input consumed the event before chrome routing.
-    pub(super) fn route_pane_mouse(&mut self, mouse: MouseInput) -> bool {
-        if let Some(mut gesture) = self.pane_mouse_gesture.take() {
-            let matches = matches!(mouse.kind,
-                MouseEventKind::Drag(button) | MouseEventKind::Up(button) if button == gesture.button);
-            if matches {
-                let hit = self
-                    .hit_map
-                    .panes
-                    .iter()
-                    .find(|hit| hit.pane_id == gesture.hit.pane_id)
-                    .cloned()
-                    .unwrap_or_else(|| gesture.hit.clone());
-                if gesture.generation == self.pane.generation() {
-                    let mut event = mouse;
-                    event.mods = event.mods.difference(gesture.stripped);
-                    self.send_pane_mouse(&hit, event);
-                }
-                gesture.last = mouse;
-                gesture.pixels = self.host_mouse_pixels;
-                if !matches!(mouse.kind, MouseEventKind::Up(_)) {
-                    self.pane_mouse_gesture = Some(gesture);
-                }
-                return true;
-            }
-            self.pane_mouse_gesture = Some(gesture);
-            if matches!(
-                mouse.kind,
-                MouseEventKind::Down(_) | MouseEventKind::Up(_) | MouseEventKind::Drag(_)
-            ) {
-                return true;
-            }
-        }
-        if self.help {
-            return false;
-        }
-        let Some(hit) = self
-            .hit_map
-            .panes
-            .iter()
-            .find(|hit| hit.inner_rect.contains(Position::new(mouse.col, mouse.row)))
-            .cloned()
-        else {
-            return false;
-        };
-        let reporting = self
-            .displayed_pane(&hit.pane_id)
-            .and_then(|p| p.vt_ref())
-            .is_some_and(|vt| vt.mouse_tracking());
-        // Right-click: the pane owns it only while reporting AND (the pane's
-        // passthrough toggle is on with a bare click OR the click matches the
-        // configured modifier set exactly). Otherwise the context menu opens.
-        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Right)) {
-            let pane_owns = self.right_click_panes.contains(&hit.pane_id) && mouse.mods.is_empty();
-            let configured = self
-                .shell
-                .right_click_passthrough_modifiers
-                .is_some_and(|mods| mods == mouse.mods);
-            if !(reporting && (pane_owns || configured)) {
-                return false;
-            }
-            if self.focused.as_deref() != Some(&hit.pane_id) {
-                self.focus_pane(hit.pane_id.clone());
-            }
-            let stripped = if pane_owns {
-                Mods::NONE
-            } else {
-                self.shell
-                    .right_click_passthrough_modifiers
-                    .unwrap_or(Mods::NONE)
-            };
-            let mut event = mouse;
-            event.mods = event.mods.difference(stripped);
-            self.send_pane_mouse(&hit, event);
-            self.pane_mouse_gesture = Some(Gesture {
-                hit,
-                generation: self.pane.generation(),
-                button: MouseButton::Right,
-                stripped,
-                last: mouse,
-                pixels: self.host_mouse_pixels,
-            });
-            return true;
-        }
-        if self.focused.as_deref() != Some(&hit.pane_id) {
-            if matches!(
-                mouse.kind,
-                MouseEventKind::Down(MouseButton::Left)
-                    | MouseEventKind::ScrollUp
-                    | MouseEventKind::ScrollDown
-                    | MouseEventKind::ScrollLeft
-                    | MouseEventKind::ScrollRight
-            ) {
-                self.focus_pane(hit.pane_id.clone());
-            } else {
-                return true;
-            }
-        }
-        match mouse.kind {
-            // `Down(Right)` never reaches here — handled above.
-            MouseEventKind::Down(button) if reporting => {
-                self.send_pane_mouse(&hit, mouse);
-                self.pane_mouse_gesture = Some(Gesture {
-                    hit,
-                    generation: self.pane.generation(),
-                    button,
-                    stripped: Mods::NONE,
-                    last: mouse,
-                    pixels: self.host_mouse_pixels,
-                });
-                true
-            }
-            MouseEventKind::Moved if reporting => {
-                self.send_pane_mouse(&hit, mouse);
-                true
-            }
-            MouseEventKind::ScrollUp
-            | MouseEventKind::ScrollDown
-            | MouseEventKind::ScrollLeft
-            | MouseEventKind::ScrollRight => {
-                if reporting {
-                    self.send_pane_mouse(&hit, mouse);
-                } else if self
-                    .displayed_pane(&hit.pane_id)
-                    .and_then(|p| p.vt_ref())
-                    .is_some_and(|vt| {
-                        vt.alt_screen().unwrap_or(false) && vt.mode(1007).unwrap_or(false)
-                    })
-                {
-                    let key = match mouse.kind {
-                        MouseEventKind::ScrollUp => Some(hc_vt::Key::ArrowUp),
-                        MouseEventKind::ScrollDown => Some(hc_vt::Key::ArrowDown),
-                        _ => None,
-                    };
-                    if let Some(key) = key {
-                        self.pane
-                            .key(&super::input::TerminalKey::new(hc_vt::KeyInput {
-                                key,
-                                mods: Mods::NONE,
-                                action: hc_vt::Action::Press,
-                            }));
-                    }
-                } else {
-                    let delta = match mouse.kind {
-                        MouseEventKind::ScrollUp => -(self.shell.mouse_scroll_lines as isize),
-                        MouseEventKind::ScrollDown => self.shell.mouse_scroll_lines as isize,
-                        _ => 0,
-                    };
-                    if let Some(vt) = self.displayed_pane_mut(&hit.pane_id).and_then(|p| p.vt()) {
-                        vt.scroll_delta(delta);
-                    }
-                }
-                true
-            }
-            _ => false,
-        }
-    }
-
-    fn send_pane_mouse(&mut self, hit: &PaneHit, mouse: MouseInput) {
+    /// Routes a mouse event to a pane before chrome routing.
+    /// `Forwarded` means the event was handled without changing any visible
+    /// client state (so no redraw is needed until child output arrives).
+    /// Forwards a mouse event to the active pane. Returns `true` only if
+    /// visible client state changed (scrolled-back viewport jumped to bottom,
+    /// backlog badge changed, or input was rejected).
+    pub(super) fn send_pane_mouse(&mut self, hit: &PaneHit, mouse: MouseInput) -> bool {
         // The source gates pane input on hit.mouse_reporting alone — shell
         // modes (Navigate, Resize) only reroute keyboard input.
         // Source replays an unclaimed Ctrl-click after link activation without
@@ -248,28 +104,55 @@ impl App {
                 input.position = MousePosition::Pixels { x, y };
             }
         }
+        let mut changed = false;
         if self.pane.target() == Some(hit.pane_id.as_str()) {
             if mouse.kind != MouseEventKind::Moved {
-                self.reset_displayed_scroll();
-                self.pane.reset_scroll();
+                changed |= self.reset_displayed_scroll();
+                if self
+                    .focused
+                    .as_deref()
+                    .and_then(|id| self.displayed_pane(id))
+                    .is_none_or(|pane| !std::ptr::eq(pane, &self.pane))
+                {
+                    changed |= self.pane.reset_scroll();
+                }
             }
-            self.pane.mouse(input);
+            let before_backlog = self.pane.input_backlog();
+            let before_notice = self.pane.notice().is_some();
+            let accepted = self.pane.mouse(input);
+            let after_backlog = self.pane.input_backlog();
+            let after_notice = self.pane.notice().is_some();
+            changed |=
+                !accepted || before_backlog != after_backlog || before_notice != after_notice;
         }
+        changed
     }
 
-    /// Source releases the captured button before changing the target/focus.
-    pub(super) fn release_pane_mouse(&mut self) {
-        if let Some(gesture) = self.pane_mouse_gesture.take()
-            && gesture.generation == self.pane.generation()
-        {
-            let mut mouse = gesture.last;
-            mouse.kind = MouseEventKind::Up(gesture.button);
-            mouse.mods = mouse.mods.difference(gesture.stripped);
-            self.host_mouse_pixels = gesture.pixels;
-            self.send_pane_mouse(&gesture.hit, mouse);
-            self.host_mouse_pixels = None;
+    pub(super) fn open_resolved_url(&mut self, url: &str) {
+        if let Err(error) = (self.open_url)(url) {
+            self.show_notice("Open link failed", &error);
         }
     }
+}
+
+pub(super) fn is_link_activation_press(mouse: MouseInput) -> bool {
+    mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        && (mouse.mods == Mods::CTRL || mouse.mods == Mods::SUPER)
+}
+
+pub(super) fn is_local_selection_press(mouse: MouseInput) -> bool {
+    mouse.kind == MouseEventKind::Down(MouseButton::Left) && mouse.mods.is_empty()
+}
+
+pub(super) fn is_shift_selection_press(mouse: MouseInput) -> bool {
+    mouse.kind == MouseEventKind::Down(MouseButton::Left) && mouse.mods == Mods::SHIFT
+}
+
+pub(super) fn is_shift_scroll(mouse: MouseInput) -> bool {
+    matches!(
+        mouse.kind,
+        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+    ) && mouse.mods == Mods::SHIFT
 }
 
 pub(super) fn native_input(hit: &PaneHit, mouse: MouseInput) -> hc_vt::MouseInput {

@@ -1,12 +1,12 @@
 //! A press on a space header while a float, a command popup or a peek is
 //! open acts as it does on any other part of the sidebar: the popups
 //! swallow it and the peek closes, and no fold changes.
-use super::agent_fixtures::{header, local_folds, press, single, workspace_of};
+use super::agent_fixtures::{fold_key_of, header, local_folds, press, single};
 use super::*;
 
 /// A header press on `app` with nothing folded: the header's rect.
 fn header_of_s(app: &App) -> ratatui::layout::Rect {
-    let space = workspace_of(app, "S");
+    let space = fold_key_of(app, "S");
     header(app, &space)
 }
 

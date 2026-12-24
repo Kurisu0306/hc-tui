@@ -784,3 +784,64 @@
   test keeps `latest` through quiet follow-up reports.
 - Gates: fmt, all-target clippy with denied warnings and the full
   suite pass on every commit (4475fe3, merged as 4aee402).
+
+## Host kitty-graphics probe (branch feat/kitty-host-probe)
+
+- The startup capability query now asks the host for kitty graphics
+  support: the APC `ESC_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC\` probe
+  sits right before the `CSI c` primary-DA canary. A supporting host
+  answers `ESC_Gi=31;OK ESC\` before its DA; a non-supporting host
+  answers only the DA, which resolves the probe as unsupported.
+- The single input reader accepts a graphics APC only inside that probe
+  window (opened by the startup query, closed by the DA canary or the
+  quiet window); any other `ESC_G` — including a pane-program APC that
+  reached the input stream — drops without ever becoming a host reply.
+  Probe replies split across reads stitch back together.
+- App state tracks the probe as `None`/`Some(false)`/`Some(true)`. Host
+  image emission now requires both `terminal.kitty_graphics` and a
+  positive reply: before the probe resolves, nothing is emitted; a
+  positive reply starts uploads on the next frame, and the content-digest
+  dedup absorbs any repeats. With the setting on and no support, a
+  one-time notice (`Images unavailable`) explains why images stay hidden.
+- Tests: query order and bytes, in/out-of-window reply parsing including
+  negative answers and split reads, gating off before the reply and on
+  after it, the one-time notice, DA-only resolution, and the existing
+  pane/preview graphics suites now running with an explicit positive
+  probe.
+- Gates: fmt, all-target clippy with denied warnings and the full suite
+  pass on every commit.
+
+## Inline images cropped around overlays (branch feat/kitty-occlusion)
+
+- Popups, peeks, persistent floats including their drop shadow, menus,
+  dialogs, help, settings, the update modal, the machines popup, the
+  mobile switcher, notices, copy feedback, the mode bar, the link-hover
+  bar, selections, copy search highlights and the copy cursor now
+  occlude the kitty images behind them, ported from herdr
+  `kitty_graphics/surface.rs`. Each placement splits at cell boundaries
+  into the rectangles no overlay touches; pieces are placed separately
+  with matching source crops. Past 32 extra crop pieces in one frame,
+  every touched image hides whole while untouched ones stay. Cropping
+  and restoring reuse the upload — an occlusion change never
+  retransmits pixels. The file preview modal starts herdr's popup
+  scope: its own image is not cropped by the modal, while overlays
+  painted above it crop it like any other image.
+- The drop shadow is occluded as two separate strips (right column,
+  bottom row) rather than one bounding rectangle, because the bounding
+  rect would also cover the unshadowed cells beside the top-right corner
+  and left of the bottom-left corner. herdr has no shadow at all, so
+  this part has no reference behavior.
+- The machine placeholder and the file preview keep dropping the pane
+  frame entirely: while either shows, no pane should draw at all, so
+  cropping would be wasted work.
+- Tests: unit tests cover piece splitting, strict corner touching,
+  empty cover rects, the overlay-content popup scope and both budget
+  outcomes (per-placement and frame-wide); host tests cover cropping
+  without re-upload, restore, full-cover hides and the exceeded budget;
+  integration tests prove a popup crops the image behind it, the drop
+  shadow occludes strictly more cells than the bare frame, scrolling
+  under an open popup keeps the crop without uploading, an unchanged
+  frame emits nothing and closing the popup restores the image without
+  a new upload.
+- Gates: fmt, all-target clippy with denied warnings and the full suite
+  pass on every commit (9074eea, merged with docs in 57a0d22).

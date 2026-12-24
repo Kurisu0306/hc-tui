@@ -79,8 +79,10 @@ impl App {
         if self.popup_pending.is_some()
             || self.peek.is_some()
             || self.dialog.is_some()
+            || self.worktree.is_some()
             || self.menu.is_some()
             || self.global_menu.is_some()
+            || self.machines.is_some()
             || self.navigator.is_some()
             || self.settings.is_some()
             || self.help

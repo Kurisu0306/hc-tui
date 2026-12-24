@@ -204,6 +204,23 @@ pub fn minimal_terminal() -> Value {
     })
 }
 
+/// The production shape for `set_operations`: one shared RPC client
+/// over a fresh duplex pair, reopened only when it dies. Every worker
+/// (operations, seen writer, probes) rides the same conn, so a test core
+/// sees one connection however many workers connect.
+pub fn shared_rpc_opener(accepted: mpsc::Sender<FakeCore>) -> OpenRpc {
+    hc_proto::client::shared_rpc_with(move || {
+        let tx = accepted.clone();
+        async move {
+            let (core, read, write) = pair(64 * 1024);
+            if tx.send(core).await.is_err() {
+                return Err(hc_proto::client::Error::Timeout("fake accept"));
+            }
+            Client::open(read, write, None).await
+        }
+    })
+}
+
 /// Openers over fresh duplex pairs: every connect pushes the server half
 /// to `accepted`, like a real transport per attempt.
 pub fn openers(accepted: mpsc::Sender<FakeCore>) -> (OpenRpc, OpenSub) {

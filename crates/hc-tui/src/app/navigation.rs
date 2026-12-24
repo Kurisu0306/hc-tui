@@ -14,10 +14,12 @@ impl App {
             }
             A::ReloadConfig => self.reload_config(),
             A::Update => self.open_update(),
+            A::Machines => self.open_machines(),
             A::Settings => self.open_settings_overlay(),
             A::ToggleSidebar => {
                 self.shell_state.sidebar_collapsed = !self.shell_state.sidebar_collapsed;
                 self.sidebar_collapsed_manual = true;
+                self.sizing.authorize_local_geometry();
                 self.persist_chrome_preferences();
             }
             A::ToggleHibernate => {
@@ -25,6 +27,10 @@ impl App {
                     self.toggle_hibernate_for(&pane_id);
                 }
             }
+            A::ToggleWorkerHelpers => self.toggle_focused_agent_helpers(),
+            A::ToggleIdleAgents => self.toggle_idle_agent_group(),
+            A::TogglePinAgent => self.toggle_focused_agent_pin(),
+            A::TogglePinnedAgents => self.toggle_pinned_agent_group(),
             A::OpenNotificationTarget => self.focus_visible_notification(),
             A::CopyMode => {
                 self.enter_copy_mode();
@@ -34,6 +40,9 @@ impl App {
             // Workspace-level actions don't require a focused workspace to
             // exist (new_workspace is valid with an empty shell too).
             A::NewWorkspace => self.new_workspace(),
+            A::NewWorktree | A::OpenWorktree | A::RemoveWorktree => {
+                self.begin_worktree_action(action);
+            }
             A::RenameWorkspace => self.rename_workspace(),
             A::CloseWorkspace => {
                 if let Some(id) = self.projection.snapshot.focused_workspace_id.clone() {
@@ -80,19 +89,46 @@ impl App {
     /// The terminal a workspace target focuses — its active tab's first
     /// pane, else its first pane (`pane_id` is the route address).
     pub(super) fn workspace_terminal(&self, target: &WorkspaceNavigationTarget) -> Option<String> {
-        let endpoint = self
-            .projection
-            .endpoints
-            .iter()
-            .find(|e| e.endpoint_id == target.endpoint_id)?;
-        let snap = endpoint.snapshot.as_deref()?;
+        let snap = self.target_snapshot(target)?;
         let ws = snap
             .workspaces
             .iter()
             .find(|w| w.workspace_id == target.workspace_id)?;
+        self.tab_terminal(target, &ws.active_tab_id).or_else(|| {
+            snap.panes
+                .iter()
+                .find(|p| p.workspace_id == ws.workspace_id)
+                .map(|p| p.pane_id.clone())
+        })
+    }
+
+    fn target_snapshot(
+        &self,
+        target: &WorkspaceNavigationTarget,
+    ) -> Option<&crate::chrome::snapshot::ClientShellSnapshot> {
+        self.projection
+            .endpoints
+            .iter()
+            .find(|e| e.endpoint_id == target.endpoint_id)?
+            .snapshot
+            .as_deref()
+    }
+
+    /// The terminal a tab of a workspace target focuses on any machine —
+    /// the tab's remembered focus from the shared layout, else its first
+    /// pane; `None` when the tab has no pane.
+    pub(super) fn tab_terminal(
+        &self,
+        target: &WorkspaceNavigationTarget,
+        tab_id: &str,
+    ) -> Option<String> {
+        let snap = self.target_snapshot(target)?;
         let machine = match &target.endpoint_id {
             ClientEndpointId::Local => None,
             ClientEndpointId::Remote(machine) => Some(machine.as_str()),
+        };
+        let in_tab = |p: &&crate::chrome::snapshot::ClientShellPane| {
+            p.tab_id == tab_id && p.workspace_id == target.workspace_id
         };
         let preferred = self
             .view
@@ -101,36 +137,28 @@ impl App {
             .and_then(|d| crate::structure::Document::decode(d.value.clone()).ok())
             .and_then(|d| {
                 d.tabs
-                    .get(&crate::project::layout_key(machine, &ws.active_tab_id))
+                    .get(&crate::project::layout_key(machine, tab_id))
                     .and_then(|t| t.focused.clone())
             });
-        if let Some(id) = preferred.filter(|id| {
-            snap.panes.iter().any(|p| {
-                &p.pane_id == id
-                    && p.tab_id == ws.active_tab_id
-                    && p.workspace_id == ws.workspace_id
-            })
-        }) {
+        if let Some(id) =
+            preferred.filter(|id| snap.panes.iter().filter(in_tab).any(|p| &p.pane_id == id))
+        {
             return Some(id);
         }
-        snap.panes
-            .iter()
-            .find(|p| p.workspace_id == ws.workspace_id && p.tab_id == ws.active_tab_id)
-            .or_else(|| {
-                snap.panes
-                    .iter()
-                    .find(|p| p.workspace_id == ws.workspace_id)
-            })
-            .map(|p| p.pane_id.clone())
+        snap.panes.iter().find(in_tab).map(|p| p.pane_id.clone())
     }
 
     /// `state.rs::reveal_workspace` — expand the highlighted
     /// workspace's collapsed group and position its sidebar entry
     /// on-screen (the reference's `workspace_scroll = pos.min(max)`).
     pub(super) fn reveal_workspace(&mut self, target: &WorkspaceNavigationTarget) {
-        self.shell_state
+        if self
+            .shell_state
             .collapsed_endpoints
-            .remove(&target.endpoint_id);
+            .remove(&target.endpoint_id)
+        {
+            self.persist_chrome_preferences();
+        }
         if target.endpoint_id.is_local() {
             self.shell_state
                 .collapsed_groups
@@ -222,8 +250,10 @@ impl App {
                     ) && let Some(terminal) = self.workspace_terminal(&target)
                     {
                         self.focused = Some(terminal);
+                        self.sizing.authorize_local_focus();
                         self.refresh_projection();
                         self.mark_active_seen();
+                        self.shell_state.reveal_focused_workspace = true;
                     }
                     self.navigate_target = None;
                     self.mode = Mode::Normal;
@@ -250,6 +280,7 @@ impl App {
                     && let Some(terminal) = self.workspace_terminal(&target)
                 {
                     self.focused = Some(terminal);
+                    self.sizing.authorize_local_focus();
                     self.refresh_projection();
                     self.mark_active_seen();
                 }
@@ -259,6 +290,7 @@ impl App {
             Cancel => {
                 self.navigate_target = None;
                 self.focused = self.before_navigate.clone();
+                self.sizing.authorize_local_focus();
                 self.mode = Mode::Normal;
             }
         }
@@ -321,7 +353,7 @@ impl App {
                 endpoint_id,
                 pane_id,
             } => {
-                let _ = endpoint_id;
+                self.unfold_agent_space_of(endpoint_id, pane_id);
                 Some(pane_id.clone())
             }
             T::NewTab => {
@@ -354,6 +386,7 @@ impl App {
                 return;
             }
             self.focused = Some(pane_id);
+            self.sizing.authorize_local_focus();
             self.refresh_projection();
             self.mark_active_seen();
             self.navigate_target = None;
@@ -366,8 +399,10 @@ impl App {
     pub(super) fn resume_mobile_switcher_if_ready(&mut self) {
         let overlay = self.help
             || self.dialog.is_some()
+            || self.worktree.is_some()
             || self.menu.is_some()
             || self.global_menu.is_some()
+            || self.machines.is_some()
             || self.navigator.is_some()
             || self.settings.is_some();
         if self.mobile_switcher_suspended && !overlay {

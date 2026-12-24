@@ -62,12 +62,14 @@ pub(super) fn set_doc(
             version: 0,
             fetching: false,
             error: None,
+            read: false,
         })
     })) = hc_proto::watch::Document {
         value,
         version: 1,
         fetching: false,
         error: None,
+        read: true,
     };
 }
 

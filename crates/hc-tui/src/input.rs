@@ -73,6 +73,10 @@ pub enum KeybindAction {
     ResizePaneRight,
     ToggleSidebar,
     ToggleHibernate,
+    ToggleWorkerHelpers,
+    ToggleIdleAgents,
+    TogglePinAgent,
+    TogglePinnedAgents,
     CyclePaneNext,
     CyclePanePrevious,
     LastPane,
@@ -80,6 +84,7 @@ pub enum KeybindAction {
     Settings,
     ReloadConfig,
     Update,
+    Machines,
     OpenNotificationTarget,
     Detach,
     OpenNavigator,
@@ -155,6 +160,19 @@ pub fn resolve_non_indexed_action(
         (&keybinds.resize_pane_right, KeybindAction::ResizePaneRight),
         (&keybinds.toggle_sidebar, KeybindAction::ToggleSidebar),
         (&keybinds.toggle_hibernate, KeybindAction::ToggleHibernate),
+        (
+            &keybinds.toggle_worker_helpers,
+            KeybindAction::ToggleWorkerHelpers,
+        ),
+        (
+            &keybinds.toggle_idle_agents,
+            KeybindAction::ToggleIdleAgents,
+        ),
+        (&keybinds.toggle_pin_agent, KeybindAction::TogglePinAgent),
+        (
+            &keybinds.toggle_pinned_agents,
+            KeybindAction::TogglePinnedAgents,
+        ),
         (&keybinds.reload_config, KeybindAction::ReloadConfig),
         (
             &keybinds.open_notification_target,
@@ -163,6 +181,7 @@ pub fn resolve_non_indexed_action(
         (&keybinds.detach, KeybindAction::Detach),
         (&keybinds.goto, KeybindAction::OpenNavigator),
         (&keybinds.update, KeybindAction::Update),
+        (&keybinds.machines, KeybindAction::Machines),
     ] {
         if action_matches(bindings, key, dispatch) {
             return Some(action);

@@ -160,3 +160,35 @@ fn unknown_argument_is_rejected() {
     assert!(stderr.contains("--bogus"));
     assert!(stderr.contains("--help"));
 }
+
+/// Inside a terminal of the core it would connect to, the client stops
+/// before any terminal setup or connection instead of nesting.
+#[test]
+fn a_run_inside_its_own_core_is_refused_unless_overridden() {
+    let scratch = ScratchEnv::new();
+    let socket = scratch.missing_socket();
+    let mut inside = command(&scratch, &[]);
+    inside
+        .env("HC_TERMINAL_ID", "t1")
+        .env("HC_TERMINAL_SOCKET", &socket);
+    let output = inside.output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("already running inside"),
+        "stderr: {stderr}"
+    );
+    assert!(!socket.exists());
+
+    // The override reaches terminal setup (no TTY here), not the refusal.
+    let mut forced = command(&scratch, &[]);
+    forced
+        .env("HC_TERMINAL_ID", "t1")
+        .env("HC_TERMINAL_SOCKET", &socket)
+        .env("HC_TUI_ALLOW_NESTED", "1");
+    let stderr = String::from_utf8(forced.output().unwrap().stderr).unwrap();
+    assert!(
+        !stderr.contains("already running inside"),
+        "stderr: {stderr}"
+    );
+}

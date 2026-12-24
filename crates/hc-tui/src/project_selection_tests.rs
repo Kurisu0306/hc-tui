@@ -17,8 +17,8 @@ fn selected(term: &Terminal) -> (Option<&str>, AgentStatus, &Status) {
 
 #[test]
 fn an_agent_without_a_known_word_remains_present() {
-    let mut term = agent("t1", "error");
-    term.status = Some(record("error", "root-app", "root-title"));
+    let mut term = agent("t1", "mystery-a");
+    term.status = Some(record("mystery-a", "root-app", "root-title"));
     term.records.insert(
         "child".into(),
         record("future-state", "child-app", "child-title"),
@@ -26,11 +26,11 @@ fn an_agent_without_a_known_word_remains_present() {
     let (id, state, status) = selected(&term);
     assert_eq!(
         (id, state, status.app.as_str()),
-        (None, AgentStatus::Error, "root-app")
+        (None, AgentStatus::Unknown, "root-app")
     );
     let snapshot = endpoint_snapshot(&[&term], Some("t1"), 1, 1);
     assert_eq!(snapshot.agents.len(), 1);
-    assert_eq!(snapshot.agents[0].agent_status, AgentStatus::Error);
+    assert_eq!(snapshot.agents[0].agent_status, AgentStatus::Unknown);
     assert_eq!(snapshot.agents[0].title.as_deref(), Some("root-title"));
 
     term.status = None;
@@ -54,6 +54,7 @@ fn known_winner_supplies_state_metadata_and_its_record_identity() {
             7,
         ),
         ("error", "working", None, AgentStatus::Error, None, 6),
+        ("error", "idle", None, AgentStatus::Error, None, 6),
         (
             "idle",
             "error",
@@ -61,6 +62,23 @@ fn known_winner_supplies_state_metadata_and_its_record_identity() {
             AgentStatus::Error,
             Some("child"),
             7,
+        ),
+        ("blocked", "error", None, AgentStatus::Blocked, None, 6),
+        (
+            "error",
+            "blocked",
+            Some("child"),
+            AgentStatus::Blocked,
+            Some("child"),
+            7,
+        ),
+        (
+            "idle",
+            "future-state",
+            None,
+            AgentStatus::Idle,
+            Some("child"),
+            6,
         ),
         (
             "future-state",

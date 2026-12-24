@@ -104,18 +104,19 @@ async fn a_seeded_screen_asks_for_the_screen_only_and_continues_its_vt() {
 }
 
 #[tokio::test]
-async fn a_resumed_attach_replays_history_instead_of_continuing_a_cached_vt() {
+async fn a_wire_recovery_replays_history_instead_of_continuing_a_cached_vt() {
     let (mut active, mut rx, _accept, mut core) = painted_active().await;
     raw_paint(&mut active, &mut rx, &mut core, &numbered(40)).await;
     let before_id = active.vt().unwrap().id();
     let retained = active.take_retained().expect("a screen to hand over");
 
-    // Wire recovery may have dropped bytes: a resumed attach must not
+    // Wire recovery may have dropped bytes: a recovery attach must not
     // trust the cached VT, whatever it was promised.
     let (mut pane, mut prx, mut accept) = rig();
     pane.install_retained(retained);
-    pane.spawn(spec(Role::Observe), true, 0);
+    pane.spawn(spec(Role::Observe), OpenIntent::RECOVERY, 0);
     let (mut core, params) = timeout(T, accept.recv()).await.unwrap().unwrap();
+    assert!(params.resumed);
     assert_eq!(params.history, DEFAULT_ATTACH_HISTORY_LINES);
     core.serve_attach(testcore::attach_result(
         CH,
@@ -128,12 +129,53 @@ async fn a_resumed_attach_replays_history_instead_of_continuing_a_cached_vt() {
     assert_ne!(
         pane.vt().map(|vt| vt.id()),
         Some(before_id),
-        "a resumed open builds a fresh VT"
+        "a recovery open builds a fresh VT"
     );
     assert_eq!(
         pane.vt().unwrap().scrollback_max_bytes(),
         Some(DEFAULT_SCROLLBACK_LIMIT_BYTES)
     );
+}
+
+#[tokio::test]
+async fn a_passive_fresh_attach_continues_a_cached_vt_without_claiming() {
+    let (mut active, mut rx, _accept, mut core) = painted_active().await;
+    raw_paint(&mut active, &mut rx, &mut core, &numbered(60)).await;
+    let before_rows = scrollback_rows(&mut active);
+    assert!(before_rows >= 30, "the fixture must fill scrollback");
+    let before_id = active.vt().unwrap().id();
+    let retained = active.take_retained().expect("a screen to hand over");
+
+    // Passive fresh attach (e.g. shared focus follow): resumed: true on the
+    // wire, yet still continues the warm VT with history: 0 and sends no
+    // claiming RESIZE or positive FOCUS.
+    let (mut pane, mut prx, mut accept) = rig();
+    pane.allocated(100, 30);
+    pane.want_retained_with_intent(
+        Some(spec(Role::Active)),
+        Some(retained),
+        OpenIntent::PASSIVE,
+    );
+    let (mut core, params) = timeout(T, accept.recv()).await.unwrap().unwrap();
+    assert!(!params.observe);
+    assert!(params.resumed, "passive open must not claim ownership");
+    assert_eq!(params.history, 0, "passive fresh open keeps warm VT reuse");
+    assert_eq!((params.cols, params.rows), (100, 30));
+    core.serve_attach(testcore::attach_result(
+        CH,
+        testcore::minimal_terminal(),
+        true,
+    ))
+    .await;
+    step_until_live(&mut pane, &mut prx).await;
+    no_kind(&mut core, CH, &[Kind::Resize, Kind::Focus, Kind::Data], 40).await;
+    let mut paint_bytes = WARM_PREFIX.to_vec();
+    paint_bytes.extend_from_slice(b"passive warm screen");
+    paint(&mut pane, &mut prx, &mut core, &paint_bytes).await;
+    assert_eq!(pane.vt().map(|vt| vt.id()), Some(before_id));
+    assert!(scrollback_rows(&mut pane) >= before_rows);
+    assert!(vt_text(&mut pane).contains("passive warm screen"));
+    assert!(pane.notice().is_some_and(|n| n.take_control));
 }
 
 #[tokio::test]

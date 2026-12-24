@@ -340,7 +340,7 @@ pub(crate) fn render_chips<'a>(
             // A space waiting on the user stays noticeable while another space is selected.
             let attention = chip
                 .map(|chip| chip.status)
-                .filter(|status| status.needs_attention());
+                .filter(|status| status.waits_on_user());
             Style::default()
                 .fg(attention.map_or(palette.overlay0, |status| status_color(status, palette)))
         };

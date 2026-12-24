@@ -30,6 +30,28 @@ impl App {
                 .endpoint_agent_space_headers
                 .iter()
                 .any(|(rect, _, _)| contains(*rect, point))
+            || self
+                .hit_map
+                .extra
+                .agent_helper_toggles
+                .iter()
+                .any(|(rect, _, _)| contains(*rect, point))
+            || self
+                .hit_map
+                .extra
+                .agent_helper_summaries
+                .iter()
+                .any(|(rect, _, _)| contains(*rect, point))
+            || self
+                .hit_map
+                .extra
+                .agent_pinned_header
+                .is_some_and(|rect| contains(rect, point))
+            || self
+                .hit_map
+                .extra
+                .agent_idle_header
+                .is_some_and(|rect| contains(rect, point))
     }
 
     /// With `nest_worker_terminals` on, whether a press lands on an agent row
@@ -61,9 +83,15 @@ impl App {
             .popup
             .as_ref()
             .is_some_and(|hit| !contains(hit.rect, point));
+        let sidebar_search = !contains(self.hit_map.sidebar_toggle, point)
+            && self
+                .hit_map
+                .extra
+                .sidebar_search
+                .is_some_and(|rect| contains(rect, point));
         let through = mouse.kind == MouseEventKind::Down(MouseButton::Left)
             && outside
-            && self.press_goes_through(mouse);
+            && (sidebar_search || self.press_goes_through(mouse));
         if through {
             self.dismiss_popup();
         }

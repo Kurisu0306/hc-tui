@@ -17,7 +17,7 @@ use hc_proto::watch::{Link, View};
 
 use crate::chrome::snapshot::{
     ClientEndpointId, ClientEndpointStatus, ClientShellAgent, ClientShellEndpoint, ClientShellPane,
-    ClientShellSnapshot, ClientShellTab, ClientShellWorkspace,
+    ClientShellSnapshot, ClientShellTab, ClientShellWorkspace, ClientShellWorktree,
 };
 use crate::chrome::status::{AgentStatus, agent_status_from_word, status_priority};
 use crate::sidebar::clean;
@@ -272,12 +272,13 @@ pub(crate) fn project_with(
     // A remote selection can never match a local bare `tN`, so focus ids
     // land only where the selected terminal actually lives.
     let (local_snapshot, mut layouts) = build(None, &local_terms, selected);
-    let active_snapshot = local_snapshot.clone();
+    let mut active_snapshot = local_snapshot.clone();
     let local_recency = recency_of(&local_snapshot);
     endpoints.push(ClientShellEndpoint {
         endpoint_id: ClientEndpointId::Local,
         label: clean(&local_name),
         status: local_status(view),
+        detail: None,
         snapshot: Some(Box::new(local_snapshot)),
         snapshot_generation: Some(view.generation),
         agent_recency: local_recency,
@@ -288,6 +289,7 @@ pub(crate) fn project_with(
         .as_deref()
         .unwrap_or_default()
         .iter()
+        .filter(|m| !m.temporary || selected_machine.as_deref() == Some(m.name.as_str()))
         .map(|m| m.name.clone())
         .chain(
             by_machine
@@ -300,16 +302,16 @@ pub(crate) fn project_with(
     remote_names.dedup();
     for name in remote_names {
         let terms = by_machine.remove(&name).unwrap_or_default();
-        let state = machine_states
-            .get(name.as_str())
-            .map(|m| m.state.as_str())
-            .unwrap_or("unlisted");
-        let status = if stream_offline {
-            ClientEndpointStatus::Reconnecting
+        let listed = machine_states.get(name.as_str()).map(|m| m.state.as_str());
+        let (status, detail) = if stream_offline {
+            (ClientEndpointStatus::Reconnecting, None)
         } else if rpc_offline {
-            ClientEndpointStatus::Attention
+            (ClientEndpointStatus::Attention, None)
         } else {
-            remote_status(state)
+            (
+                remote_status(listed.unwrap_or("unlisted")),
+                listed.and_then(remote_detail),
+            )
         };
         let selected_here = selected.filter(|address| terms.iter().any(|t| t.address == *address));
         let (snapshot, remote_layouts) = build(Some(&name), &terms, selected_here);
@@ -317,11 +319,18 @@ pub(crate) fn project_with(
             layouts = remote_layouts;
         }
         let recency = recency_of(&snapshot);
+        // A machine that is not Online and has no terminals has nothing
+        // cached to show: herdr's endpoint without a snapshot.
+        let nothing_cached = status != ClientEndpointStatus::Online && snapshot.panes.is_empty();
+        if nothing_cached && selected_machine.as_deref() == Some(&name) {
+            active_snapshot = snapshot.clone();
+        }
         endpoints.push(ClientShellEndpoint {
             endpoint_id: ClientEndpointId::Remote(name.clone()),
             label: clean(&name),
             status,
-            snapshot: Some(Box::new(snapshot)),
+            detail,
+            snapshot: (!nothing_cached).then(|| Box::new(snapshot)),
             snapshot_generation: Some(view.generation),
             agent_recency: recency,
         });
@@ -346,6 +355,9 @@ pub(crate) fn project_with(
     }
 }
 
+#[path = "project_endpoint_detail.rs"]
+mod endpoint_detail;
+use endpoint_detail::remote_detail;
 #[path = "project_cache.rs"]
 pub(crate) mod cache;
 #[path = "project_options.rs"]
@@ -398,3 +410,7 @@ mod structure_tests;
 #[cfg(test)]
 #[path = "project_worker_tests.rs"]
 mod worker_tests;
+
+#[cfg(test)]
+#[path = "project_uncached_tests.rs"]
+mod uncached_tests;

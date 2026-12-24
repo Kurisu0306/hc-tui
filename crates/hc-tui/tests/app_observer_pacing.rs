@@ -91,13 +91,14 @@ async fn off_tab_observers_pace_data_wakeups_on_the_shared_tick() {
         )
         .await;
         let t1 = session.active_wire("t1");
+        session.send_data(t1, b"\x1b[?9001lt1 ready\r\n").await;
+        let resizes = session.echo_active_resizes("t1");
         let t2 = session.wire("t2", true);
         let t3 = session.wire("t3", true);
         let t4 = session.wire("t4", true);
         let t5 = session.wire("t5", true);
-        // Release the initial `?9001` paint everywhere so the observers
-        // are fully painted before going off-tab.
-        session.send_data(t1, b"\x1b[?9001lt1 ready\r\n").await;
+        // Release the initial `?9001` paint so observers are fully
+        // painted before going off-tab.
         session.send_data(t2, b"\x1b[?9001lt2 ready\r\n").await;
         session.send_data(t3, b"\x1b[?9001lt3 ready\r\n").await;
         session.send_data(t4, b"\x1b[?9001lt4 ready\r\n").await;
@@ -144,6 +145,7 @@ async fn off_tab_observers_pace_data_wakeups_on_the_shared_tick() {
         session.move_to_tab("t2", "one", 20).await;
         loopcore::draws_beyond(&counters, draws_mid).await;
         loopcore::settled_draws(&counters).await;
+        resizes.abort();
         drop(ui_tx);
         (draws_before, draws_mid, wakeups, log)
     });

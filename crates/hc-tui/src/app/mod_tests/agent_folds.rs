@@ -3,7 +3,7 @@
 //! are remembered per machine by space name, and agent navigation steps
 //! past folded agents. Also the chip filter and the tree sidebar's folds.
 use super::agent_fixtures::{
-    grouped_app, header, local_folds, multi, press, rows, single, spaced, workspace_of,
+    fold_key_of, grouped_app, header, local_folds, multi, press, rows, single, spaced,
 };
 use super::*;
 use crate::chrome::render::ClientMobileTarget;
@@ -17,7 +17,7 @@ use ratatui::layout::Rect;
 #[tokio::test]
 async fn a_fold_control_click_folds_its_space_and_a_second_unfolds_it() {
     let mut app = single();
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     assert_eq!(rows(&app), ["t3", "t5", "t9"]);
     let rect = header(&app, &space);
     press(&mut app, rect);
@@ -35,7 +35,7 @@ async fn a_fold_control_click_folds_its_space_and_a_second_unfolds_it() {
 #[tokio::test]
 async fn the_rest_of_a_header_and_the_blank_line_above_it_toggle_nothing() {
     let mut app = single();
-    let other = workspace_of(&app, "U");
+    let other = fold_key_of(&app, "U");
     let control = header(&app, &other);
     assert!(control.y > 0 && control.x > 2);
     // The header's name, left of the control.
@@ -52,7 +52,7 @@ async fn the_rest_of_a_header_and_the_blank_line_above_it_toggle_nothing() {
 #[tokio::test]
 async fn a_folded_header_counts_its_agents_and_an_open_one_draws_a_down_chevron() {
     let mut app = single();
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     let rect = header(&app, &space);
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
     let screen = screen_lines(&draw_to(&mut app, 120, 40));
@@ -110,7 +110,7 @@ async fn folding_a_remote_space_leaves_the_same_named_local_space_open() {
 #[tokio::test]
 async fn agent_navigation_steps_past_a_folded_space_and_leaves_it_folded() {
     let mut app = single();
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
     // Focus is on the folded t3: the listed agents start over.
     app.on_action(A::NextAgent, 120);
@@ -129,7 +129,7 @@ async fn agent_navigation_steps_past_a_folded_space_and_leaves_it_folded() {
 #[tokio::test]
 async fn agent_indexes_count_the_listed_agents() {
     let mut app = single();
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     app.on_action(A::FocusAgent(2), 120);
     assert_eq!(app.focused.as_deref(), Some("t9"));
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
@@ -182,7 +182,7 @@ async fn the_scroll_counts_the_entries_as_rendered_with_folds() {
 #[tokio::test]
 async fn the_mobile_switcher_leaves_out_folded_agents_and_offers_all_spaces() {
     let mut app = single();
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     let listed = |app: &App| {
         crate::chrome::mobile_items::mobile_items(
             &app.projection.snapshot,
@@ -242,7 +242,7 @@ async fn a_saved_fold_hides_nothing_unless_the_panel_shows_headers() {
         let mut app = single();
         app.shell.agent_panel_sort = sort;
         app.shell.agent_panel_space_headers = headers;
-        let space = workspace_of(&app, "S");
+        let space = fold_key_of(&app, "S");
         app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
         let mut reached = Vec::new();
         for index in 0..3 {
@@ -439,7 +439,7 @@ async fn drawn_ages_ask_for_a_frame_each_half_minute_and_nothing_once_none_is_dr
     // The deadline passing owes one frame, which arms the next.
     app.agent_age_refresh_at = Some(Instant::now());
     let marks = app.sched.marks();
-    app.housekeeping(wake::WakeKind::Deadline, None, false);
+    app.housekeeping(wake::WakeKind::Deadline, None, false, false);
     assert!(app.agent_age_refresh_at.is_none());
     assert!(
         app.sched.marks() > marks,

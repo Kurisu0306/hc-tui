@@ -5,6 +5,9 @@ mod reader;
 mod tree;
 pub(crate) mod workers;
 
+#[cfg(test)]
+pub(crate) use reader::is_app_space_id;
+pub(crate) use reader::is_opaque_id;
 pub use reader::read;
 pub use reader::read_with;
 pub use tree::Tree;

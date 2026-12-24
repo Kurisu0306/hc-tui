@@ -6,8 +6,19 @@ pub(crate) mod agent_age;
 pub(crate) mod agent_filter;
 pub(crate) mod agent_folds;
 pub(crate) mod agent_groups;
+pub(crate) mod agent_helper_folds;
+pub(crate) mod agent_idle_folds;
 pub(crate) mod agent_nesting;
+pub(crate) mod agent_order;
+pub(crate) mod agent_pins;
+pub(crate) mod agent_reveal;
+#[cfg(test)]
+mod agent_row_status_message_tests;
 pub(crate) mod agent_rows;
+#[cfg(test)]
+mod agent_status_message_tests;
+#[cfg(test)]
+mod agent_status_token_tests;
 #[cfg(test)]
 mod agent_tree_fixture;
 mod agent_urgency;
@@ -23,11 +34,16 @@ mod elevation_tests;
 pub mod endpoint_agents;
 pub mod endpoint_sidebar;
 pub mod endpoint_sidebar_expanded;
+mod endpoint_sidebar_footer;
 pub mod endpoint_sidebar_row;
 pub mod endpoints;
 pub(crate) mod extra_hits;
+pub(crate) mod file_preview;
 pub(crate) mod global_menu;
 pub(crate) mod help;
+pub(crate) mod lifecycle_banner;
+pub(crate) mod machine_placeholder;
+pub(crate) mod machines;
 pub(crate) mod menu;
 pub mod mobile;
 pub mod mobile_items;
@@ -52,9 +68,31 @@ pub(crate) mod search_marks;
 pub(crate) mod selection_highlight;
 pub(crate) mod settings;
 pub(crate) mod settings_render;
+pub mod sidebar_compact;
+mod sidebar_compact_agent_row;
+mod sidebar_compact_chrome;
+mod sidebar_compact_expanded;
+mod sidebar_compact_panels;
+mod sidebar_compact_workspace_row;
+mod sidebar_rail;
+mod sidebar_rail_agents;
+#[cfg(test)]
+mod sidebar_rail_boundary_tests;
+mod sidebar_rail_entries;
+#[cfg(test)]
+mod sidebar_rail_parity_tests;
+mod sidebar_rail_spaces;
+#[cfg(test)]
+mod sidebar_rail_tests;
 pub mod sidebar_render;
+pub(crate) mod sidebar_tab_rows;
 pub(crate) mod sidebar_tree;
 pub mod snapshot;
+pub(crate) mod space_marks;
+#[cfg(test)]
+mod space_marks_row_tests;
+#[cfg(test)]
+mod space_marks_tests;
 pub mod spans;
 pub mod status;
 pub mod tabs;
@@ -64,15 +102,22 @@ pub(crate) mod title_text;
 pub mod tokens;
 pub(crate) mod update_modal;
 pub(crate) mod update_status;
+mod version_badge;
 pub(crate) mod wide;
 pub mod workspace;
+pub(crate) mod worktree;
+pub(crate) mod worktree_render;
+pub(crate) mod worktree_render_remove;
+#[cfg(test)]
+mod worktree_render_tests;
 
 use std::path::PathBuf;
 
 use crate::config::{
-    AgentPanelSortConfig, AgentsSidebarConfig, LiveKeybindConfig, PaneBordersConfig, PopupBackdrop,
-    SidebarCollapsedModeConfig, SpacesSidebarConfig, StatusIndicatorStyle, TabBarPositionConfig,
-    ToastDelivery, ToastHerdrPosition,
+    AgentPanelSortConfig, AgentsSidebarConfig, FileLinkAction, LiveKeybindConfig,
+    PaneBordersConfig, PopupBackdrop, SidebarCollapsedModeConfig, SpaceIdentityMarkStyle,
+    SpacesSidebarConfig, StatusIndicatorStyle, TabBarPositionConfig, ToastDelivery,
+    ToastHerdrPosition,
 };
 use palette::{Palette, ThemeRuntimeConfig};
 
@@ -99,9 +144,24 @@ pub struct ClientShellConfig {
     /// `ui.nest_worker_terminals` — no tab for a worker; a nested row opens it
     /// in a popup.
     pub nest_worker_terminals: bool,
+    pub fold_worker_helpers: bool,
+    pub fold_idle_agents: bool,
+    pub pinned_agents: bool,
+    /// `ui.workspace_tab_rows` — tab and agent child rows under each
+    /// workspace in the expanded sidebar.
+    pub workspace_tab_rows: bool,
+    /// `ui.agent_row_status_message`: the `status_message` token on the
+    /// default agent rows (already applied to `agents`) and, with
+    /// `compact_sidebar`, the last segment of the compact row.
+    pub agent_row_status_message: bool,
+    pub compact_sidebar: bool,
+    pub sidebar_search_bar: bool,
+    pub space_identity_marks: SpaceIdentityMarkStyle,
     pub status_indicators: StatusIndicatorStyle,
     pub popup_backdrop: PopupBackdrop,
     pub popup_shadow: bool,
+    pub file_link_action: FileLinkAction,
+    pub file_link_opener: Vec<String>,
     pub theme_name: String,
     pub theme_runtime: ThemeRuntimeConfig,
     pub palette: Palette,
@@ -110,6 +170,9 @@ pub struct ClientShellConfig {
     /// `ui.copy_on_select` — release copies a dragged selection and
     /// clears it; `false` retains the highlight for Ctrl+C.
     pub copy_on_select: bool,
+    /// Client preference — use plain left-drag for local selection even when
+    /// the child has enabled mouse reporting.
+    pub select_reporting_panes: bool,
     pub draw_host_cursor: bool,
     pub window_title: Option<crate::config::WindowTitleTemplate>,
     pub tab_bar_right: Vec<crate::config::TabBarRightEntryConfig>,
@@ -121,10 +184,22 @@ pub struct ClientShellConfig {
     /// `[advanced] scrollback_limit_bytes` — Herdr's per-pane VT budget,
     /// used for the focused viewer and every cached observer alike.
     pub scrollback_limit_bytes: usize,
+    /// `terminal.kitty_graphics` — show inline images from pane programs when
+    /// the host terminal supports kitty graphics.
+    pub kitty_graphics: bool,
+    /// Whether `kitty_graphics = true` was set explicitly in config (gating
+    /// the one-time "Images unavailable" notice on unsupported hosts).
+    pub kitty_graphics_explicit: bool,
+    /// `[experimental] register_herdr_app_terminals` — opt-in registration of
+    /// newly created workspaces and single-terminal tabs in `herdr-app`.
+    pub register_herdr_app_terminals: bool,
     pub right_click_passthrough_modifiers: Option<hc_vt::Mods>,
     pub prompt_new_tab_name: bool,
     pub prompt_new_workspace_name: bool,
     pub confirm_close: bool,
+    /// `[worktrees] directory` — the root the new-worktree overlay
+    /// creates `<repo>/<branch-slug>` checkouts under (issue #129).
+    pub worktree_directory: String,
     /// The `[ui.toast]` projection the notification policy consumes.
     pub toast_delivery: ToastDelivery,
     pub toast_delay_seconds: u64,
@@ -187,20 +262,36 @@ impl ClientShellConfig {
             tab_bar_position: ui.tab_bar_position,
             hide_tab_bar_when_single_tab: ui.hide_tab_bar_when_single_tab,
             spaces: ui.sidebar.spaces.clone(),
-            agents: ui.sidebar.agents.clone(),
+            agents: ui
+                .sidebar
+                .agents
+                .with_status_message_shortcut(ui.agent_row_status_message),
             agent_panel_sort: ui.agent_panel_sort,
             agent_panel_space_headers: ui.agent_panel_space_headers,
-            sidebar_tree: ui.sidebar.layout == crate::config::SidebarLayoutConfig::Tree,
+            // The compact sidebar has a layout of its own.
+            sidebar_tree: ui.sidebar.layout == crate::config::SidebarLayoutConfig::Tree
+                && !ui.compact_sidebar,
             nest_worker_terminals: ui.nest_worker_terminals,
+            fold_worker_helpers: ui.fold_worker_helpers,
+            fold_idle_agents: ui.fold_idle_agents,
+            pinned_agents: ui.pinned_agents,
+            workspace_tab_rows: ui.workspace_tab_rows,
+            agent_row_status_message: ui.agent_row_status_message,
+            compact_sidebar: ui.compact_sidebar,
+            sidebar_search_bar: ui.sidebar_search_bar,
+            space_identity_marks: ui.space_identity_marks,
             status_indicators: ui.status_indicators,
             popup_backdrop: ui.popup_backdrop,
             popup_shadow: ui.popup_shadow,
+            file_link_action: ui.file_link_action,
+            file_link_opener: ui.file_link_opener.clone(),
             theme_name,
             theme_runtime,
             palette: resolved,
             keybinds: config.live_keybinds(),
             mouse_capture: ui.mouse_capture,
             copy_on_select: ui.copy_on_select,
+            select_reporting_panes: false,
             window_title: crate::config::WindowTitleTemplate::parse(&ui.window_title)
                 .ok()
                 .flatten(),
@@ -214,6 +305,8 @@ impl ClientShellConfig {
             mouse_scroll_lines: ui.mouse_scroll_lines(),
             attach_history_lines: config.advanced.attach_history(),
             scrollback_limit_bytes: config.advanced.scrollback_limit_bytes,
+            kitty_graphics: config.kitty_graphics_enabled(),
+            kitty_graphics_explicit: config.kitty_graphics_explicit(),
             right_click_passthrough_modifiers: ui.right_click_passthrough_modifiers().map(|mods| {
                 let mut value = hc_vt::Mods::NONE;
                 for (key, bit) in [
@@ -231,6 +324,8 @@ impl ClientShellConfig {
             prompt_new_tab_name: ui.prompt_new_tab_name,
             prompt_new_workspace_name: ui.prompt_new_workspace_name,
             confirm_close: ui.confirm_close,
+            register_herdr_app_terminals: config.experimental.register_herdr_app_terminals,
+            worktree_directory: config.worktrees.directory.clone(),
             toast_delivery: ui.toast.delivery,
             toast_delay_seconds: ui.toast.delay_seconds,
             toast_position: ui.toast.herdr.position,
@@ -282,6 +377,18 @@ impl ClientShellConfig {
         self.preferences = crate::preferences::load(&path).unwrap_or_default();
         self.preferences_path = Some(path);
         self
+    }
+
+    pub(crate) fn compact_search_bar_enabled(&self) -> bool {
+        self.compact_sidebar && self.sidebar_search_bar
+    }
+
+    pub(crate) fn effective_space_identity_marks(&self) -> SpaceIdentityMarkStyle {
+        if self.compact_sidebar {
+            self.space_identity_marks
+        } else {
+            SpaceIdentityMarkStyle::None
+        }
     }
 }
 

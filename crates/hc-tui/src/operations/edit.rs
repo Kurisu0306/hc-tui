@@ -3,6 +3,26 @@
 use crate::layout::NavDirection;
 use crate::structure::{Document, Tree};
 use ratatui::layout::{Direction, Rect};
+use std::collections::BTreeSet;
+
+/// Explicit local intention carried by a confirmed shared-document write,
+/// separating local user actions from foreign focus rebased into the doc.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalLayoutEffect {
+    /// Terminal this local action deliberately chose to focus (e.g. a newly
+    /// created tab/split/workspace, adopted worker, or zoom target).
+    pub focus: Option<String>,
+    /// Whether `focus` should claim PTY size immediately on its initial open
+    /// (true for local creations, kept workers, and zoom targets; false for
+    /// switching focus to an already-existing terminal).
+    pub claim_focus: bool,
+    /// Preferred surviving focus when a local Close removed the focused pane.
+    pub close_next: Option<String>,
+    /// Terminals removed by a local Close/Forget action.
+    pub closed: Vec<String>,
+    /// Whether this local write changed tiled split/tab/zoom geometry.
+    pub geometry_changed: bool,
+}
 
 #[derive(Debug, Clone)]
 pub struct Edit {
@@ -53,7 +73,45 @@ pub enum Change {
 }
 
 impl Edit {
+    /// The local focus and geometry intention of this edit, independent of any
+    /// unrelated foreign focus that may exist in the rebased shared document.
+    pub fn local_effect(&self) -> LocalLayoutEffect {
+        match &self.change {
+            Change::Focus(terminal) => LocalLayoutEffect {
+                focus: Some(terminal.clone()),
+                ..Default::default()
+            },
+            Change::Split { terminal, .. } | Change::NewTab { terminal, .. } => LocalLayoutEffect {
+                focus: Some(terminal.clone()),
+                claim_focus: true,
+                geometry_changed: true,
+                ..Default::default()
+            },
+            Change::Zoom(terminal) => LocalLayoutEffect {
+                focus: Some(terminal.clone()),
+                claim_focus: true,
+                geometry_changed: true,
+                ..Default::default()
+            },
+            Change::Swap { .. } | Change::Resize { .. } | Change::Ratio { .. } => {
+                LocalLayoutEffect {
+                    geometry_changed: true,
+                    ..Default::default()
+                }
+            }
+            Change::Name(_) | Change::MoveTab { .. } => LocalLayoutEffect::default(),
+        }
+    }
+
     pub fn apply(&self, document: &mut Document) -> Result<(), String> {
+        self.apply_verified(document, &BTreeSet::new())
+    }
+
+    pub(super) fn apply_verified(
+        &self,
+        document: &mut Document,
+        gone: &BTreeSet<String>,
+    ) -> Result<(), String> {
         let (tab, space) = super::rebase::canonical(document, &self.tab, &self.space);
         let mut edit = self.clone();
         edit.tab = tab;
@@ -70,10 +128,14 @@ impl Edit {
             *tab_id = map(tab_id);
             *fallback = fallback.iter().map(|id| map(id)).collect();
         }
-        edit.apply_current(document)
+        edit.apply_current(document, gone)
     }
 
-    fn apply_current(&self, document: &mut Document) -> Result<(), String> {
+    fn apply_current(
+        &self,
+        document: &mut Document,
+        gone: &BTreeSet<String>,
+    ) -> Result<(), String> {
         if let Change::MoveTab {
             tab_id,
             direction,
@@ -107,11 +169,21 @@ impl Edit {
             }
             return Ok(());
         }
-        let root = super::rebase::merge(
+        let mut root = super::rebase::merge(
             self,
             document,
             document.tabs.get(&self.tab).and_then(|t| t.root.as_ref()),
         )?;
+        if let Change::Ratio { expected, .. } = &self.change {
+            if !gone.is_empty()
+                && let Some(pruned) = root.retain(&|id| !gone.contains(id))
+            {
+                root = pruned;
+            }
+            if !super::rebase::same_topology(&root, expected) {
+                return Err("Split topology changed; start the drag again".into());
+            }
+        }
         let tab = document.tabs.entry(self.tab.clone()).or_default();
         let (mut layout, mut ids) = root.layout(tab.focused.as_deref());
         let find = |terminal: &str| {
@@ -171,14 +243,7 @@ impl Edit {
                 }
                 layout.resize_pane(id, *direction, *delta, *area);
             }
-            Change::Ratio {
-                expected,
-                path,
-                ratio,
-            } => {
-                if !super::rebase::same_topology(&root, expected) {
-                    return Err("Split topology changed; start the drag again".into());
-                }
+            Change::Ratio { path, ratio, .. } => {
                 if !layout.set_ratio_at(path, *ratio) {
                     return Err("Split no longer exists".into());
                 }

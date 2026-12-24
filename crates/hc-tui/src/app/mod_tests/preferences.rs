@@ -72,6 +72,22 @@ async fn agent_panel_sort_defaults_to_spaces() {
 }
 
 #[tokio::test]
+async fn plain_drag_selection_toggle_persists_per_endpoint() {
+    let root = scratch();
+    let path = root.join("prefs.json");
+    let mut app = app_with_shell(shell_with_preferences(&path));
+    app.shell.select_reporting_panes = true;
+    app.select_reporting_panes_manual = true;
+    app.persist_chrome_preferences();
+    let saved = crate::preferences::load(&path).expect("toggle writes the file");
+    assert_eq!(saved.select_reporting_panes, Some(true));
+
+    let restarted = app_with_shell(shell_with_preferences(&path));
+    assert!(restarted.shell.select_reporting_panes);
+    assert!(restarted.select_reporting_panes_manual);
+}
+
+#[tokio::test]
 async fn clicked_sort_persists_and_a_fresh_app_remembers_it() {
     let root = scratch();
     let path = root.join("prefs.json");
@@ -208,13 +224,13 @@ async fn reload_keeps_the_remembered_sort_over_a_new_config_value() {
 
 #[tokio::test]
 async fn a_fold_is_saved_by_space_name_until_the_switcher_shows_all_spaces() {
-    use super::agent_fixtures::{single, workspace_of};
+    use super::agent_fixtures::{fold_key_of, single};
     use crate::input::KeybindAction as A;
     let root = scratch();
     let path = root.join("prefs.json");
     let mut app = single();
     app.shell.preferences_path = Some(path.clone());
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     assert_eq!(space, "S", "a fold is keyed by the space's name");
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
     let saved = || {

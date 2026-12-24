@@ -6,174 +6,49 @@ use ratatui::{
     style::{Modifier, Style},
 };
 
-use std::collections::HashSet;
-
-use super::agent_folds::AgentFolds;
-#[cfg(test)]
-pub(crate) use super::agent_rows::agent_row;
+pub(crate) use super::agent_order::{
+    AgentListOrder, ordered_agent_pane_ids, ordered_agent_pane_ids_among, ordered_agent_pane_ids_in,
+};
 pub(crate) use super::agent_rows::{
-    AgentRow, PanelRow, SpaceHeader, panel_rows, panel_rows_among, render_agent_row,
-    render_space_header,
+    AgentRow, PanelRow, RowKind, SpaceHeader, render_agent_row, render_space_header,
 };
-use super::agent_urgency::urgency_by_pane;
+#[cfg(test)]
+pub(crate) use super::agent_rows::{agent_row, panel_rows};
 use super::render::{ShellHitMap, display_width, put_text};
-use super::snapshot::{
-    ClientEndpointId, ClientShellAgent, ClientShellSnapshot, ClientShellWorkspace,
-};
-use super::status::AgentStatus;
+use super::snapshot::{ClientEndpointId, ClientShellSnapshot};
 
-/// How one machine's agents are listed.
-#[derive(Clone, Copy)]
-pub(crate) struct AgentListOrder<'a> {
-    pub sort: crate::config::AgentPanelSortConfig,
-    /// Space name the list is narrowed to.
-    pub space: Option<&'a str>,
-    /// Space names whose agents are folded away. `None` keeps every agent, as a list that
-    /// draws the folded spaces' headers itself needs.
-    pub collapsed: Option<&'a HashSet<String>>,
-    /// Tree sidebar: spaces in spaces-list order, each one's agents by urgency.
-    pub tree: bool,
-}
-
-/// The agents of `snapshot` in panel order, with nothing folded or filtered.
-pub(crate) fn ordered_agent_pane_ids(
-    snapshot: &ClientShellSnapshot,
-    sort: crate::config::AgentPanelSortConfig,
-) -> Vec<String> {
-    ordered_agent_pane_ids_in(
-        snapshot,
-        AgentListOrder {
-            sort,
-            space: None,
-            collapsed: None,
-            tree: false,
-        },
-    )
-}
-
-pub(crate) fn ordered_agent_pane_ids_in(
-    snapshot: &ClientShellSnapshot,
-    order: AgentListOrder<'_>,
-) -> Vec<String> {
-    // Only orders that compare space names need them.
-    let gathers = order.sort == crate::config::AgentPanelSortConfig::Spaces
-        && snapshot.agent_view_label.is_none()
-        && snapshot.agents.len() > 1;
-    let spaces = if order.space.is_some() || order.tree || gathers {
-        super::agent_filter::space_labels(snapshot)
-    } else {
-        Vec::new()
-    };
-    ordered_agent_pane_ids_among(snapshot, &spaces, order)
-}
-
-/// `ordered_agent_pane_ids_in` for a caller that already holds the snapshot's `spaces`.
-pub(crate) fn ordered_agent_pane_ids_among(
-    snapshot: &ClientShellSnapshot,
-    spaces: &[(&ClientShellWorkspace, &str)],
-    order: AgentListOrder<'_>,
-) -> Vec<String> {
-    let name = |agent: &ClientShellAgent| {
-        super::agent_filter::space_name(spaces, &agent.workspace_id).to_owned()
-    };
-    let kept = |agent: &&ClientShellAgent| {
-        order.space.is_none_or(|space| {
-            super::agent_filter::space_name(spaces, &agent.workspace_id) == space
-        })
-    };
-    let asleep =
-        |agent: &ClientShellAgent| agent.agent_status == super::status::AgentStatus::Hibernated;
-    let viewed = snapshot.agent_view_label.is_some();
-    let mut agents = if viewed {
-        snapshot
-            .agent_order
-            .iter()
-            .filter_map(|pane_id| {
-                snapshot
-                    .agents
-                    .iter()
-                    .find(|agent| agent.pane_id == pane_id.as_str())
-            })
-            .filter(kept)
-            .collect::<Vec<_>>()
-    } else {
-        snapshot.agents.iter().filter(kept).collect::<Vec<_>>()
-    };
-    let folded = |agents: &mut Vec<&ClientShellAgent>| {
-        if let Some(collapsed) = order.collapsed.filter(|collapsed| !collapsed.is_empty()) {
-            agents.retain(|agent| !collapsed.contains(&name(agent)));
-        }
-    };
-    if order.tree {
-        folded(&mut agents);
-        let urgency = urgency_by_pane(&snapshot.agents);
-        let rank = |agent: &ClientShellAgent| {
-            let space = super::agent_filter::space_name(spaces, &agent.workspace_id);
-            spaces
-                .iter()
-                .position(|(_, name)| *name == space)
-                .unwrap_or(usize::MAX)
-        };
-        agents.sort_by_key(|agent| {
-            (
-                rank(agent),
-                asleep(agent),
-                std::cmp::Reverse(urgency.of(&agent.pane_id)),
-            )
-        });
-    } else if !viewed {
-        match order.sort {
-            crate::config::AgentPanelSortConfig::Priority => {
-                let urgency = urgency_by_pane(&snapshot.agents);
-                agents.sort_by_key(|agent| {
-                    (
-                        asleep(agent),
-                        std::cmp::Reverse(urgency.of(&agent.pane_id)),
-                        std::cmp::Reverse(agent.state_change_seq),
-                    )
-                });
-            }
-            crate::config::AgentPanelSortConfig::Spaces if order.space.is_none() => {
-                let ranks = super::agent_groups::first_appearance_ranks(
-                    agents.iter().map(|agent| name(agent)),
-                );
-                if agents.iter().any(|agent| asleep(agent)) {
-                    // Hibernated agents sit after the running ones of
-                    // their own space; the spaces keep their order.
-                    let mut ranked = std::mem::take(&mut agents)
-                        .into_iter()
-                        .zip(ranks)
-                        .collect::<Vec<_>>();
-                    ranked.sort_by_key(|(agent, rank)| (*rank, asleep(agent)));
-                    agents = ranked.into_iter().map(|(agent, _)| agent).collect();
-                } else {
-                    super::agent_groups::gather_by_rank(&mut agents, ranks);
-                }
-                // One space draws no header, so nothing there could be unfolded again.
-                if !super::agent_groups::group_starts(agents.iter().map(|agent| name(agent)))
-                    .is_empty()
-                {
-                    folded(&mut agents);
-                }
-            }
-            crate::config::AgentPanelSortConfig::Spaces => {}
-        }
-    }
-    agents
-        .into_iter()
-        .map(|agent| agent.pane_id.clone())
-        .collect()
-}
-
-// One argument over the lint's limit: the folds join the source's list.
+// One argument over the lint's limit: the fold set joins the source's list.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn render_agent_panel(
     buffer: &mut Buffer,
     area: Rect,
-    endpoint_id: &ClientEndpointId,
     snapshot: &ClientShellSnapshot,
     config: &super::ClientShellConfig,
-    folds: AgentFolds<'_>,
+    folded: &std::collections::HashSet<String>,
+    agent_scroll: &mut usize,
+    reveal_focused_agent: &mut bool,
+    hits: &mut ShellHitMap,
+) {
+    render_agent_panel_with_folds(
+        buffer,
+        area,
+        snapshot,
+        config,
+        &super::agent_folds::AgentFolds::from_local(folded),
+        agent_scroll,
+        reveal_focused_agent,
+        hits,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_agent_panel_with_folds(
+    buffer: &mut Buffer,
+    area: Rect,
+    snapshot: &ClientShellSnapshot,
+    config: &super::ClientShellConfig,
+    folds: &super::agent_folds::AgentFolds<'_>,
     agent_scroll: &mut usize,
     reveal_focused_agent: &mut bool,
     hits: &mut ShellHitMap,
@@ -193,10 +68,12 @@ pub(crate) fn render_agent_panel(
     } else {
         super::agent_filter::space_labels(snapshot)
     };
+    // A single machine's panel is the local one's.
+    let endpoint_id = &ClientEndpointId::Local;
     let filter = folds
         .filter
         .filter(|filter| filter.space_among(endpoint_id, &spaces).is_some());
-    let list_offset = super::agent_filter::render_chips(
+    let header_rows = super::agent_filter::render_chips(
         buffer,
         area,
         super::agent_filter::AGENT_PANEL_TITLE_ROWS,
@@ -205,17 +82,19 @@ pub(crate) fn render_agent_panel(
         config,
         hits,
     );
-    let rows = panel_rows_among(snapshot, config, endpoint_id, folds, &spaces);
+    let rows = super::agent_rows::panel_rows_among(snapshot, config, folds, &spaces);
     let target = std::mem::take(reveal_focused_agent)
         .then(|| {
             rows.iter()
                 .position(|row| matches!(row, PanelRow::Agent(agent) if agent.focused))
+                .or_else(|| rows.iter().position(PanelRow::encloses_focused))
         })
         .flatten();
     render_agent_list(
         buffer,
         area,
-        list_offset,
+        header_rows,
+        config.agents.row_gap,
         &rows,
         (snapshot.agent_view_label.is_some() || filter.is_some()).then_some(" no matching agents"),
         config,
@@ -223,18 +102,26 @@ pub(crate) fn render_agent_panel(
         hits,
         target,
         PanelRow::lines,
-        PanelRow::status,
+        PanelRow::kind,
         |buffer, rect, row, hits| match row {
-            PanelRow::Space(header) => {
-                if let Some(toggle) = render_space_header(buffer, rect, header, config) {
-                    hits.extra
-                        .agent_space_headers
-                        .push((toggle, header.space.clone()));
-                }
-            }
             PanelRow::Agent(row) => {
+                if config.mouse_capture
+                    && row.parent_toggle.is_some()
+                    && let Some(toggle) = super::agent_rows::helper_toggle_rect(rect)
+                {
+                    hits.extra.agent_helper_toggles.push((
+                        toggle,
+                        ClientEndpointId::Local,
+                        row.pane_id.clone(),
+                    ));
+                }
                 hits.agents.push((rect, row.pane_id.clone()));
                 hits.extra.agent_ages_shown |= render_agent_row(buffer, rect, row, config);
+            }
+            other => {
+                super::sidebar_compact_chrome::render_panel_row_chrome(
+                    buffer, rect, other, config, hits,
+                );
             }
         },
     );
@@ -304,12 +191,16 @@ pub(crate) fn render_agent_panel_header(
     true
 }
 
-// Keep the pinned source renderer signature for later ports.
+/// Draws the list under a panel's `header_rows`, with `row_gap` blank lines
+/// between agents (space headers keep their own distance, see
+/// `agent_groups::gap_between`), and under a list that does not fit, what is
+/// out of view.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_agent_list<T>(
     buffer: &mut Buffer,
     area: Rect,
-    list_offset: u16,
+    header_rows: u16,
+    row_gap: u16,
     rows: &[T],
     empty_message: Option<&str>,
     config: &super::ClientShellConfig,
@@ -317,15 +208,14 @@ pub(crate) fn render_agent_list<T>(
     hits: &mut ShellHitMap,
     reveal: Option<usize>,
     row_lines: impl Fn(&T) -> usize,
-    // An agent's status; `None` for a space header.
-    status_of: impl Fn(&T) -> Option<AgentStatus>,
+    row_kind: impl Fn(&T) -> RowKind,
     mut render_row: impl FnMut(&mut Buffer, Rect, &T, &mut ShellHitMap),
 ) {
     let mut body = Rect::new(
         area.x,
-        area.y.saturating_add(list_offset),
+        area.y.saturating_add(header_rows),
         area.width,
-        area.height.saturating_sub(list_offset),
+        area.height.saturating_sub(header_rows),
     );
     hits.agent_body = body;
     if body.is_empty() || rows.is_empty() {
@@ -355,14 +245,17 @@ pub(crate) fn render_agent_list<T>(
         .map(|(index, row)| {
             rows.get(index + 1).map_or(0, |next| {
                 super::agent_groups::gap_between(
-                    status_of(row).is_none(),
-                    status_of(next).is_none(),
-                    config.agents.row_gap,
+                    row_kind(row) == RowKind::Header,
+                    row_kind(next) == RowKind::Header,
+                    row_gap,
                 )
             })
         })
         .collect::<Vec<_>>();
-    let hint = super::scroll_hint::reserve(&mut body, &row_heights, &gaps);
+    // The compact sidebar spends no line on it.
+    let hint = (!config.compact_sidebar)
+        .then(|| super::scroll_hint::reserve(&mut body, &row_heights, &gaps))
+        .flatten();
     if let Some(target) = reveal {
         *agent_scroll = super::scroll::list_scroll_start_to_reveal(
             &row_heights,
@@ -387,7 +280,14 @@ pub(crate) fn render_agent_list<T>(
         if y.saturating_add(height) > body.bottom() {
             break;
         }
-        let rect = Rect::new(body.x, y, content_width, height);
+        let mut rect = Rect::new(body.x, y, content_width, height);
+        if !config.compact_sidebar
+            && row_kind(row) == RowKind::Header
+            && rect.bottom() == area.bottom()
+        {
+            // The end of the sidebar's last line is its own fold control.
+            rect.width = rect.width.saturating_sub(2);
+        }
         render_row(buffer, rect, row, hits);
         y = y.saturating_add(height).saturating_add(gaps[index]);
     }
@@ -398,7 +298,13 @@ pub(crate) fn render_agent_list<T>(
         super::scroll::render_list_scrollbar(buffer, track, metrics, &config.palette);
     }
     if let Some(hint) = hint {
-        let statuses = rows.iter().map(status_of).collect::<Vec<_>>();
+        let statuses = rows
+            .iter()
+            .map(|row| match row_kind(row) {
+                RowKind::Agent(status) => Some(status),
+                RowKind::Header | RowKind::Note => None,
+            })
+            .collect::<Vec<_>>();
         super::scroll_hint::render(buffer, hint, &statuses, metrics, config);
     }
 }

@@ -4,21 +4,26 @@
 use super::*;
 impl Pane {
     /// Opens a fresh attach for `spec` at the next generation.
-    /// `resumed` marks wire recovery (no fresh ownership activity);
-    /// `attempts` carries the backoff count a Down retry accumulated.
+    /// `intent` separates wire recovery (cold history replay) from attach
+    /// size-claiming intent (`resumed` on the wire); `attempts` carries the
+    /// backoff count a Down retry accumulated.
     /// A new incarnation drops `Encoded` leftovers — bytes bound to a
     /// dead wire are never replayed; `Key`/`Paste` re-encode fresh.
-    pub(super) fn spawn(&mut self, spec: Spec, resumed: bool, attempts: u32) {
+    pub(super) fn spawn(&mut self, spec: Spec, intent: OpenIntent, attempts: u32) {
+        // A fresh attach starts a fresh wire: any held synchronized frame
+        // belonged to the previous wire and must never paint here.
+        self.sync_output.clear();
         // A screen handed over in this tick is installed first: the
         // retained paint stays on screen while the attach opens, and it
         // decides whether this open may ask for the screen alone.
         if let Some(retained) = self.retained.take() {
             self.install_retained(retained);
         }
-        // A resumed wire may have missed bytes: never continue a cached
-        // VT across one.
-        let expected = self.warm_expect.take().filter(|_| !resumed);
-        let installed = !resumed && self.vt_current && self.vt.is_some();
+        // Only wire recovery may have missed bytes: passive fresh attaches
+        // continue a live cached VT just like claiming fresh attaches.
+        let allow_warm = intent.wire == WireOpen::Fresh;
+        let expected = self.warm_expect.take().filter(|_| allow_warm);
+        let installed = allow_warm && self.vt_current && self.vt.is_some();
         self.await_warm = installed || expected.is_some();
         self.warm_expect = expected;
         // All visible panes share an event channel; a wire identity is
@@ -40,6 +45,7 @@ impl Pane {
             terminal: spec.terminal.clone(),
             observe: spec.role == Role::Observe,
             resize_notifications: true,
+            size_control: true,
             quiet_human_release: spec.role == Role::Active,
             // A size holder discards wire DATA at the actor — paying for
             // serialized scrollback on its attach is pure waste. A warm
@@ -57,7 +63,7 @@ impl Pane {
             } else {
                 None
             },
-            resumed,
+            resumed: intent.size == SizeIntent::Passive,
             caller: None,
         };
         let generation = self.generation;
@@ -66,6 +72,7 @@ impl Pane {
         let (out, out_rx) = mpsc::channel(OUT_QUEUE);
         let paced = self.pacing.subscribe();
         self.sync_pacing();
+        let requested_history = params.history;
         let task = tokio::spawn(tasks::attach_task_paced(
             open, params, spec.role, generation, ev, paced,
         ));
@@ -76,8 +83,9 @@ impl Pane {
             out,
             out_rx,
             attempts,
-            resumed,
+            intent,
             requested_grid: (cols, rows),
+            requested_history,
         };
     }
 
@@ -134,6 +142,14 @@ impl Pane {
                     self.record_dispatch(id);
                 }
                 if let Pending::Control(out) = item {
+                    match out {
+                        Out::Resize(cols, rows) => {
+                            live.registered_grid = (cols, rows);
+                            live.size_owned = true;
+                        }
+                        Out::Focus(focused) => live.positive_focus_sent = focused,
+                        _ => {}
+                    }
                     pending_input.push_back(out);
                     continue;
                 }
@@ -141,6 +157,19 @@ impl Pane {
                 live.held.track(&item);
                 match input::encode_pending(&vt, &item) {
                     Ok(bytes) if !bytes.is_empty() => {
+                        let claiming = !Out::is_release(&item);
+                        if claiming
+                            && (live.registered_grid != self.allocated
+                                || (!live.size_owned && live.core_grid != self.allocated))
+                        {
+                            pending_input
+                                .push_back(Out::Resize(self.allocated.0, self.allocated.1));
+                            live.registered_grid = self.allocated;
+                            live.size_owned = true;
+                        }
+                        if claiming {
+                            live.size_owned = true;
+                        }
                         pending_input.push_back(Out::human(&item, bytes))
                     }
                     Ok(_) => {}
@@ -148,7 +177,7 @@ impl Pane {
                 }
             }
             self.pending_bytes = 0;
-            if live.spec.role == Role::Active {
+            if live.spec.role == Role::Active && (live.size_owned || live.positive_focus_sent) {
                 pending_input.push_back(Out::Focus(false));
             }
             let route = self.generation;
@@ -161,6 +190,7 @@ impl Pane {
                 vt,
                 pending_input,
                 pending_reply: live.pending_reply,
+                writer_progress: live.writer_progress,
                 reader: live.reader,
                 writer: live.writer,
             });
@@ -294,32 +324,6 @@ impl Pane {
         pending_queue::record_dispatch(&mut self.dispatched, id, self.generation);
     }
 
-    /// The pane's allocated inner area changed (window resize, sidebar
-    /// toggle). Active input and silent size holders may ask the core to match; a
-    /// dropped send stays pending — never marked, never applied locally.
-    pub fn allocated(&mut self, cols: u16, rows: u16) {
-        if self.allocated == (cols, rows) {
-            return;
-        }
-        if !matches!(self.state, State::Live(_)) {
-            self.allocation_changed_disconnected = true;
-        }
-        self.allocated = (cols, rows);
-        let State::Live(live) = &mut self.state else {
-            return; // the spec change lands in the next attach's params
-        };
-        if live.spec.role == Role::Observe {
-            return;
-        }
-        live.desired_size = Some((cols, rows));
-        self.push_controls();
-    }
-
-    /// The last layout allocation reported to this pane.
-    pub(crate) fn allocated_size(&self) -> (u16, u16) {
-        self.allocated
-    }
-
     /// The live writer's queue has no room: nothing more reaches the
     /// wire until the writer task has run.
     pub(crate) fn writer_full(&self) -> bool {
@@ -328,6 +332,19 @@ impl Pane {
 
     /// Test-only: a semantic paste is queued for the wire — controls
     /// may sit ahead of it, so the whole queue is scanned.
+    #[cfg(test)]
+    pub(crate) fn pending_encoded(&self) -> Vec<u8> {
+        self.pending
+            .iter()
+            .filter_map(|item| match item {
+                Pending::Encoded(bytes, ..) => Some(bytes.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn pending_has_paste(&self) -> bool {
         self.pending
@@ -378,12 +395,15 @@ impl Pane {
     /// which the VT reads as "pin the buffer top" — the pane would
     /// then draw the oldest lines while the tail keeps scrolling.
     /// A key into a fresh popup lands exactly there.
-    pub(crate) fn reset_scroll(&mut self) {
+    pub(crate) fn reset_scroll(&mut self) -> bool {
         if self.spec().is_some_and(|spec| spec.role == Role::Active)
             && let Some(vt) = self.vt.as_mut()
         {
+            let before = vt.scrollbar();
             vt.scroll_to_bottom();
+            return vt.scrollbar() != before;
         }
+        false
     }
 
     pub(super) fn push_pending(&mut self, item: Pending) -> bool {
@@ -407,20 +427,5 @@ impl Pane {
         self.pending.push_back(item);
         self.flush_pending();
         true
-    }
-
-    /// Outer-terminal focus changed — a real event, never synthetic.
-    /// Only the focused (active) attach reports it; observers can't.
-    pub fn focused(&mut self, focused: bool) {
-        self.outer_focus = Some(focused);
-        if !matches!(self.state, State::Live(_)) {
-            self.focus_changed_disconnected = true;
-        }
-        if let State::Live(live) = &mut self.state
-            && live.spec.role == Role::Active
-        {
-            live.desired_focus = Some(focused);
-            self.push_controls();
-        }
     }
 }

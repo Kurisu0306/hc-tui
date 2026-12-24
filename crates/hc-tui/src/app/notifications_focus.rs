@@ -38,6 +38,7 @@ impl App {
             && self.view.inventory.get(&pane_id).is_some()
         {
             self.focused = Some(pane_id);
+            self.sizing.authorize_local_focus();
             self.refresh_projection();
             self.mark_active_seen();
             self.persist_focus();

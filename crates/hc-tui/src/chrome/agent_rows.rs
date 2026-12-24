@@ -11,6 +11,7 @@ use ratatui::{
 };
 
 use super::agent_folds::AgentFolds;
+use super::agent_helper_folds::{FoldInput, FoldedEntry, fold_panel_entries};
 use super::agent_worker_names::{WorkerNaming, worker_naming};
 use super::agents::{AgentListOrder, ordered_agent_pane_ids_among};
 use super::render::{display_width, put_text};
@@ -35,6 +36,12 @@ pub(crate) struct AgentRow {
     /// started from, `true` when a later sibling follows at that level.
     /// Empty for an ordinary row. See `agent_nesting::levels_by_group`.
     pub levels: Vec<bool>,
+    /// `Some(true)` on an expanded parent (`▾`), `Some(false)` on a folded
+    /// parent whose helpers are all `Blocked` (`▸`).
+    pub parent_toggle: Option<bool>,
+    /// `true` when this folded parent hides the focused agent.
+    pub hides_focused: bool,
+    pub compact: bool,
 }
 
 impl AgentRow {
@@ -59,13 +66,30 @@ impl AgentRow {
 
 /// The header of one space's agents in a grouped list.
 pub(crate) struct SpaceHeader {
+    /// What the header shows: the space name, with its machine in a list
+    /// across machines.
     pub label: String,
     /// The space name the header folds.
     pub space: String,
+    /// The first space of that name.
+    pub workspace_id: String,
     /// The space's agents are folded away.
     pub collapsed: bool,
     /// Agents in the space, shown while they are folded away.
     pub agents: usize,
+    /// The space is collapsed and holds the focused agent.
+    pub contains_focused: bool,
+}
+
+/// What an entry of an agents list is, for the space around it and the
+/// count of what is out of view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowKind {
+    /// A header over the agents that follow.
+    Header,
+    Agent(AgentStatus),
+    /// A line about agents that are not listed.
+    Note,
 }
 
 /// One entry of the agents panel: an agent, or (grouped by space) the
@@ -73,34 +97,74 @@ pub(crate) struct SpaceHeader {
 pub(crate) enum PanelRow {
     Space(SpaceHeader),
     Agent(AgentRow),
+    HelperSummary {
+        endpoint_id: ClientEndpointId,
+        parent_pane_id: String,
+        hidden_count: usize,
+        levels: Vec<bool>,
+    },
+    PinnedHeader {
+        count: usize,
+        expanded: bool,
+        contains_focused: bool,
+    },
+    IdleHeader {
+        count: usize,
+        expanded: bool,
+        contains_focused: bool,
+    },
 }
 
 impl PanelRow {
     pub(super) fn lines(&self) -> usize {
         match self {
-            PanelRow::Space(_) => 1,
-            PanelRow::Agent(row) => row.rows.len(),
+            PanelRow::Agent(row) if !row.compact => row.rows.len(),
+            _ => 1,
         }
     }
 
-    /// The agent's status; `None` for a header.
-    pub(super) fn status(&self) -> Option<AgentStatus> {
+    pub(super) fn kind(&self) -> RowKind {
         match self {
-            PanelRow::Space(_) => None,
-            PanelRow::Agent(row) => Some(row.status),
+            PanelRow::Space(_) | PanelRow::PinnedHeader { .. } | PanelRow::IdleHeader { .. } => {
+                RowKind::Header
+            }
+            PanelRow::Agent(row) => RowKind::Agent(row.status),
+            PanelRow::HelperSummary { .. } => RowKind::Note,
+        }
+    }
+
+    pub(crate) fn encloses_focused(&self) -> bool {
+        match self {
+            PanelRow::Space(header) => header.contains_focused,
+            PanelRow::PinnedHeader {
+                contains_focused, ..
+            }
+            | PanelRow::IdleHeader {
+                contains_focused, ..
+            } => *contains_focused,
+            PanelRow::Agent(row) => row.hides_focused,
+            PanelRow::HelperSummary { .. } => false,
         }
     }
 }
 
-/// The panel's entries for the machine `endpoint_id`. See `panel_rows_among`.
+#[cfg(test)]
 pub(crate) fn panel_rows(
     snapshot: &ClientShellSnapshot,
     config: &super::ClientShellConfig,
-    endpoint_id: &ClientEndpointId,
-    folds: AgentFolds<'_>,
+    folded: &std::collections::HashSet<String>,
+) -> Vec<PanelRow> {
+    panel_rows_with_folds(snapshot, config, &AgentFolds::from_local(folded))
+}
+
+/// The panel's entries for a single machine. See `panel_rows_among`.
+pub(crate) fn panel_rows_with_folds(
+    snapshot: &ClientShellSnapshot,
+    config: &super::ClientShellConfig,
+    folds: &AgentFolds<'_>,
 ) -> Vec<PanelRow> {
     let spaces = super::agent_filter::space_labels(snapshot);
-    panel_rows_among(snapshot, config, endpoint_id, folds, &spaces)
+    panel_rows_among(snapshot, config, folds, &spaces)
 }
 
 /// The panel's entries. Sorted by space, with `agent_panel_space_headers`
@@ -116,14 +180,12 @@ pub(crate) fn panel_rows(
 pub(crate) fn panel_rows_among(
     snapshot: &ClientShellSnapshot,
     config: &super::ClientShellConfig,
-    endpoint_id: &ClientEndpointId,
-    folds: AgentFolds<'_>,
+    folds: &AgentFolds<'_>,
     spaces: &[(&ClientShellWorkspace, &str)],
 ) -> Vec<PanelRow> {
-    let view_label = snapshot.agent_view_label.as_deref();
     let filter = folds
         .filter
-        .and_then(|filter| filter.space_among(endpoint_id, spaces));
+        .and_then(|filter| filter.space_among(&ClientEndpointId::Local, spaces));
     let ordered = ordered_agent_pane_ids_among(
         snapshot,
         spaces,
@@ -134,95 +196,122 @@ pub(crate) fn panel_rows_among(
             tree: false,
         },
     );
-    let levels = if super::agent_folds::agent_panel_nests_workers(config, view_label) {
-        grouped_levels(snapshot, &ordered)
-    } else {
-        vec![Vec::new(); ordered.len()]
-    };
-    let mut agents = ordered
+    let now_ms = super::agent_age::unix_ms_now();
+    let mut inputs = Vec::with_capacity(ordered.len());
+    let mut agents = Vec::with_capacity(ordered.len());
+    for pane_id in &ordered {
+        let Some(agent) = snapshot
+            .agents
+            .iter()
+            .find(|agent| agent.pane_id == *pane_id)
+        else {
+            continue;
+        };
+        let Some(row) = agent_row_at(snapshot, pane_id, config, None, now_ms) else {
+            continue;
+        };
+        inputs.push(FoldInput {
+            endpoint_id: ClientEndpointId::Local,
+            workspace_id: agent.workspace_id.as_str(),
+            space_label: Some(super::agent_filter::space_name(spaces, &agent.workspace_id)),
+            pane_id: agent.pane_id.as_str(),
+            parent: agent.parent.as_deref(),
+            status: agent.agent_status,
+            focused: agent.focused,
+        });
+        agents.push(Some(row));
+    }
+    // Whether something above the row already names its space.
+    let mut space_named = filter.is_some();
+    fold_panel_entries(&inputs, snapshot.agent_view_label.as_deref(), config, folds)
         .into_iter()
-        .zip(levels)
-        .filter_map(|(pane_id, levels)| {
-            let mut row = agent_row(snapshot, &pane_id, config, None)?;
-            row.levels = levels;
-            Some(row)
-        })
-        .collect::<Vec<_>>();
-    let name =
-        |row: &AgentRow| super::agent_filter::space_name(spaces, &row.workspace_id).to_owned();
-    let starts = if filter.is_none() && super::agent_folds::agent_panel_grouped(config, view_label)
-    {
-        super::agent_groups::group_starts(agents.iter().map(name))
-    } else {
-        Vec::new()
-    };
-    if filter.is_some() || !starts.is_empty() {
-        agents.iter_mut().for_each(AgentRow::drop_space_only_rows);
-    }
-    if starts.is_empty() {
-        return agents.into_iter().map(PanelRow::Agent).collect();
-    }
-    let mut rows = Vec::with_capacity(agents.len() + 2);
-    let mut collapsed = false;
-    for (index, row) in agents.into_iter().enumerate() {
-        if starts[index] {
-            let space = name(&row);
-            collapsed = folds.is_folded(endpoint_id, &space);
-            rows.push(PanelRow::Space(SpaceHeader {
-                label: space.clone(),
-                space,
+        .filter_map(|entry| match entry {
+            FoldedEntry::Space {
+                workspace_id,
+                label,
                 collapsed,
-                agents: 1 + starts[index + 1..]
-                    .iter()
-                    .take_while(|start| !**start)
-                    .count(),
-            }));
-        }
-        if !collapsed {
-            rows.push(PanelRow::Agent(row));
-        }
-    }
-    rows
-}
-
-/// The tree lines of each of `ordered` (pane ids in display order) under
-/// the space it belongs to. A pane without an agent row or space would be
-/// skipped by the panel, so it also breaks any nesting around it.
-fn grouped_levels(snapshot: &ClientShellSnapshot, ordered: &[String]) -> Vec<Vec<bool>> {
-    let rows = ordered
-        .iter()
-        .map(|pane_id| {
-            let agent = snapshot
-                .agents
-                .iter()
-                .find(|agent| agent.pane_id == *pane_id);
-            (
-                agent.map(|agent| agent.workspace_id.as_str()),
-                pane_id.as_str(),
-                agent.and_then(|agent| agent.parent.as_deref()),
-            )
+                count,
+                contains_focused,
+                ..
+            } => {
+                space_named = true;
+                Some(PanelRow::Space(SpaceHeader {
+                    label: label.clone(),
+                    space: label,
+                    workspace_id,
+                    collapsed,
+                    agents: count,
+                    contains_focused,
+                }))
+            }
+            FoldedEntry::Agent {
+                input_index,
+                levels,
+                parent_toggle,
+                hides_focused,
+            } => {
+                let mut row = agents[input_index].take()?;
+                row.levels = levels;
+                row.parent_toggle = parent_toggle;
+                row.hides_focused = hides_focused;
+                if space_named {
+                    row.drop_space_only_rows();
+                }
+                Some(PanelRow::Agent(row))
+            }
+            FoldedEntry::HelperSummary {
+                endpoint_id,
+                parent_pane_id,
+                hidden_count,
+                levels,
+            } => Some(PanelRow::HelperSummary {
+                endpoint_id,
+                parent_pane_id,
+                hidden_count,
+                levels,
+            }),
+            FoldedEntry::PinnedHeader {
+                count,
+                expanded,
+                contains_focused,
+            } => Some(PanelRow::PinnedHeader {
+                count,
+                expanded,
+                contains_focused,
+            }),
+            FoldedEntry::IdleHeader {
+                count,
+                expanded,
+                contains_focused,
+            } => {
+                space_named = filter.is_some();
+                Some(PanelRow::IdleHeader {
+                    count,
+                    expanded,
+                    contains_focused,
+                })
+            }
         })
-        .collect::<Vec<_>>();
-    super::agent_nesting::levels_by_group(&rows)
+        .collect()
 }
 
-/// A space header: the space's name, and at the right edge the control that
-/// folds its agents away, `▾`, or brings them back, with their count,
-/// `3 ▸`. Returns the control's hit area; the rest of the header only names
-/// its space.
+/// A group's header: its name, and at the right edge the control that folds
+/// its agents away, `▾`, or brings them back, with their count, `3 ▸`.
+/// Returns the control's hit area; the rest of a space's header only names
+/// the space.
 pub(crate) fn render_space_header(
     buffer: &mut Buffer,
     rect: Rect,
-    header: &SpaceHeader,
+    label: &str,
+    folded: Option<usize>,
     config: &super::ClientShellConfig,
 ) -> Option<Rect> {
     if rect.is_empty() {
         return None;
     }
-    let control = if header.collapsed {
-        format!("{} ▸", header.agents)
-    } else {
-        "▾".to_owned()
+    let control = match folded {
+        Some(agents) => format!("{agents} ▸"),
+        None => "▾".to_owned(),
     };
     let control_width = display_width(&control).saturating_add(1).min(rect.width);
     put_text(
@@ -230,7 +319,7 @@ pub(crate) fn render_space_header(
         rect.x.saturating_add(1),
         rect.y,
         rect.width.saturating_sub(1 + control_width),
-        &header.label,
+        label,
         Style::default()
             .fg(config.palette.overlay0)
             .add_modifier(Modifier::BOLD),
@@ -249,6 +338,21 @@ pub(crate) fn render_space_header(
         .then(|| Rect::new(rect.right() - control_width, rect.y, control_width, 1))
 }
 
+/// The header of the `pinned` or `idle` group, drawn as a space's is. The
+/// whole line folds it. Returns that line's hit area.
+pub(super) fn render_section_header(
+    buffer: &mut Buffer,
+    rect: Rect,
+    label: &str,
+    count: usize,
+    expanded: bool,
+    config: &super::ClientShellConfig,
+) -> Option<Rect> {
+    render_space_header(buffer, rect, label, (!expanded).then_some(count), config)
+        .map(|_| Rect::new(rect.x, rect.y, rect.width, 1))
+}
+
+#[cfg(test)]
 pub(crate) fn agent_row(
     snapshot: &ClientShellSnapshot,
     pane_id: &str,
@@ -334,7 +438,6 @@ pub(crate) fn agent_row_at(
     let rows = tokens::agent_rows(
         &config.agents,
         tokens::AgentTokenContext {
-            reason: agent.reason.as_deref(),
             machine,
             workspace: naming.workspace.unwrap_or(&workspace.label),
             tab: tab_label.filter(|_| !naming.hide_tab),
@@ -350,6 +453,8 @@ pub(crate) fn agent_row_at(
                 .pane_and_titles
                 .or(agent.terminal_title_stripped.as_deref()),
             canonical_agent,
+            reason: agent.reason.as_deref(),
+            status_message: agent.status_msg.as_deref(),
             tokens: &tokens,
         },
         state_text,
@@ -358,121 +463,46 @@ pub(crate) fn agent_row_at(
         pane_id: agent.pane_id.clone(),
         workspace_id: agent.workspace_id.clone(),
         age: agent
-            .state_changed_at_ms
+            .status_ms
             .map(|changed_at| super::agent_age::age_label(changed_at, now_ms)),
         names_space: naming.workspace.is_none(),
         status: agent.agent_status,
         focused: agent.focused,
         rows,
         levels: Vec::new(),
+        parent_toggle: None,
+        hides_focused: false,
+        compact: config.compact_sidebar,
     })
 }
 
-/// Draws one agent row and reports whether it shows the agent's state age.
-pub(crate) fn render_agent_row(
-    buffer: &mut Buffer,
-    rect: Rect,
-    row: &AgentRow,
-    config: &super::ClientShellConfig,
-) -> bool {
-    let palette = &config.palette;
-    let row_style = if row.focused {
-        Style::default().bg(palette.active_row_bg)
-    } else {
-        Style::default()
-    };
-    let name_style = if row.focused {
-        Style::default()
-            .fg(palette.text)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default()
-            .fg(palette.subtext0)
-            .add_modifier(Modifier::BOLD)
-    };
-    let status_style = Style::default().fg(status_color(row.status, palette));
-    let secondary = Style::default().fg(palette.overlay0);
-    // A title that leads the row is the agent's name in the list, so it stands out from the
-    // line under it.
-    let title_style = if row.focused {
-        name_style
-    } else {
-        Style::default().fg(palette.subtext0)
-    };
-    let icon = (
-        status_icon(row.status, config.status_indicators),
-        Style::default().fg(status_color(row.status, palette)),
-    );
-    let rows = if row.rows.is_empty() {
-        vec![vec![ResolvedToken {
-            kind: ResolvedTokenKind::StateIcon,
-            style: Default::default(),
-        }]]
-    } else {
-        row.rows.clone()
-    };
-    // The age sits at the right edge of the first line, and only where the
-    // text beside it keeps a readable width.
-    let first_indent = 1 + super::agent_nesting::tree_lines(&row.levels, true)
-        .chars()
-        .count() as u16;
-    let age = row.age.as_deref().filter(|age| {
-        let reserved = display_width(age) + 1;
-        rect.height > 0
-            && rect.width >= first_indent + reserved + super::agent_age::AGE_MIN_TEXT_WIDTH
-    });
-    for (index, tokens) in rows.iter().take(rect.height as usize).enumerate() {
-        // A nested row hangs under its parent's: the tree lines of its
-        // levels come first, and the text starts where it would without them.
-        let lines = super::agent_nesting::tree_lines(&row.levels, index == 0);
-        let indent = 1 + lines.chars().count();
-        let reserved = age
-            .filter(|_| index == 0)
-            .map_or(0, |age| display_width(age) + 1);
-        let mut spans = vec![ratatui::text::Span::raw(" ")];
-        if row.levels.is_empty() {
-            // An ordinary row's indent stays unstyled, as before nesting.
-            spans.push(ratatui::text::Span::raw(lines));
-        } else {
-            spans.push(ratatui::text::Span::styled(lines, secondary));
-        }
-        spans.extend(resolved_token_spans(
-            tokens,
-            icon,
-            status_style,
-            name_style,
-            secondary,
-            if index == 0 { title_style } else { secondary },
-            palette,
-            rect.width.saturating_sub(indent as u16 + reserved) as usize,
-        ));
-        Paragraph::new(Line::from(spans)).style(row_style).render(
-            Rect::new(rect.x, rect.y + index as u16, rect.width, 1),
-            buffer,
-        );
-    }
-    if let Some(age) = age {
-        let width = display_width(age);
-        put_text(
-            buffer,
-            rect.right().saturating_sub(width),
-            rect.y,
-            width,
-            age,
-            secondary,
-        );
-    }
-    age.is_some()
+pub(super) fn helper_toggle_rect(rect: Rect) -> Option<Rect> {
+    (rect.height > 0 && rect.width >= 3).then(|| Rect::new(rect.right() - 2, rect.y, 2, 1))
 }
 
-fn sidebar_status_text(status: AgentStatus) -> &'static str {
-    match status {
-        AgentStatus::Blocked => "blocked",
-        AgentStatus::Error => "error",
-        AgentStatus::Done => "done",
-        AgentStatus::Working => "working",
-        AgentStatus::Waiting => "waiting",
-        AgentStatus::Idle | AgentStatus::Unknown => "idle",
-        AgentStatus::Hibernated => "hibernated",
-    }
+pub(super) fn render_helper_summary(
+    buffer: &mut Buffer,
+    rect: Rect,
+    hidden_count: usize,
+    levels: &[bool],
+    config: &super::ClientShellConfig,
+) {
+    let secondary = Style::default().fg(config.palette.overlay0);
+    let tree = super::agent_nesting::tree_lines(levels, true);
+    let noun = if hidden_count == 1 {
+        "helper"
+    } else {
+        "helpers"
+    };
+    let spans = vec![
+        ratatui::text::Span::raw(" "),
+        ratatui::text::Span::styled(tree, secondary),
+        ratatui::text::Span::styled(format!("▸ +{hidden_count} {noun}"), secondary),
+    ];
+    Paragraph::new(Line::from(spans)).render(Rect::new(rect.x, rect.y, rect.width, 1), buffer);
 }
+
+#[path = "agent_row_render.rs"]
+mod row_render;
+pub(crate) use row_render::render_agent_row;
+use row_render::sidebar_status_text;

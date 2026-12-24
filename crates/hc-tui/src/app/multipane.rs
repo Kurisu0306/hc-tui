@@ -7,7 +7,7 @@ use hc_proto::client::Output;
 
 /// The current tab is pinned; retain at most this many off-tab VTs. Every
 /// cached VT wire is observe-only. Scrollback remains bounded per Pane.
-pub(super) const RECENT_PANES: usize = 32;
+pub(super) const RECENT_PANES: usize = 64;
 
 /// An event routed to a pane the frame can show. A `RouteClosed`
 /// without error retires a drained wire — bookkeeping only — and a
@@ -23,6 +23,25 @@ fn visible_pane_event(pane: &mut pane::Pane, event: PaneEv, now: Instant) -> boo
             let before = (pane.input_backlog(), pane.notice().is_some());
             pane.on_event(event, now);
             (pane.input_backlog(), pane.notice().is_some()) != before
+        }
+        PaneEv::Out {
+            out: Output::Data(_),
+            ..
+        } => {
+            let before = (
+                pane.is_painted(),
+                pane.vt_ref().map(hc_vt::Vt::id),
+                pane.notice().is_some(),
+                pane.has_vt_error(),
+            );
+            let applied = pane.on_event_applied(event, now);
+            let after = (
+                pane.is_painted(),
+                pane.vt_ref().map(hc_vt::Vt::id),
+                pane.notice().is_some(),
+                pane.has_vt_error(),
+            );
+            applied || before != after
         }
         _ => {
             pane.on_event(event, now);
@@ -63,13 +82,16 @@ impl App {
         }
     }
 
-    pub(super) fn reset_displayed_scroll(&mut self) {
+    pub(super) fn reset_displayed_scroll(&mut self) -> bool {
         let Some(id) = self.focused.clone() else {
-            return;
+            return false;
         };
-        if let Some(vt) = self.displayed_pane_mut(&id).and_then(|p| p.vt()) {
-            vt.scroll_to_bottom();
-        }
+        let Some(vt) = self.displayed_pane_mut(&id).and_then(|p| p.vt()) else {
+            return false;
+        };
+        let before = vt.scrollbar();
+        vt.scroll_to_bottom();
+        vt.scrollbar() != before
     }
 
     /// A pane-bound page key pages the *displayed* pane's scrollback —
@@ -85,39 +107,6 @@ impl App {
         self.displayed_pane_mut(&id)
             .is_some_and(|pane| pane.page_scroll(key))
     }
-    pub(super) fn follow_shared_focus(&mut self) {
-        if self.pending_actions > 0 {
-            return;
-        }
-        let key = hc_proto::watch::DocKey {
-            machine: None,
-            name: "hc-tui".into(),
-        };
-        let Some(stored) = self.view.documents.get(&key).filter(|d| d.error.is_none()) else {
-            return;
-        };
-        let stamp = (
-            self.view
-                .core
-                .as_ref()
-                .map(|c| c.id.clone())
-                .unwrap_or_default(),
-            stored.version,
-        );
-        if self.layout_seen.as_ref() == Some(&stamp) {
-            return;
-        }
-        if let Ok(document) = crate::structure::Document::decode_ref(&stored.value) {
-            if let Some(focus) = document.focus {
-                if self.view.inventory.get(&focus).is_none() {
-                    return;
-                }
-                self.focused = Some(focus);
-            }
-            self.layout_seen = Some(stamp);
-        }
-    }
-
     pub(super) fn visible_panes(&self) -> Vec<String> {
         let Some(tab) = self
             .projection
@@ -175,7 +164,7 @@ impl App {
                 continue;
             }
             if !self.observers.contains_key(&id) {
-                let mut pane = self.new_pane();
+                let mut pane = self.new_tiled_pane();
                 pane.want(Some(Spec {
                     terminal: id.clone(),
                     role: Role::Observe,

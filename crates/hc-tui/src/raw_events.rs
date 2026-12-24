@@ -109,6 +109,10 @@ pub(crate) fn extract_one_event(buffer: &[u8]) -> Option<(Decoded, usize)> {
             return Some((Decoded::Ui(UiEvent::Mouse(mouse)), seq_len));
         }
 
+        if let Some(reply) = parse_host_graphics_reply(seq) {
+            return Some((Decoded::Reply(reply), seq_len));
+        }
+
         if let Some(reply) = parse_host_capability_reply(seq) {
             return Some((Decoded::Reply(reply), seq_len));
         }
@@ -160,6 +164,20 @@ fn parse_palette_color_response(seq: &str) -> Option<(u8, Rgb)> {
     let index: u8 = index.parse().ok()?;
     let color = crate::host::parse_rgb_color(value)?;
     Some((index, color))
+}
+
+/// APC `ESC_Gi=31;<message> ESC\\` — the host's answer to the startup
+/// kitty graphics probe. Only the probe's image id is recognized, so an
+/// unrelated APC stays an unknown sequence. Hosts may echo additional
+/// comma-separated control keys next to the id. `OK` is support; any
+/// other message is a negative answer.
+fn parse_host_graphics_reply(seq: &str) -> Option<HostReply> {
+    let body = seq.strip_prefix("\x1b_G")?.strip_suffix("\x1b\\")?;
+    let (control, message) = body.split_once(';')?;
+    if !control.split(',').any(|kv| kv == "i=31") || message.is_empty() {
+        return None;
+    }
+    Some(HostReply::KittyGraphics(message == "OK"))
 }
 
 fn parse_host_color_scheme_report(buffer: &[u8]) -> Option<HostReply> {

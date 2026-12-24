@@ -101,6 +101,9 @@ pub struct View {
     /// `machine.list` as last seen. `None` while never fetched or the
     /// method is missing — `notes["machine.list"]` says which.
     pub machines: Option<Vec<MachineView>>,
+    /// The connected core answered that it has no `machine.list`: `machines`
+    /// stays `None` for this connection. A failed fetch does not set it.
+    pub machines_unsupported: bool,
     /// Watched documents by `(machine, name)`: the last good value plus
     /// the last fetch's error, if any. `Arc`-shared like `inventory`,
     /// and every `Document` is `Arc`-shared too — a publish that only
@@ -183,6 +186,10 @@ pub struct Document {
     /// The last fetch's failure, when it had one. `value` stays the
     /// last good read — an error never erases it.
     pub error: Option<String>,
+    /// At least one fetch has succeeded. A key queued for its first fetch
+    /// is published as a null placeholder with this still `false`, which
+    /// is otherwise indistinguishable from a read of a missing document.
+    pub read: bool,
 }
 
 /// Tuning for a [`Watcher`]. [`Default`] follows the core's own 250 ms →
@@ -193,6 +200,8 @@ pub struct WatchParams {
     pub subscribe: SubscribeParams,
     /// Document names to watch on this core and every added machine.
     pub documents: Vec<String>,
+    /// Document names to watch on this core only (`machine: None`).
+    pub core_documents: Vec<String>,
     /// Document names or prefixes (a trailing `*`) to *name* in
     /// `events.subscribe`, on top of `subscribe.docs`. Empty by default,
     /// and hc-tui keeps it empty: the core narrows a subscription that
@@ -239,6 +248,7 @@ impl Default for WatchParams {
         WatchParams {
             subscribe: SubscribeParams::default(),
             documents: vec!["herdr-app".into(), "hc-tui".into()],
+            core_documents: Vec::new(),
             doc_patterns: Vec::new(),
             reconnect_initial: Duration::from_millis(250),
             reconnect_max: Duration::from_secs(30),
@@ -272,10 +282,14 @@ pub struct Watcher {
 }
 
 /// Requests the UI can send; coalesced when the queue fills.
+/// Every variant marks `machines_pending`, so dropping a full queue send
+/// remains lossless for machine-list refreshes.
 #[derive(Debug)]
 pub(crate) enum Command {
     /// Refetch watched documents, machines and the static list.
     Refresh,
+    /// Refetch only the machine list without re-reading watched documents.
+    RefreshMachines,
 }
 
 impl Watcher {
@@ -363,6 +377,12 @@ impl Watcher {
     /// Coalesced: a pending request makes this a no-op.
     pub fn refresh(&self) {
         let _ = self.commands.try_send(Command::Refresh);
+    }
+
+    /// Asks for an immediate machine-list refresh without re-reading
+    /// watched documents. Coalesced via the bounded command queue.
+    pub fn refresh_machines(&self) {
+        let _ = self.commands.try_send(Command::RefreshMachines);
     }
 
     /// Stops reconnects, drops both connections and ends the actor.

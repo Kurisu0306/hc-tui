@@ -47,7 +47,7 @@ fn dots(app: &App) -> (AgentStatus, AgentStatus) {
 fn verdict(app: &mut App, id: &str, waiting: bool) {
     let terminal = app.view.inventory.get(id).unwrap();
     app.waiting.insert(id.to_owned(), Verdict { fingerprint: Fingerprint::of(terminal).unwrap(), waiting,
-            candidate: false, probed_at: std::time::Instant::now(), });
+            candidate: false, probed_at: std::time::Instant::now(), reprobe: false, });
     app.apply_waiting_overlay();
 }
 

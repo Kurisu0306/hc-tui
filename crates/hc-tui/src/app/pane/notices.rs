@@ -8,12 +8,46 @@ pub(crate) struct PaneNotice {
 }
 
 impl Pane {
-    // Derive this from the latest request and report. A cached flag can stay
-    // stale when another viewer reaches our new allocation before we send it.
+    // Derive this from the authoritative core grid and our current local
+    // allocation. Comparing against `allocated` (rather than `registered_grid`)
+    // surfaces mismatches even when local geometry updated passively, while
+    // suppressing transient warnings while an authorized resize is queued.
     pub(super) fn has_size_mismatch(&self) -> bool {
         matches!(&self.state, State::Live(live)
             if live.spec.role == Role::Active
-                && live.core_grid != live.sent_size.unwrap_or(self.allocated))
+                && !live.resize_echoes.waiting()
+                && !self.has_pending_resize()
+                && live.core_grid != self.allocated)
+    }
+
+    /// Seeds the target's inventory grid right after a retarget. The
+    /// attach reply can beat the next watcher publication, and without a
+    /// baseline a stale inventory grid would then look like another viewer.
+    /// A known grid stays: `on_view` must still see the next change.
+    pub(crate) fn seed_inventory_grid(&mut self, view: &View) {
+        if self.inventory_grid.is_none()
+            && let Some(spec) = self.spec()
+            && let Some(term) = view.inventory.get(&spec.terminal)
+        {
+            self.inventory_grid = Some((term.cols.max(1), term.rows.max(1)));
+        }
+    }
+
+    /// Gives up on resize echoes past the backstop: `true` when that
+    /// reveals a mismatch to draw.
+    pub(super) fn settle_resize_notice(&mut self, now: Instant) -> bool {
+        if let State::Live(live) = &mut self.state
+            && live.resize_echoes.expire(now)
+        {
+            if live.core_grid != live.registered_grid {
+                live.size_owned = false;
+                if live.desired_focus == Some(true) {
+                    live.desired_focus = None;
+                }
+            }
+            return self.has_size_mismatch();
+        }
+        false
     }
 
     pub(crate) fn notice(&self) -> Option<PaneNotice> {
@@ -35,7 +69,7 @@ impl Pane {
                 ),
                 State::Live(_) if self.has_size_mismatch() => (
                     "Terminal size",
-                    "Another viewer may own the size. Click to take control.".into(),
+                    "Terminal uses a different size. Type or click to take control.".into(),
                     true,
                 ),
                 State::Down { reason, .. } => ("Terminal disconnected", reason.clone(), false),
@@ -62,8 +96,12 @@ impl Pane {
             if live.spec.role != Role::Active {
                 return;
             }
-            live.sent_size = None;
+            live.size_owned = true;
+            live.force_size_claim = true;
             live.desired_size = Some(self.allocated);
+            if self.outer_focus == Some(true) && !live.positive_focus_sent {
+                live.desired_focus = Some(true);
+            }
             self.push_controls();
         }
     }

@@ -48,11 +48,12 @@ async fn drive_until_fresh_paint(app: &mut App, id: &str) {
 
 #[tokio::test]
 async fn evicted_observer_closes_its_attach_and_a_revisit_repaints_history() {
-    // 34 single-pane tabs overflow the 32-entry off-tab LRU.
-    let ids: Vec<String> = (1..=34).map(|n| format!("t{n}")).collect();
+    // `RECENT_PANES + 2` single-pane tabs overflow the off-tab LRU.
+    let cap = super::super::multipane::RECENT_PANES;
+    let ids: Vec<String> = (1..=(cap + 2)).map(|n| format!("t{n}")).collect();
     let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
     let mut app = app_with(&refs);
-    let (accepted, mut requests) = mpsc::channel(64);
+    let (accepted, mut requests) = mpsc::channel(cap + 16);
     app.open_attach = Arc::new(move |params| {
         let accepted = accepted.clone();
         Box::pin(async move {
@@ -68,8 +69,8 @@ async fn evicted_observer_closes_its_attach_and_a_revisit_repaints_history() {
         .await;
     drive_until_fresh_paint(&mut app, "t1").await;
 
-    // Walk past the LRU: tab 1's observer is evicted once 32 newer
-    // off-tab panes are cached. The un-served cores stay held so no
+    // Walk past the LRU: tab 1's observer is evicted once `RECENT_PANES`
+    // newer off-tab panes are cached. The un-served cores stay held so no
     // wire EOF churns a Failed report.
     let mut held = Vec::new();
     for id in &ids[1..] {

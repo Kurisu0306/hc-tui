@@ -25,11 +25,11 @@ pub(crate) fn render_collapsed(
     let palette = &config.palette;
     super::render::render_sidebar_background(buffer, area, palette);
     let (workspace_area, divider_y, detail_area) = collapsed_sidebar_sections(area);
-    let mut total_rows = 0usize;
+    let mut is_header = Vec::new();
     let mut selected_row = None;
     let reveal = std::mem::take(state.reveal_navigation_workspace);
     for endpoint in state.endpoints {
-        total_rows += 1;
+        is_header.push(true);
         if state.collapsed_endpoints.contains(&endpoint.endpoint_id) {
             continue;
         }
@@ -43,20 +43,27 @@ pub(crate) fn render_collapsed(
                     .workspaces
                     .iter()
                     .position(|workspace| workspace.workspace_id == target.workspace_id)
-                    .map(|index| total_rows + index);
+                    .map(|index| is_header.len() + index);
             }
-            total_rows += snapshot.workspaces.len();
+            is_header.resize(is_header.len() + snapshot.workspaces.len(), false);
         }
     }
+    let total_rows = is_header.len();
     let height = usize::from(workspace_area.height);
     let max_scroll = total_rows.saturating_sub(height);
     *state.workspace_scroll = (*state.workspace_scroll).min(max_scroll);
     if let Some(row) = selected_row {
-        if row < *state.workspace_scroll {
-            *state.workspace_scroll = row;
-        } else if row >= state.workspace_scroll.saturating_add(height) {
-            *state.workspace_scroll = row.saturating_add(1).saturating_sub(height).min(max_scroll);
-        }
+        let row_heights = vec![1u16; total_rows];
+        let gaps = vec![0u16; total_rows];
+        *state.workspace_scroll = super::scroll::list_scroll_start_to_reveal_in_section(
+            &row_heights,
+            &gaps,
+            workspace_area.height,
+            *state.workspace_scroll,
+            row,
+            |index| is_header[index],
+        )
+        .min(max_scroll);
     }
     hits.workspace_max_scroll = max_scroll;
     let mut skip = *state.workspace_scroll;

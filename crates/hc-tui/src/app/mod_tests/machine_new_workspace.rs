@@ -29,7 +29,7 @@ fn operations(app: &mut App) -> mpsc::Receiver<testcore::FakeCore> {
     rx
 }
 
-async fn settle(app: &mut App) {
+pub(super) async fn settle(app: &mut App) {
     let result = tokio::time::timeout(
         testcore::DEADLINE,
         App::operation_result(&mut app.operations),
@@ -40,7 +40,7 @@ async fn settle(app: &mut App) {
 }
 
 /// Serves the create sequence and returns the `terminal.run` params.
-async fn serve_create(mut rx: mpsc::Receiver<testcore::FakeCore>) -> serde_json::Value {
+pub(super) async fn serve_create(mut rx: mpsc::Receiver<testcore::FakeCore>) -> serde_json::Value {
     let mut core = rx.recv().await.unwrap();
     core.read_hello().await;
     core.answer_hello(true, &["doc.get", "doc.set", "terminal.run"], &[])
@@ -106,7 +106,10 @@ async fn new_workspace_on_an_empty_connected_machine_targets_that_machine() {
     let labels = open_machine_menu(&mut app, ClientEndpointId::Remote("host-b".into()));
     assert!(labels.contains(&"New workspace"), "menu: {labels:?}");
     assert!(!labels.contains(&"Connect"), "menu: {labels:?}");
-    let ContextMenuTarget::Machine { name, connected } = &app.menu.as_ref().unwrap().target else {
+    let ContextMenuTarget::Machine {
+        name, connected, ..
+    } = &app.menu.as_ref().unwrap().target
+    else {
         panic!("the menu targets the machine");
     };
     assert_eq!(name.as_deref(), Some("host-b"));

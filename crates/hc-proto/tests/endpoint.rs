@@ -44,7 +44,7 @@ fn resolve_local(
 ) -> PathBuf {
     match resolve(env, arg, None, platform).unwrap() {
         Endpoint::Local(l) => l.socket,
-        Endpoint::Remote(_) => panic!("expected local"),
+        Endpoint::Remote(_) | Endpoint::Docker(_) => panic!("expected local"),
     }
 }
 

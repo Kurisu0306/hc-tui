@@ -6,7 +6,7 @@ impl App {
     /// Build the shared `Action::Close`: identity + incarnation fences, a
     /// foreign-membership check per pane, and a deterministic fallback focus.
     /// `tab` scopes to one tab of the workspace; `None` is the whole space.
-    fn close_action(
+    pub(super) fn close_action(
         &self,
         workspace_id: &str,
         tab: Option<&str>,

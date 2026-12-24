@@ -68,6 +68,32 @@ async fn agent_border_uses_the_same_selected_record_as_the_snapshot() {
 }
 
 #[tokio::test]
+async fn error_record_beats_auxiliary_idle_or_working_in_snapshot_and_border() {
+    let mut term = agent("t1", "error");
+    term.status = Some(record("error", "pi", "pi failed"));
+    term.records
+        .insert("witness".into(), record("idle", "witness-app", "witness"));
+    let mut app = app_with(term.clone());
+    let row = &app.projection.snapshot.agents[0];
+    assert_eq!(row.agent_status, AgentStatus::Error);
+    assert_eq!(row.agent.as_deref(), Some("pi"));
+    assert_eq!(row.title.as_deref(), Some("pi failed"));
+    assert_eq!(border_label(&app, "t1").as_deref(), Some("pi failed"));
+
+    term.status = Some(record("working", "root-app", "root-title"));
+    term.records.insert(
+        "witness".into(),
+        record("error", "child-app", "child-error"),
+    );
+    replace(&mut app, 2, &term);
+    let row = &app.projection.snapshot.agents[0];
+    assert_eq!(row.agent_status, AgentStatus::Error);
+    assert_eq!(row.agent.as_deref(), Some("child-app"));
+    assert_eq!(row.title.as_deref(), Some("child-error"));
+    assert_eq!(border_label(&app, "t1").as_deref(), Some("child-error"));
+}
+
+#[tokio::test]
 async fn unselected_completion_is_retained_and_acknowledged_for_the_agent() {
     let mut term = agent("t1", "working");
     term.status = Some(record("working", "root-app", "root-title"));

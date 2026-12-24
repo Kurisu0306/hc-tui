@@ -21,18 +21,28 @@ impl App {
         // Normal mode: the pane follows `focused`; if it vanished,
         // fall back to the projection's first pane (navigation order).
         if self.mode == Mode::Normal && self.focused.is_none() {
-            self.focused = self
+            let fallback = self
                 .projection
                 .snapshot
                 .panes
                 .first()
                 .map(|p| p.pane_id.clone());
+            if fallback.is_some() {
+                if self.sizing.is_bootstrapped() {
+                    self.sizing.mark_passive_focus();
+                } else {
+                    self.sizing.mark_bootstrapped();
+                }
+                self.focused = fallback;
+            }
         }
         // Retargeting keeps held presses bound to their original wire:
         // the outgoing attach parks for lease drain instead of getting
         // invented releases or stranding the program's key state.
         let desired = self.desired_spec();
         if desired.as_ref().map(|s| s.terminal.as_str()) != self.pane.target() {
+            self.sizing
+                .sync_ownership(&self.pane, &self.size_leases, &self.view);
             self.release_pane_mouse();
             // Read the outgoing target before parking: the park retires
             // the pane to Idle, and the observer that inherits the
@@ -78,7 +88,7 @@ impl App {
                     || self.observer_mru.contains(&old_target))
                 && let Some(retained) = self.pane.take_retained()
             {
-                let mut observer = self.new_pane();
+                let mut observer = self.new_tiled_pane();
                 observer.want_retained(
                     Some(Spec {
                         terminal: old_target.clone(),
@@ -92,11 +102,16 @@ impl App {
             // opening at the previous pane's size can resize its program and
             // race a concurrent visible size holder before the first draw.
             self.pane.want(None);
-            if desired.is_some() {
+            let alloc = if desired.is_some() {
                 let (cols, rows) = self.area;
                 let inner = pane_geometry::pane_inner(self, cols, rows);
-                self.pane.allocated(inner.width.max(1), inner.height.max(1));
-            }
+                let size = (inner.width.max(1), inner.height.max(1));
+                self.pane
+                    .allocate(size.0, size.1, pane::SizeIntent::Passive);
+                size
+            } else {
+                self.pane.allocated_size()
+            };
             // A cached observer still holds the new target's screen and
             // its wire keeps feeding it: the active attach asks for the
             // screen only and adopts that VT at its first paint. No
@@ -108,8 +123,13 @@ impl App {
                     .and_then(|spec| self.observers.get(&spec.terminal))
                     .and_then(pane::Pane::warm_ticket),
             );
+            let intent =
+                self.active_open_intent(desired.as_ref().map(|spec| spec.terminal.as_str()), alloc);
+            self.pane.want_with_intent(desired, intent);
+        } else {
+            self.pane.want(desired);
         }
-        self.pane.want(desired);
+        self.pane.seed_inventory_grid(&self.view);
         // Focus restores (navigate cancel, sidebar clicks) re-arm Copy
         // when the copy pane is focused again — the reference's
         // `apply_active_snapshot` arm.

@@ -44,10 +44,14 @@ impl Pane {
     }
 
     /// What this pane can lend the next attach: only a VT whose wire
-    /// stayed live up to now, for a terminal incarnation we know. A stale
-    /// screen still seeds a *display*, but never a warm attach.
+    /// stayed live up to now, for a terminal incarnation we know — either
+    /// confirmed by `on_opened` or carried across an in-flight warm
+    /// handover (`warm_expect`) while an observer attach is still opening.
+    /// A stale screen still seeds a *display*, never a warm attach.
     pub(crate) fn warm_ticket(&self) -> Option<WarmVt> {
-        let incarnation = self.incarnation?;
+        let incarnation = self
+            .incarnation
+            .or_else(|| self.warm_expect.map(|warm| warm.incarnation))?;
         (self.vt_current && self.vt.is_some()).then_some(WarmVt { incarnation })
     }
 
@@ -102,6 +106,7 @@ impl Pane {
     /// The wire ended: its VT may have missed bytes, so it is no longer
     /// current and no attach may continue it.
     pub(super) fn wire_lost(&mut self) {
+        self.sync_output.clear();
         self.vt_current = false;
         self.await_warm = false;
         self.warm_expect = None;

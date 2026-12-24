@@ -31,6 +31,9 @@ pub mod error_kind {
     pub const UNAVAILABLE: &str = "unavailable";
     /// A versioned write found the value changed under it.
     pub const CONFLICT: &str = "conflict";
+    /// The core will not take this call from this caller (a Home line,
+    /// for example, reaches no other machine).
+    pub const DENIED: &str = "denied";
     /// The caller went away or the core stopped before the call took
     /// effect: nothing was done (a `terminal.send`, for example, typed
     /// nothing).

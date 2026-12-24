@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use hc_tui::cli::{Action, Options, help_text, parse, run_options, upgrade, version_text};
+use hc_tui::cli::{Action, Options, SKILL, help_text, parse, run_options, upgrade, version_text};
 use hc_tui::restart::exec_installed;
 
 fn main() -> ExitCode {
@@ -11,6 +11,10 @@ fn main() -> ExitCode {
         }
         Ok(Action::Version) => {
             println!("{}", version_text());
+            ExitCode::SUCCESS
+        }
+        Ok(Action::Skill) => {
+            print!("{SKILL}");
             ExitCode::SUCCESS
         }
         Ok(Action::Upgrade) => upgrade(),

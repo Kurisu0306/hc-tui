@@ -10,17 +10,18 @@ use ratatui::{
 
 use super::endpoints::collapsed_groups_for_endpoint;
 use super::render::{
-    MachineHit, ShellHitMap, ShellRenderState, WORKSPACE_HEADER_ROWS, WorkspaceHit, display_width,
-    put_right_text, put_text, put_version_badge,
+    MachineHit, ShellHitMap, ShellRenderState, WORKSPACE_HEADER_ROWS, WorkspaceHit, put_text,
+    put_version_badge,
 };
 use super::sidebar_render::{
     displayed_workspace_status, render_parent_group_toggle, render_workspace_rows,
     workspace_entries, workspace_rows,
 };
+use super::sidebar_tab_rows::{ChildArea, child_takes_focus, draw_children, entry_height};
 use super::snapshot::{ClientEndpointStatus, ClientShellSnapshot};
 use super::spans::{expanded_sidebar_sections, sidebar_section_divider_rect};
 use super::status::AgentStatus;
-use super::workspace::WorkspaceEntry;
+use super::workspace::{WorkspaceEntry, workspace_active_background as active_background};
 
 enum Row {
     Endpoint(usize),
@@ -38,6 +39,17 @@ pub(crate) fn render_expanded(
     state: &mut ShellRenderState<'_>,
     hits: &mut ShellHitMap,
 ) {
+    if config.compact_sidebar {
+        super::sidebar_compact_expanded::render_compact_expanded_sidebar(
+            buffer,
+            area,
+            active_snapshot,
+            config,
+            state,
+            hits,
+        );
+        return;
+    }
     let palette = &config.palette;
     super::render::render_sidebar_background(buffer, area, palette);
     hits.sidebar_divider = if area.is_empty() {
@@ -104,35 +116,36 @@ pub(crate) fn render_expanded(
             .saturating_sub(WORKSPACE_HEADER_ROWS + 1),
     );
     hits.workspace_body = body;
-    let row_heights = rows
-        .iter()
-        .map(|row| match row {
-            Row::Endpoint(_) => 1,
-            Row::Workspace { endpoint, entry } => {
-                let endpoint = &state.endpoints[*endpoint];
-                let collapsed_groups = collapsed_groups_for_endpoint(state, &endpoint.endpoint_id)
-                    .unwrap_or(&empty_collapsed_groups);
-                endpoint
-                    .snapshot
-                    .as_deref()
-                    .and_then(|snapshot| {
-                        let workspace = snapshot.workspaces.get(entry.index)?;
-                        Some(
-                            workspace_rows(
-                                workspace,
-                                displayed_workspace_status(snapshot, workspace, collapsed_groups),
-                                entry.indented,
-                                &config.spaces,
-                            )
-                            .len()
-                            .max(1)
-                            .min(u16::MAX as usize) as u16,
-                        )
-                    })
-                    .unwrap_or(1)
-            }
-        })
-        .collect::<Vec<_>>();
+    // Child rows fit below a machine heading, so a workspace's entry and
+    // its heading always show together and the focused entry stays visible.
+    let mut child_budget = body.height.saturating_sub(1);
+    let heights_in = |child_budget: u16| {
+        rows.iter()
+            .map(|row| match row {
+                Row::Endpoint(_) => 1,
+                Row::Workspace { endpoint, entry } => {
+                    let endpoint = &state.endpoints[*endpoint];
+                    let collapsed_groups =
+                        collapsed_groups_for_endpoint(state, &endpoint.endpoint_id)
+                            .unwrap_or(&empty_collapsed_groups);
+                    endpoint
+                        .snapshot
+                        .as_deref()
+                        .and_then(|snapshot| {
+                            let workspace = snapshot.workspaces.get(entry.index)?;
+                            let status =
+                                displayed_workspace_status(snapshot, workspace, collapsed_groups);
+                            let rows =
+                                workspace_rows(workspace, status, entry.indented, &config.spaces);
+                            let own = rows.len().max(1).min(u16::MAX as usize) as u16;
+                            Some(entry_height(config, snapshot, workspace, own, child_budget).0)
+                        })
+                        .unwrap_or(1)
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut row_heights = heights_in(child_budget);
     let gaps = rows
         .iter()
         .enumerate()
@@ -148,6 +161,11 @@ pub(crate) fn render_expanded(
         })
         .collect::<Vec<_>>();
     let hint = super::scroll_hint::reserve(&mut body, &row_heights, &gaps);
+    if hint.is_some() && config.workspace_tab_rows {
+        // Child rows fit what the hint leaves.
+        child_budget = body.height.saturating_sub(1);
+        row_heights = heights_in(child_budget);
+    }
     let reveal_navigation = !body.is_empty() && std::mem::take(state.reveal_navigation_workspace);
     let reveal_focus = !body.is_empty() && std::mem::take(state.reveal_focused_workspace);
     if reveal_navigation || reveal_focus {
@@ -175,12 +193,13 @@ pub(crate) fn render_expanded(
             Row::Endpoint(_) => false,
         });
         if let Some(selected_row) = selected_row {
-            *state.workspace_scroll = super::scroll::list_scroll_start_to_reveal(
+            *state.workspace_scroll = super::scroll::list_scroll_start_to_reveal_in_section(
                 &row_heights,
                 &gaps,
                 body.height,
                 *state.workspace_scroll,
                 selected_row,
+                |index| matches!(rows[index], Row::Endpoint(_)),
             );
         }
     }
@@ -233,7 +252,8 @@ pub(crate) fn render_expanded(
                     .saturating_add(gaps.get(row_index).copied().unwrap_or(0));
             }
             Row::Workspace { endpoint, entry } => {
-                let endpoint = &state.endpoints[*endpoint];
+                let endpoint_index = *endpoint;
+                let endpoint = &state.endpoints[endpoint_index];
                 let Some(snapshot) = endpoint.snapshot.as_deref() else {
                     continue;
                 };
@@ -245,7 +265,9 @@ pub(crate) fn render_expanded(
                 let status = displayed_workspace_status(snapshot, workspace, collapsed_groups);
                 let tokens = workspace_rows(workspace, status, entry.indented, &config.spaces);
                 let height = (tokens.len().max(1).min(u16::MAX as usize) as u16).min(body.height);
-                if y.saturating_add(height) > body.bottom() {
+                let (total, children) =
+                    entry_height(config, snapshot, workspace, height, child_budget);
+                if y.saturating_add(total) > body.bottom() {
                     break;
                 }
                 let rect = Rect::new(body.x, y, content_width, height);
@@ -255,7 +277,9 @@ pub(crate) fn render_expanded(
                     rect.width.saturating_sub(2),
                     rect.height,
                 );
-                let endpoint_active = &endpoint.endpoint_id == state.active_endpoint_id;
+                let current =
+                    &endpoint.endpoint_id == state.active_endpoint_id && workspace.focused;
+                let navigating = state.selected_workspace_id.is_some();
                 let selected = state.selected_workspace_id.is_some_and(|target| {
                     target.matches(&endpoint.endpoint_id, &workspace.workspace_id)
                 });
@@ -266,9 +290,9 @@ pub(crate) fn render_expanded(
                     config.status_indicators,
                     entry,
                     tokens,
-                    endpoint_active && workspace.focused,
+                    (current, !child_takes_focus(&children)),
                     selected,
-                    state.selected_workspace_id.is_some(),
+                    navigating,
                     false,
                     palette,
                 );
@@ -280,6 +304,21 @@ pub(crate) fn render_expanded(
                             .add_modifier(Modifier::DIM),
                     );
                 }
+                let area = ChildArea {
+                    draw: nested,
+                    hit: rect,
+                    entry,
+                    endpoint_id: &endpoint.endpoint_id,
+                    dim: endpoint.status != ClientEndpointStatus::Online,
+                    rail: !entry.indented
+                        && matches!(
+                            rows.get(row_index + 1),
+                            Some(Row::Workspace { endpoint: next_endpoint, entry: next })
+                                if *next_endpoint == endpoint_index && next.indented
+                        ),
+                    highlight: current.then(|| active_background(palette, navigating)),
+                };
+                draw_children(buffer, hits, &children, area, config);
                 let group_toggle = render_parent_group_toggle(
                     buffer,
                     rect,
@@ -296,7 +335,7 @@ pub(crate) fn render_expanded(
                     group_toggle,
                 });
                 y = y
-                    .saturating_add(height)
+                    .saturating_add(total)
                     .saturating_add(gaps.get(row_index).copied().unwrap_or(0));
             }
         }
@@ -331,53 +370,13 @@ pub(crate) fn render_expanded(
         super::scroll_hint::render(buffer, hint, &statuses, metrics, config);
     }
 
-    let footer_y = workspace_area.bottom().saturating_sub(1);
-    if config.mouse_capture {
-        let label = format!(
-            " new · {}",
-            super::endpoint_sidebar_row::active_endpoint_label(state)
-        );
-        hits.new_workspace = Rect::new(
-            workspace_area.x,
-            footer_y,
-            display_width(&label).min(workspace_area.width),
-            u16::from(workspace_area.height > 0),
-        );
-        put_text(
-            buffer,
-            workspace_area.x,
-            footer_y,
-            workspace_area.width,
-            &label,
-            Style::default().fg(palette.overlay0),
-        );
-        let dot = state.update_badge.accent_style(palette);
-        let width = if dot.is_some() { 8 } else { 6 };
-        let width = width.min(workspace_area.width);
-        hits.global_launcher = Rect::new(
-            workspace_area.right().saturating_sub(width),
-            footer_y,
-            width,
-            1,
-        );
-        put_right_text(
-            buffer,
-            workspace_area,
-            footer_y,
-            "menu",
-            Style::default().fg(palette.overlay0),
-        );
-        if let Some(style) = dot.filter(|_| workspace_area.width >= 6) {
-            put_text(
-                buffer,
-                workspace_area.right().saturating_sub(6),
-                footer_y,
-                2,
-                "● ",
-                style,
-            );
-        }
-    }
+    super::endpoint_sidebar_footer::render_machines_footer(
+        buffer,
+        workspace_area,
+        config,
+        state,
+        hits,
+    );
     super::endpoint_agents::render_expanded(
         buffer,
         detail_area,

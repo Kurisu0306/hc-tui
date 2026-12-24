@@ -6,6 +6,7 @@
 //! marking pass knows whether the cached pane interiors may be skipped.
 
 use super::*;
+use crate::chrome::popup_frame::{cover_popup, cover_popup_start};
 
 /// Draws every overlay over the pane surfaces, resolves `want_cursor`
 /// and returns the mode bar rect and the any-overlay-painted flag.
@@ -19,6 +20,7 @@ pub(super) fn render_overlays_and_cursor(
     _now: Instant,
     cursor: CursorWish,
     pane_overlay_flatten: bool,
+    occlusion: &mut crate::kitty_graphics::Occlusion,
 ) -> (Option<Rect>, bool) {
     let mut overlay_painted = false;
     if pane_overlay_flatten {
@@ -38,9 +40,12 @@ pub(super) fn render_overlays_and_cursor(
     // Source suppresses the mode bar while any overlay is open, including
     // the context menu — Navigate can be the mode underneath it.
     let mode_bar = if app.help
+        || app.file_preview.is_some()
         || app.dialog.is_some()
+        || app.worktree.is_some()
         || app.menu.is_some()
         || app.global_menu.is_some()
+        || app.machines.is_some()
         || app.navigator.is_some()
         || app.settings.is_some()
         || app.update_modal.is_some()
@@ -68,6 +73,22 @@ pub(super) fn render_overlays_and_cursor(
             &app.live,
             &app.shell.palette,
         )
+        .or_else(|| {
+            if app.popup.is_none()
+                && app.peek.is_none()
+                && let Some(hover) = app.link_hover.as_ref()
+            {
+                crate::chrome::file_preview::render_link_hover_bar(
+                    buf,
+                    layout.pane_surface,
+                    &hover.label,
+                    hover.hint,
+                    &app.shell.palette,
+                )
+            } else {
+                None
+            }
+        })
     };
     if mode_bar == Some(layout.tab_bar) {
         app.hit_map.tabs.clear();
@@ -83,6 +104,7 @@ pub(super) fn render_overlays_and_cursor(
         && !app.mobile_switcher_suspended
     {
         overlay_painted = true;
+        occlusion.cover(area);
         for cell in &mut buf.content {
             cell.modifier = Modifier::from_bits_truncate(cell.modifier.bits() & !0xf000);
         }
@@ -97,7 +119,17 @@ pub(super) fn render_overlays_and_cursor(
             crate::chrome::agent_folds::AgentFolds {
                 local: &app.shell_state.collapsed_agent_spaces,
                 remote: &app.shell_state.remote_collapsed_agent_spaces,
-                filter: app.shell_state.agent_panel_filter.as_ref(),
+                expanded_helpers_local: &app.shell_state.expanded_agent_helpers,
+                expanded_helpers_remote: &app.shell_state.remote_expanded_agent_helpers,
+                idle_expanded: app.shell_state.agent_idle_group_expanded.unwrap_or(false),
+                pinned_local: &app.shell_state.pinned_agents,
+                pinned_remote: &app.shell_state.remote_pinned_agents,
+                pinned_expanded: app.shell_state.agent_pinned_group_expanded.unwrap_or(true),
+                filter: app
+                    .shell_state
+                    .agent_panel_filter
+                    .as_ref()
+                    .filter(|_| !app.shell.compact_sidebar),
             },
             &mut app.shell_state.mobile_switcher_scroll,
             &mut app.shell_state.reveal_mobile_workspace,
@@ -129,6 +161,7 @@ pub(super) fn render_overlays_and_cursor(
     } else {
         crate::chrome::help::HelpRender::default()
     };
+    cover_popup(occlusion, app.help_hits.area, buf.area, &app.shell);
     let mut config_covered = Vec::new();
     if let Some(diagnostic) = app.shell.startup_config_diagnostic.as_deref() {
         overlay_painted = true;
@@ -149,7 +182,28 @@ pub(super) fn render_overlays_and_cursor(
             &app.shell.palette,
             |rect| config_covered.push(rect),
         );
+        for rect in &config_covered {
+            occlusion.cover(*rect);
+        }
     }
+    // `composition.rs`: the active remote machine's lifecycle banner sits
+    // under the config diagnostic, below the mobile header (the mobile
+    // switcher draws it on its third row).
+    let switcher = layout.mobile_header.height > 0
+        && app.mode == Mode::Navigate
+        && !app.mobile_switcher_suspended;
+    let banner_covered = crate::app::notices::active_lifecycle_banner(
+        app,
+        buf,
+        area,
+        if switcher {
+            2
+        } else {
+            u16::from(!config_covered.is_empty()) + layout.mobile_header.height
+        },
+    );
+    overlay_painted |= !banner_covered.is_empty();
+    occlusion.cover(banner_covered);
     // `composition.rs::restore_mode_bar`: the bar row is repainted over
     // the toast — save its cells, draw notices, then put them back.
     let mode_bar_cells: Vec<ratatui::buffer::Cell> = mode_bar
@@ -183,7 +237,7 @@ pub(super) fn render_overlays_and_cursor(
             app.shell.clipboard_toast_position,
             app.notification_hit,
         );
-        crate::chrome::copy_feedback::render_copy_feedback_buffer(
+        let rect = crate::chrome::copy_feedback::render_copy_feedback_buffer(
             buf,
             feedback_area,
             &feedback.message,
@@ -191,15 +245,22 @@ pub(super) fn render_overlays_and_cursor(
             app.shell.clipboard_toast_position,
             &app.shell.palette,
         );
+        occlusion.cover(rect);
     }
     overlay_painted |= app.popup.is_some() || app.peek.is_some();
-    app.draw_popups(buf, _now);
-    overlay_painted |= crate::app::notices::render(app, buf, area);
+    app.draw_popups(buf, _now, occlusion);
+    // herdr: the card sits below the diagnostic and the banner.
+    let card_offset =
+        (u16::from(!config_covered.is_empty()) + u16::from(!banner_covered.is_empty())).max(1);
+    let notice_rect = crate::app::notices::render(app, buf, area, card_offset);
+    overlay_painted |= !notice_rect.is_empty();
+    occlusion.cover(notice_rect);
     if let Some(bar) = mode_bar {
         for (offset, cell) in mode_bar_cells.into_iter().enumerate() {
             *buf.cell_mut((bar.x + offset as u16, bar.y))
                 .expect("bar cell") = cell;
         }
+        occlusion.cover(bar);
     }
     // A popup owns the host cursor while open; `draw_popups` already
     // stored its surface-relative wish in `app.want_cursor`.
@@ -218,6 +279,7 @@ pub(super) fn render_overlays_and_cursor(
     if app.want_cursor.pos.is_some_and(|(x, y)| {
         config_covered
             .iter()
+            .chain([&banner_covered])
             .any(|rect| rect.contains(ratatui::layout::Position::new(x, y)))
     }) {
         app.want_cursor.pos = None;
@@ -255,6 +317,7 @@ pub(super) fn render_overlays_and_cursor(
     } else {
         crate::chrome::navigator_render::NavigatorRender::default()
     };
+    cover_popup(occlusion, app.navigator_hits.area, buf.area, &app.shell);
     if let Some(cursor) = app.navigator_hits.cursor.as_ref() {
         app.want_cursor = CursorWish {
             pos: cursor.visible.then_some((cursor.x, cursor.y)),
@@ -285,6 +348,38 @@ pub(super) fn render_overlays_and_cursor(
     } else {
         crate::chrome::settings_render::SettingsRender::default()
     };
+    cover_popup(occlusion, app.settings_hits.popup, buf.area, &app.shell);
+    // The worktree overlays dim their background like the other modals.
+    app.worktree_hits = if let Some(worktree) = app.worktree.as_ref() {
+        overlay_painted = true;
+        for cell in &mut buf.content {
+            cell.modifier = Modifier::from_bits_truncate(cell.modifier.bits() & !0xf000);
+        }
+        crate::chrome::popup_frame::dim_backdrop(
+            buf,
+            &app.shell.palette,
+            app.shell.popup_backdrop,
+            None,
+        );
+        crate::chrome::worktree_render::render_worktree_overlay_with_shadow(
+            buf,
+            worktree,
+            &app.shell.palette,
+            app.shell.popup_shadow,
+        )
+        .unwrap_or_default()
+    } else {
+        crate::chrome::worktree_render::WorktreeRender::default()
+    };
+    cover_popup(occlusion, app.worktree_hits.area, buf.area, &app.shell);
+    if let Some(cursor) = app.worktree_hits.cursor.as_ref() {
+        app.want_cursor = CursorWish {
+            pos: cursor.visible.then_some((cursor.x, cursor.y)),
+            anchor: Some((cursor.x, cursor.y)),
+            shape: CursorShape::Default,
+            blinking: true,
+        };
+    }
     // The update card dims the background like the other overlays.
     if let Some(modal) = app.update_modal.as_ref() {
         overlay_painted = true;
@@ -313,9 +408,29 @@ pub(super) fn render_overlays_and_cursor(
         if let (Some(modal), Some(rendered)) = (app.update_modal.as_mut(), rendered) {
             modal.render = rendered;
         }
+        if let Some(area) = app.update_modal.as_ref().map(|modal| modal.render.area) {
+            cover_popup(occlusion, area, buf.area, &app.shell);
+        }
+    }
+    // Quick Preview modal for clicked file links (hc-tui only).
+    if app.render_file_preview(buf) {
+        overlay_painted = true;
+        cover_popup_start(occlusion, app.file_preview_hits.area, buf.area, &app.shell);
+        let rect = crate::app::notices::render(app, buf, area, card_offset);
+        occlusion.cover(rect);
+    }
+    // The machines popup dims everything painted so far, so a notice
+    // raised while it is open is drawn again above it.
+    let machines_area = app.render_machines(buf);
+    if !machines_area.is_empty() {
+        overlay_painted = true;
+        cover_popup(occlusion, machines_area, buf.area, &app.shell);
+        let rect = crate::app::notices::render(app, buf, area, card_offset);
+        occlusion.cover(rect);
     }
     overlay_painted |= app.dialog.is_some();
     app.render_dialog(buf);
+    cover_popup(occlusion, app.dialog_hits.area, buf.area, &app.shell);
     // The global command menu hangs above the sidebar footer's `menu`
     // launcher; the reference suppresses the host cursor while it is open.
     let global_menu = app.global_menu.as_ref().map(|menu| menu.highlighted);
@@ -337,6 +452,7 @@ pub(super) fn render_overlays_and_cursor(
             app.shell.popup_shadow,
         ) {
             app.hit_map.global_menu_rows = rendered.rows;
+            cover_popup(occlusion, rendered.area, buf.area, &app.shell);
         }
         app.want_cursor.pos = None;
         app.want_cursor.anchor = None;
@@ -360,6 +476,7 @@ pub(super) fn render_overlays_and_cursor(
             app.shell.popup_shadow,
         ) {
             app.hit_map.context_menu_rows = rendered.rows;
+            cover_popup(occlusion, rendered.area, buf.area, &app.shell);
         }
         app.want_cursor.pos = None;
         app.want_cursor.anchor = None;

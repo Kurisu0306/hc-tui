@@ -361,6 +361,7 @@ async fn zoomed_tab_keeps_covered_pane_lease_at_its_last_allocation() {
     let held = app.size_leases["t1"].allocated_size();
     let zoomed_split = app.size_leases["t2"].allocated_size();
 
+    app.focused = Some("t2".into());
     doc(
         &mut app,
         serde_json::json!({"schema":1,"focus":"t2","tabs":{key:{"root":split,"zoomed":"t2"}}}),

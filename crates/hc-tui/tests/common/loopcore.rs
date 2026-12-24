@@ -162,6 +162,18 @@ impl Session {
             .expect("no active attach conn arrived")
     }
 
+    /// Reads the next stream DATA payload on `wire`, skipping control frames.
+    pub async fn next_input(&mut self, wire: usize) -> Vec<u8> {
+        let served = &mut self.wires[wire];
+        let channel = served.channel;
+        loop {
+            let frame = served.core.read_frame().await;
+            if frame.channel == channel && frame.kind == hc_proto::frame::Kind::Data {
+                return frame.payload;
+            }
+        }
+    }
+
     /// Reads `wire` until a stream DATA payload contains `needle` —
     /// the bytes the program itself would see, in wire order. Other
     /// channel and control frames are skipped.
@@ -182,15 +194,25 @@ impl Session {
         }
     }
 
-    /// The next stream DATA payload `wire` carries toward the program.
-    pub async fn next_input(&mut self, wire: usize) -> Vec<u8> {
-        let served = &mut self.wires[wire];
-        loop {
-            let frame = served.core.read_frame().await;
-            if frame.channel == served.channel && frame.kind == hc_proto::frame::Kind::Data {
-                return frame.payload;
+    /// Move the active wire to a resize responder. Get other wire indices
+    /// after calling this, as removing the active wire can move an entry.
+    pub fn echo_active_resizes(&mut self, terminal: &str) -> tokio::task::JoinHandle<()> {
+        use hc_proto::frame::Kind;
+        let index = self.active_wire(terminal);
+        let mut wire = self.wires.swap_remove(index);
+        tokio::spawn(async move {
+            while let Some(frame) = wire.core.try_read_frame().await {
+                if frame.channel == wire.channel
+                    && frame.kind == Kind::Resize
+                    && !wire
+                        .core
+                        .try_send_stream(wire.channel, Kind::Resize.to_u8(), &frame.payload)
+                        .await
+                {
+                    break;
+                }
             }
-        }
+        })
     }
 
     /// One DATA chunk on a served conn.

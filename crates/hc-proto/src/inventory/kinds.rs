@@ -34,7 +34,8 @@ pub(super) struct EndData {
 }
 
 /// `status` data: the three documented members must be present — `status`
-/// nullable, `records` a map, `reported` a bool.
+/// nullable, `records` a map, `reported` a bool. `activity` and
+/// `status_ms` are optional for older peers.
 #[derive(Deserialize)]
 pub(super) struct StatusData {
     #[serde(default)]
@@ -43,6 +44,8 @@ pub(super) struct StatusData {
     reported: bool,
     #[serde(default)]
     activity: Option<Activity>,
+    #[serde(default)]
+    status_ms: Option<u64>,
 }
 
 fn malformed(what: &'static str) -> Result<(), &'static str> {
@@ -318,6 +321,11 @@ fn apply_partial(record: &mut Terminal, kind: &str, data: &Value) -> bool {
             // A present null explicitly clears it.
             if data.get("activity").is_some() {
                 record.activity = status.activity;
+            }
+            // Pre-0.1.23 cores omit status_ms; keep the prior timestamp when
+            // omitted and clear on explicit null.
+            if data.get("status_ms").is_some() {
+                record.status_ms = status.status_ms;
             }
             true
         }

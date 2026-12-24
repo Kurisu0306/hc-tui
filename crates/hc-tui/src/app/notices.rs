@@ -175,9 +175,10 @@ impl App {
     }
 }
 
-/// `true` when a notice or notification card painted — the draw pass
-/// counts it as overlay damage over the pane surfaces.
-pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect) -> bool {
+/// Returns the painted notice or notification card rect (empty when none
+/// painted) — the draw pass counts it as overlay damage over the pane
+/// surfaces and crops images behind it.
+pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect, card_offset: u16) -> Rect {
     app.take_control_hit = Rect::default();
     app.notification_hit = Rect::default();
     app.update_toast_hit = Rect::default();
@@ -218,6 +219,7 @@ pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect) -> bool {
                 ratatui::style::Modifier::from_bits_truncate(cell.modifier.bits() & !0xf000);
         }
     }
+    let mut painted = Rect::default();
     if let Some((title, body, take_control, update)) = notice {
         let dot = if update { palette.accent } else { palette.red };
         let rect = if mobile {
@@ -237,7 +239,7 @@ pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect) -> bool {
                 title,
                 body,
                 crate::config::ToastHerdrPosition::TopRight,
-                1,
+                card_offset,
                 dot,
                 palette,
             )
@@ -248,6 +250,7 @@ pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect) -> bool {
         if update {
             app.update_toast_hit = rect;
         }
+        painted = rect;
     } else if let Some(notification) = app.notifications.visible.as_ref() {
         app.notification_hit = if mobile {
             crate::chrome::notice_render::render_mobile_notification_banner(
@@ -267,6 +270,97 @@ pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect) -> bool {
                 palette,
             )
         };
+        painted = app.notification_hit;
     }
-    notice.is_some() || app.notifications.visible.is_some()
+    painted
+}
+
+/// Paints the banner for the active machine when it is a remote that is
+/// not Online; returns its rect (empty when nothing is drawn).
+pub(super) fn active_lifecycle_banner(
+    app: &App,
+    buf: &mut Buffer,
+    area: Rect,
+    top_offset: u16,
+) -> Rect {
+    let active = &app.projection.active_endpoint_id;
+    if active.is_local() {
+        return Rect::default();
+    }
+    let Some(endpoint) = app
+        .projection
+        .endpoints
+        .iter()
+        .find(|endpoint| &endpoint.endpoint_id == active)
+    else {
+        return Rect::default();
+    };
+    if endpoint.status == crate::chrome::snapshot::ClientEndpointStatus::Online {
+        return Rect::default();
+    }
+    // herdr `compose_unavailable` paints the placeholder alone, no banner.
+    if machine_placeholder_shows(app) {
+        return Rect::default();
+    }
+    for cell in &mut buf.content {
+        cell.modifier =
+            ratatui::style::Modifier::from_bits_truncate(cell.modifier.bits() & !0xf000);
+    }
+    crate::chrome::lifecycle_banner::render_lifecycle_banner(
+        buf,
+        area,
+        &endpoint.label,
+        endpoint.status,
+        top_offset,
+        &app.shell.palette,
+    )
+}
+
+/// `true` when the active machine is a remote that is not Online and has no
+/// snapshot (herdr's unavailable composition). An endpoint missing from the
+/// projection counts as Connecting, like herdr's `endpoint_status` fallback.
+pub(super) fn machine_placeholder_shows(app: &App) -> bool {
+    use crate::chrome::snapshot::{ClientEndpointId, ClientEndpointStatus};
+    if !matches!(
+        app.projection.active_endpoint_id,
+        ClientEndpointId::Remote(_)
+    ) {
+        return false;
+    }
+    let endpoint = app
+        .projection
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.endpoint_id == app.projection.active_endpoint_id);
+    if endpoint.is_some_and(|endpoint| endpoint.snapshot.is_some()) {
+        return false;
+    }
+    endpoint.map_or(ClientEndpointStatus::Connecting, |endpoint| endpoint.status)
+        != ClientEndpointStatus::Online
+}
+
+/// Paints the placeholder over the pane area when
+/// [`machine_placeholder_shows`].
+pub(super) fn active_machine_placeholder(app: &App, buf: &mut Buffer, pane_area: Rect) {
+    use crate::chrome::snapshot::{ClientEndpointId, ClientEndpointStatus};
+    let ClientEndpointId::Remote(name) = &app.projection.active_endpoint_id else {
+        return;
+    };
+    if !machine_placeholder_shows(app) {
+        return;
+    }
+    let endpoint = app
+        .projection
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.endpoint_id == app.projection.active_endpoint_id);
+    let status = endpoint.map_or(ClientEndpointStatus::Connecting, |endpoint| endpoint.status);
+    let label = endpoint.map_or(name.as_str(), |endpoint| endpoint.label.as_str());
+    crate::chrome::machine_placeholder::render_machine_placeholder(
+        buf,
+        pane_area,
+        label,
+        status,
+        &app.shell.palette,
+    );
 }

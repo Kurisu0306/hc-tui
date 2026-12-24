@@ -212,15 +212,22 @@ fn render_header_button(
             .bg(palette.surface0)
             .add_modifier(Modifier::BOLD),
     );
-    if let Some(status) = [AgentStatus::Blocked, AgentStatus::Error]
-        .into_iter()
-        .find(|status| {
-            snapshot
-                .agents
-                .iter()
-                .any(|agent| agent.agent_status == *status)
-        })
+    let urgent = if snapshot
+        .agents
+        .iter()
+        .any(|agent| agent.agent_status == AgentStatus::Blocked)
     {
+        Some(AgentStatus::Blocked)
+    } else if snapshot
+        .agents
+        .iter()
+        .any(|agent| agent.agent_status == AgentStatus::Error)
+    {
+        Some(AgentStatus::Error)
+    } else {
+        None
+    };
+    if let Some(status) = urgent {
         put_text(
             buffer,
             area.right().saturating_sub(1),

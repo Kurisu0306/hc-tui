@@ -1,60 +1,6 @@
 // Derived from herdr src/config/model.rs (Apache-2.0).
 use super::*;
 
-/// Sidebar row composition (`ui.sidebar.agents` / `ui.sidebar.spaces`).
-/// Re-exported from the `sidebar` module.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-pub struct CommandKeybindConfig {
-    /// Key that runs a command. `prefix+g` for prefix mode or a modified chord for direct mode.
-    pub key: BindingConfig,
-    /// Command executed either in the background shell or inside a pane.
-    pub command: String,
-    /// Command execution mode. Default: "shell".
-    #[serde(rename = "type")]
-    pub action_type: CommandKeybindType,
-    /// Optional user-defined description for this custom command.
-    pub description: Option<String>,
-    /// Popup geometry when type = "popup" (cells or percentage strings).
-    pub width: Option<toml::Value>,
-    pub height: Option<toml::Value>,
-    /// Per-tab persistent float when type = "popup". Unset resolves to
-    /// `popup_command_is_shell` at registration.
-    pub persistent: Option<bool>,
-    /// hc-tui only, shell and non-persistent popup: `"focused"` (default)
-    /// runs on the focused pane's machine, `"local"` on the machine running
-    /// the connected core. Under `--remote`, that is the SSH/core host, not
-    /// the computer running the hc-tui client.
-    pub machine: Option<String>,
-}
-
-impl CommandKeybindConfig {}
-
-impl Default for CommandKeybindConfig {
-    fn default() -> Self {
-        Self {
-            key: BindingConfig::empty(),
-            command: String::new(),
-            action_type: CommandKeybindType::Shell,
-            description: None,
-            width: None,
-            height: None,
-            persistent: None,
-            machine: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum CommandKeybindType {
-    #[default]
-    Shell,
-    Pane,
-    Popup,
-    PluginAction,
-}
-
 /// Optional indexed shortcuts expanded over number keys 1-9.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -94,6 +40,7 @@ pub struct KeysConfigOverlay {
     pub detach: Option<BindingConfig>,
     pub reload_config: Option<BindingConfig>,
     pub update: Option<BindingConfig>,
+    pub machines: Option<BindingConfig>,
     pub open_notification_target: Option<BindingConfig>,
     pub previous_workspace: Option<BindingConfig>,
     pub next_workspace: Option<BindingConfig>,
@@ -136,6 +83,10 @@ pub struct KeysConfigOverlay {
     pub resize_pane_right: Option<BindingConfig>,
     pub toggle_sidebar: Option<BindingConfig>,
     pub toggle_hibernate: Option<BindingConfig>,
+    pub toggle_worker_helpers: Option<BindingConfig>,
+    pub toggle_idle_agents: Option<BindingConfig>,
+    pub toggle_pin_agent: Option<BindingConfig>,
+    pub toggle_pinned_agents: Option<BindingConfig>,
     pub indexed: Option<IndexedKeysConfig>,
     pub command: Option<Vec<CommandKeybindConfig>>,
 }
@@ -165,6 +116,7 @@ pub struct KeysConfig {
     pub detach: BindingConfig,
     pub reload_config: BindingConfig,
     pub update: BindingConfig,
+    pub machines: BindingConfig,
     pub open_notification_target: BindingConfig,
     pub previous_workspace: BindingConfig,
     pub next_workspace: BindingConfig,
@@ -208,6 +160,10 @@ pub struct KeysConfig {
     pub toggle_sidebar: BindingConfig,
     /// Hibernate the focused pane's agent, or wake it. Unbound by default.
     pub toggle_hibernate: BindingConfig,
+    pub toggle_worker_helpers: BindingConfig,
+    pub toggle_idle_agents: BindingConfig,
+    pub toggle_pin_agent: BindingConfig,
+    pub toggle_pinned_agents: BindingConfig,
     pub indexed: IndexedKeysConfig,
     /// Prefix-mode custom command bindings.
     pub command: Vec<CommandKeybindConfig>,
@@ -237,9 +193,10 @@ impl Default for KeysConfig {
             detach: BindingConfig::one("prefix+q"),
             reload_config: BindingConfig::one("prefix+shift+r"),
             update: BindingConfig::one("prefix+u"),
+            machines: BindingConfig::one("prefix+m"),
             open_notification_target: BindingConfig::one("prefix+o"),
-            previous_workspace: BindingConfig::empty(),
-            next_workspace: BindingConfig::empty(),
+            previous_workspace: BindingConfig::one("alt+pageup"),
+            next_workspace: BindingConfig::one("alt+pagedown"),
             previous_agent: BindingConfig::empty(),
             next_agent: BindingConfig::empty(),
             focus_agent: BindingConfig::empty(),
@@ -279,6 +236,10 @@ impl Default for KeysConfig {
             resize_pane_right: BindingConfig::empty(),
             toggle_sidebar: BindingConfig::one("prefix+b"),
             toggle_hibernate: BindingConfig::empty(),
+            toggle_worker_helpers: BindingConfig::empty(),
+            toggle_idle_agents: BindingConfig::empty(),
+            toggle_pin_agent: BindingConfig::empty(),
+            toggle_pinned_agents: BindingConfig::empty(),
             indexed: IndexedKeysConfig::default(),
             command: Vec::new(),
         }
@@ -348,6 +309,7 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(detach);
         apply_field!(reload_config);
         apply_field!(update);
+        apply_field!(machines);
         apply_field!(open_notification_target);
         apply_field!(previous_workspace);
         apply_field!(next_workspace);
@@ -390,6 +352,10 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(resize_pane_right);
         apply_field!(toggle_sidebar);
         apply_field!(toggle_hibernate);
+        apply_field!(toggle_worker_helpers);
+        apply_field!(toggle_idle_agents);
+        apply_field!(toggle_pin_agent);
+        apply_field!(toggle_pinned_agents);
         apply_field!(indexed);
         apply_field!(command);
 

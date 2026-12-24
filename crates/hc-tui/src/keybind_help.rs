@@ -153,6 +153,22 @@ pub(crate) fn keybind_help_groups(
                 entry(binding_label(&keybinds.previous_agent), "previous agent"),
                 entry(binding_label(&keybinds.next_agent), "next agent"),
                 entry(indexed_label(&keybinds.focus_agent), "focus agent 1-9"),
+                entry(
+                    binding_label(&keybinds.toggle_worker_helpers),
+                    "toggle worker helpers",
+                ),
+                entry(
+                    binding_label(&keybinds.toggle_idle_agents),
+                    "toggle idle agents",
+                ),
+                entry(
+                    binding_label(&keybinds.toggle_pin_agent),
+                    "toggle pin agent",
+                ),
+                entry(
+                    binding_label(&keybinds.toggle_pinned_agents),
+                    "toggle pinned agents",
+                ),
                 entry(binding_label(&keybinds.new_tab), "new tab"),
                 entry(binding_label(&keybinds.rename_tab), "rename tab"),
                 entry(binding_label(&keybinds.previous_tab), "previous tab"),
@@ -232,6 +248,7 @@ pub(crate) fn keybind_help_groups(
         "hc-tui",
         vec![
             entry(binding_label(&keybinds.update), "update"),
+            entry(binding_label(&keybinds.machines), "machines"),
             entry(
                 binding_label(&keybinds.toggle_hibernate),
                 "hibernate / wake agent",

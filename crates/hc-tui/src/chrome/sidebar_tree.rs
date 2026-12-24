@@ -380,7 +380,7 @@ fn render_space_row(
             last_child: false,
         },
         rows,
-        group.focused,
+        (group.focused, true),
         group.selected,
         navigating,
         false,

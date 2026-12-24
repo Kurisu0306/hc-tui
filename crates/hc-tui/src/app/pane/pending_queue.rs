@@ -42,9 +42,10 @@ impl Pane {
         }
         let facts = live.desired_facts.take();
         let size = live.desired_size.take();
+        let force_size = std::mem::take(&mut live.force_size_claim);
         let focus = live.desired_focus.take();
         let sent_facts = live.sent_facts.clone();
-        let sent_size = live.sent_size;
+        let registered_grid = live.registered_grid;
         if let Some(facts) = facts {
             let previous = self
                 .pending
@@ -71,13 +72,14 @@ impl Pane {
                     Pending::Control(Out::Resize(cols, rows)) => Some((*cols, *rows)),
                     _ => None,
                 })
-                .or(sent_size);
-            if previous != Some(size)
+                .or(Some(registered_grid));
+            if (force_size || previous != Some(size))
                 && let Err(Out::Resize(cols, rows)) =
                     self.queue_control(Out::Resize(size.0, size.1))
                 && let State::Live(live) = &mut self.state
             {
                 live.desired_size = Some((cols, rows));
+                live.force_size_claim = force_size;
             }
         }
         if let Some(focus) = focus
@@ -108,9 +110,19 @@ impl Pane {
                 Pending::Control(out) => match live.out.try_send(out.clone()) {
                     Ok(()) => match out {
                         Out::Facts(facts) => live.sent_facts = Some(facts),
+                        Out::Focus(focused) => live.positive_focus_sent = focused,
                         Out::Resize(cols, rows) => {
-                            live.sent_size = Some((cols, rows));
-                            if !live.paint_gate.await_paint()
+                            live.registered_grid = (cols, rows);
+                            live.size_owned = true;
+                            if live.spec.role == Role::Active {
+                                live.resize_echoes.sent(
+                                    (cols, rows),
+                                    live.core_grid,
+                                    Instant::now(),
+                                );
+                            }
+                            if !live.size_control
+                                && !live.paint_gate.await_paint()
                                 && let Some(vt) = &mut self.vt
                                 && let Err(error) = vt.resize(cols, rows)
                             {
@@ -138,36 +150,94 @@ impl Pane {
                             held::Held::forget_parked(&mut self.parked, &item, self.generation);
                             live.held.track(&item);
                         }
-                        Ok(bytes) => match live.out.try_send(Out::human(&item, bytes)) {
-                            Ok(()) => {
-                                held::Held::forget_parked(&mut self.parked, &item, self.generation);
-                                live.held.track(&item);
-                                if let Some(id) = dispatch_id(&item) {
-                                    record_dispatch(&mut self.dispatched, id, self.generation);
+                        Ok(bytes) => {
+                            let claiming = !Out::is_release(&item);
+                            let needs_resize = live.registered_grid != self.allocated
+                                || (!live.size_owned && live.core_grid != self.allocated);
+                            if claiming && needs_resize {
+                                let (cols, rows) = self.allocated;
+                                match live.out.try_send(Out::Resize(cols, rows)) {
+                                    Ok(()) => {
+                                        live.registered_grid = (cols, rows);
+                                        live.size_owned = true;
+                                        if live.spec.role == Role::Active {
+                                            live.resize_echoes.sent(
+                                                (cols, rows),
+                                                live.core_grid,
+                                                Instant::now(),
+                                            );
+                                        }
+                                        if !live.size_control
+                                            && !live.paint_gate.await_paint()
+                                            && let Some(vt) = &mut self.vt
+                                            && let Err(error) = vt.resize(cols, rows)
+                                        {
+                                            live.vt_broken = Some(error.to_string());
+                                        }
+                                    }
+                                    Err(_) => {
+                                        let frozen = freeze_pending(item, bytes);
+                                        self.pending_bytes += charge(&frozen);
+                                        self.pending.push_front(frozen);
+                                        break;
+                                    }
                                 }
                             }
-                            Err(error) => {
-                                if let Out::Input(bytes) | Out::Release(bytes) = error.into_inner()
-                                {
-                                    let frozen = match item {
-                                        Pending::Key(key) | Pending::Prepared(_, key) => {
-                                            Pending::Prepared(bytes, key)
-                                        }
-                                        other => {
-                                            let quiet = Out::is_release(&other);
-                                            Pending::Encoded(bytes, dispatch_id(&other), quiet)
-                                        }
-                                    };
-                                    self.pending_bytes += charge(&frozen);
-                                    self.pending.push_front(frozen);
+                            if claiming
+                                && !live.positive_focus_sent
+                                && self.outer_focus == Some(true)
+                            {
+                                match live.out.try_send(Out::Focus(true)) {
+                                    Ok(()) => live.positive_focus_sent = true,
+                                    Err(_) => {
+                                        let frozen = freeze_pending(item, bytes);
+                                        self.pending_bytes += charge(&frozen);
+                                        self.pending.push_front(frozen);
+                                        break;
+                                    }
                                 }
-                                break;
                             }
-                        },
+                            match live.out.try_send(Out::human(&item, bytes)) {
+                                Ok(()) => {
+                                    if claiming {
+                                        live.size_owned = true;
+                                    }
+                                    held::Held::forget_parked(
+                                        &mut self.parked,
+                                        &item,
+                                        self.generation,
+                                    );
+                                    live.held.track(&item);
+                                    if let Some(id) = dispatch_id(&item) {
+                                        record_dispatch(&mut self.dispatched, id, self.generation);
+                                    }
+                                }
+                                Err(error) => {
+                                    if let Out::Input(bytes) | Out::Release(bytes) =
+                                        error.into_inner()
+                                    {
+                                        let frozen = freeze_pending(item, bytes);
+                                        self.pending_bytes += charge(&frozen);
+                                        self.pending.push_front(frozen);
+                                    }
+                                    break;
+                                }
+                            }
+                        }
                         Err(error) => live.vt_broken = Some(error),
                     }
                 }
             }
+        }
+    }
+}
+
+fn freeze_pending(item: Pending, bytes: Vec<u8>) -> Pending {
+    match item {
+        Pending::Key(key) | Pending::Prepared(_, key) => Pending::Prepared(bytes, key),
+        other => {
+            let quiet = Out::is_release(&other);
+            Pending::Encoded(bytes, dispatch_id(&other), quiet)
         }
     }
 }

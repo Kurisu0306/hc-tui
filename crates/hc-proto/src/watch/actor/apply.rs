@@ -33,7 +33,10 @@ impl Actor {
                     self.kill_sub("event stream requires resync");
                 }
                 for doc in &effect.docs {
-                    if self.params.documents.contains(&doc.name) {
+                    let wanted = self.params.documents.contains(&doc.name)
+                        || (doc.machine.is_none()
+                            && self.params.core_documents.contains(&doc.name));
+                    if wanted {
                         self.request_doc(DocKey {
                             machine: doc.machine.clone(),
                             name: doc.name.clone(),

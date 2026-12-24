@@ -41,12 +41,19 @@ Unofficial. Not affiliated with or endorsed by the Herdr project.
 - **Local:** connect to hc's Unix socket. Resolve it the way hc does: `HC_SOCKET` if set, else
   the session given by `--session` / `HC_SESSION` (default `default`) under hc's runtime and state
   directories.
-- **Remote:** `hc-tui --remote <ssh-target> [--session <s>]` speaks the same JSON-RPC through
-  `ssh <target> hc connect [--session <s>]`.
+- **Remote:**
+  - **SSH:** `hc-tui --remote <ssh-target> [--session <s>]` speaks the same JSON-RPC through
+    `ssh <target> hc connect [--session <s>]`.
+  - **Docker (hc-tui only):** `hc-tui --remote docker://[user@]<container> [--session <s>]` speaks the same
+    JSON-RPC and framed attach streams through non-TTY
+    `docker [--context=<c>] exec -i [-u <user>] <container> hc connect --session=<s>` (the active Docker
+    context is pinned once at startup unless `DOCKER_HOST` is set; requiring `docker` on
+    local `PATH`, an active Docker CLI daemon/context, and `hc` on the container's default `PATH`;
+    with manual `hc server start` inside the container).
   - Attach streams multiplex in framed mode on one shared `hc connect`: each attach gets its
     own channel, so a burst of attaches costs one transport and one `hello`. RPC and
     subscription streams keep their own connections.
-  - On Unix the connections share one ssh login per target through hc-tui's own control
+  - On Unix SSH connections share one ssh login per target through hc-tui's own control
     socket (`$XDG_RUNTIME_DIR/hc-tui-ssh`, kept 10 minutes past the last stream), so a
     burst of connections costs one login instead of one each. Never ask for or store passwords.
 - **Handshake:** check `hello` for protocol generation 1 and the methods hc-tui uses.
@@ -72,9 +79,11 @@ Unofficial. Not affiliated with or endorsed by the Herdr project.
   3. Grouping by machine and cwd.
 - **hc-tui's own layout state** lives in a core document named `hc-tui`, read with `doc.get` and
   written with versioned `doc.set`; a conflict means re-read, then retry. It holds splits, focus,
-  zoom, and tabs created in hc-tui. Every hc-tui client of the same core then shows the same
-  layout.
-- **Never write the `herdr-app` document** (herdrdev/herdr-app#43 is unresolved).
+  zoom, and tabs created in hc-tui. Every hc-tui client of the same core shares the same workspace,
+  tab, split, and zoom structure while keeping its own independent focus after initial startup.
+- **Never write the `herdr-app` document by default** (herdrdev/herdr-app#43 is unresolved).
+  With `[experimental] register_herdr_app_terminals = true` (opt-in, default `false`), `hc-tui`
+  surgically registers newly created workspaces and single-terminal tabs in `herdr-app`.
 - **New terminals carry labels** (`herdr.space`, `herdr.tab`, `herdr.seen=0`) so herdr-app adopts
   them in the right place.
 
@@ -98,7 +107,11 @@ Unofficial. Not affiliated with or endorsed by the Herdr project.
 - **Size ownership follows hc's rules:**
   - the focused pane attaches as the active viewer;
   - visible background panes hold size leases, with no human input or focus claims;
-  - transport recovery is passive (`resumed`), including visible size holders;
+  - transport recovery, remotely induced shared-layout updates, and viewing terminals not currently
+    owned by this client stay passive (`resumed: true`, warm-VT eligible on fresh switches,
+    suppressing standalone `FOCUS(true)`), including visible size holders; locally created terminals
+    and terminals claimed by human input or explicit take-control resize seamlessly while this
+    client owns their size;
     real tab entry, focus or allocation changes may reclaim size;
   - off-tab recent panes display through `observe` wires and keep the size lease they had while visible, so a program
     isn't resized when you switch away and back (user decision, 2026-11-09); peek panes stay strictly `observe`; the worker popup is interactive;
@@ -175,7 +188,8 @@ Unofficial. Not affiliated with or endorsed by the Herdr project.
 
 ## Out of scope for v1
 - herdr mods and plugins, and the file panel.
-- Creating/removing worktrees; read-only repository/worktree facts are required for parity.
 - Writing the herdr-app document.
-- Inline images (kitty graphics), which come later.
+- Inline images (kitty graphics) beyond the first version, which needs a host terminal that supports them: images behind
+  popups and floating panes, Unicode-placeholder images, and hosts without shared-file
+  transport. See [runtime](runtime.md#inline-images-kitty-graphics).
 - Windows.

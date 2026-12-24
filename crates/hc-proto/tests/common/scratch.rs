@@ -202,15 +202,14 @@ impl ScratchCore {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let seq = NEXT.fetch_add(1, Ordering::Relaxed);
         let root = TestDir::new("hctui");
-        for dir in ["state", "config", "run", "home", "work", "log"] {
+        for dir in ["config", "run", "home", "work", "log"] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
         let session = format!("hctui-test-{seq:x}-{:x}", nanos());
         let socket = root.join("s.sock");
 
         // Pre-seed a stable neutral identity so hello names `host-a`.
-        let state = root.join("state/herdr-core").join(&session);
-        fs::create_dir_all(&state).unwrap();
+        let state = test_dir::create_private_state_dir(&root, &session).unwrap();
         fs::write(
             state.join("core.json"),
             format!(r#"{{"id":"{core_id}","name":"{core_name}"}}"#),

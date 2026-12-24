@@ -36,8 +36,7 @@ fn pending(app: &mut App) {
 
 fn operations(app: &mut App) -> mpsc::Receiver<testcore::FakeCore> {
     let (accepted, rx) = mpsc::channel(4);
-    let (rpc, _sub) = testcore::openers(accepted);
-    app.set_operations(rpc);
+    app.set_operations(testcore::shared_rpc_opener(accepted));
     rx
 }
 

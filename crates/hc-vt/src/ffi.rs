@@ -5,7 +5,9 @@
 //! `vendor/ghostty/include/ghostty/vt/*.h`. Safe ownership wrappers in
 //! the other modules are responsible for valid handles and buffers.
 
+mod kitty;
 mod mouse;
+pub use kitty::*;
 pub use mouse::*;
 
 use std::ffi::c_void;
@@ -28,6 +30,7 @@ pub const OPT_USERDATA: i32 = 0;
 pub const OPT_WRITE_PTY: i32 = 1;
 pub const OPT_BELL: i32 = 2;
 pub const OPT_SIZE: i32 = 6;
+pub const OPT_KITTY_IMAGE_STORAGE_LIMIT: i32 = 15;
 pub const OPT_CLIPBOARD_WRITE: i32 = 26;
 // GHOSTTY_TERMINAL_OPT_COLOR_* — vendor/ghostty/include/ghostty/vt/terminal.h.
 pub const OPT_COLOR_FOREGROUND: i32 = 11;
@@ -35,6 +38,7 @@ pub const OPT_COLOR_BACKGROUND: i32 = 12;
 pub const OPT_COLOR_PALETTE: i32 = 14;
 pub const OPT_SCROLLBACK_MAX_BYTES: i32 = 27;
 pub const OPT_MODE_DEFAULT: i32 = 33;
+pub const OPT_MODE: i32 = 34;
 
 // Terminal data (GhosttyTerminalData).
 pub const DATA_COLS: i32 = 1;
@@ -63,7 +67,7 @@ pub const SCROLL_ROW: i32 = 3;
 
 /// `GhosttyTerminalScrollbar` — the viewport's position in scrollback.
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Scrollbar {
     /// Total scrollable rows (scrollback + viewport).
     pub total: u64,
@@ -118,6 +122,7 @@ pub const ROW_VIEWPORT_Y: i32 = 6;
 // include/ghostty/vt/screen.h.
 pub const ROW_DATA_WRAP: i32 = 1;
 pub const ROW_DATA_WRAP_CONTINUATION: i32 = 2;
+pub const ROW_DATA_HYPERLINK: i32 = 5;
 
 // Row-cell data (GhosttyRenderStateRowCellsData).
 pub const CELL_RAW: i32 = 1;
@@ -129,6 +134,7 @@ pub const CELL_GRAPHEMES_UTF8: i32 = 9;
 
 // Packed cell fields (GhosttyCellData).
 pub const CELL_DATA_WIDE: i32 = 3;
+pub const CELL_DATA_HAS_HYPERLINK: i32 = 7;
 
 // GhosttyCellWide.
 pub const WIDE_NARROW: i32 = 0;
@@ -295,6 +301,7 @@ pub type ClipboardWriteFn = unsafe extern "C" fn(Terminal, *mut c_void, *const C
 pub type Formatter = *mut c_void;
 
 // GhosttyPointTag — vendor/ghostty/include/ghostty/vt/point.h.
+pub const POINT_TAG_VIEWPORT: i32 = 1;
 pub const POINT_TAG_SCREEN: i32 = 2;
 
 /// `GhosttyPointCoordinate`.
@@ -422,6 +429,12 @@ unsafe extern "C" {
     pub fn ghostty_grid_ref_graphemes(
         ref_: *const GridRef,
         buf: *mut u32,
+        buf_len: usize,
+        out_len: *mut usize,
+    ) -> i32;
+    pub fn ghostty_grid_ref_hyperlink_uri(
+        ref_: *const GridRef,
+        buf: *mut u8,
         buf_len: usize,
         out_len: *mut usize,
     ) -> i32;

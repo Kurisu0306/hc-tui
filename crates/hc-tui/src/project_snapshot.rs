@@ -215,6 +215,17 @@ pub(super) fn structured_snapshot_from_spaces(
                         && format!("space:{}:{}", a.space.len(), a.space) == *workspace_id
                 })
             });
+        let checkout = facts.and_then(repository::checkout);
+        let worktree = checkout
+            .as_ref()
+            .filter(|checkout| !checkout.is_bare)
+            .map(|checkout| ClientShellWorktree {
+                key: checkout.repository_key.clone(),
+                label: checkout.repo_name.clone(),
+                is_linked_worktree: checkout.is_linked_worktree,
+            });
+        let (label, folder_of) = space_label(space, adopted, facts, &members, &term_by_id);
+        let label = clean(label);
         workspaces.push(ClientShellWorkspace {
             workspace_id: workspace_id.clone(),
             active_tab_id: tabs
@@ -232,7 +243,8 @@ pub(super) fn structured_snapshot_from_spaces(
                 .unwrap_or(first_tab),
             new_workspace_cwd: cwd,
             number,
-            label: clean(space_label(space, adopted, facts, &members, &term_by_id)),
+            folder_name: folder_of.map(|terminal| (terminal.to_owned(), label.clone())),
+            label,
             custom_label: adopted.map_or(space.custom_name, |a| a.custom_label),
             branch: facts
                 .filter(|facts| facts.state == "ready")
@@ -240,10 +252,8 @@ pub(super) fn structured_snapshot_from_spaces(
                 .map(clean),
             git_ahead_behind: facts.and_then(repository::counts),
             tokens: Vec::new(),
-            checkout: facts.and_then(repository::checkout),
-            // Herdr only groups explicit worktree_space memberships. Ordinary
-            // Git linked checkouts remain independent workspaces (creation.rs).
-            worktree: None,
+            checkout,
+            worktree,
             focused: panes
                 .iter()
                 .any(|p| p.workspace_id == *workspace_id && p.focused),
@@ -342,45 +352,54 @@ fn running_job(members: &[&Terminal]) -> Option<String> {
 /// space) — follows where the space's first terminal works now, like the
 /// reference's `display_name_from_terminals`, instead of keeping the folder
 /// it was created in.
+///
+/// The second value is the terminal whose folder names the space, for a
+/// space made here: its repository may name it instead
+/// (`App::apply_branch_overlay`). An app space never does — the app shows
+/// the folder.
 fn space_label<'a>(
     space: &'a crate::structure::Space,
     adopted: Option<&'a crate::structure::Adoption>,
     facts: Option<&'a hc_proto::terminal::RepositoryFacts>,
     members: &[String],
     term_by_id: &BTreeMap<&str, &'a Terminal>,
-) -> &'a str {
+) -> (&'a str, Option<&'a str>) {
     if let Some(chosen) = adopted.filter(|a| a.custom_label && !a.name.is_empty()) {
-        return &chosen.name;
+        return (&chosen.name, None);
     }
     // A space's own name is a chosen one when the app holds it; an hc-tui
     // space's `herdr.space` label is only its identity once an adoption
     // records its name.
     let automatic_adoption = adopted.is_some();
     if space.custom_name && (space.from_app || !automatic_adoption) {
-        return &space.name;
+        return (&space.name, None);
     }
-    (space.from_app || automatic_adoption)
-        .then(|| live_space_folder(members, term_by_id, !space.from_app))
-        .flatten()
-        .or_else(|| facts.and_then(|facts| facts.auto_label.as_deref()))
-        .or_else(|| adopted.map(|a| a.name.as_str()).filter(|n| !n.is_empty()))
-        .unwrap_or(&space.name)
+    // A space named only by an opaque id has no chosen name to keep.
+    let nameless = !space.from_app && crate::structure::is_opaque_id(&space.name);
+    if (space.from_app || automatic_adoption || nameless)
+        && let Some((terminal, folder)) = live_space_folder(members, term_by_id)
+    {
+        return (folder, (!space.from_app).then_some(terminal));
+    }
+    let label = facts
+        .and_then(|facts| facts.auto_label.as_deref())
+        .or_else(|| {
+            adopted
+                .map(|a| a.name.as_str())
+                .filter(|n| !n.is_empty() && !crate::structure::is_opaque_id(n))
+        })
+        .unwrap_or(&space.name);
+    (label, None)
 }
 
 /// The folder name an unnamed Herdr-app space shows, as the app's spaces list
 /// does: where its first terminal is working now (the foreground
 /// process's folder, else the shell's), so a space follows its agent
-/// rather than the folder it was created in.
-///
-/// With `repository`, a terminal whose folder is known to be inside a
-/// repository names the space for the repository instead, as the Herdr v1
-/// terminal UI names a workspace: `acme` for a shell in `acme/web`.
-/// An app space never does — the app shows the folder.
+/// rather than the folder it was created in. Comes with that terminal.
 fn live_space_folder<'a>(
     members: &[String],
     term_by_id: &BTreeMap<&str, &'a Terminal>,
-    repository: bool,
-) -> Option<&'a str> {
+) -> Option<(&'a str, &'a str)> {
     members
         .iter()
         .filter_map(|id| term_by_id.get(id.as_str()).copied())
@@ -391,17 +410,14 @@ fn live_space_folder<'a>(
                 .map(|fg| fg.cwd.as_str())
                 .filter(|cwd| !cwd.is_empty())
                 .unwrap_or(term.cwd.as_str());
-            let repository = term
-                .repository
-                .as_ref()
-                .filter(|facts| repository && facts.state == "ready" && facts.cwd == cwd)
-                .and_then(|facts| facts.auto_label.as_deref())
-                .filter(|label| !label.is_empty());
-            if repository.is_some() {
-                return repository;
+            if cwd.is_empty() {
+                return None;
             }
             let name = cwd.trim_end_matches('/').rsplit('/').next()?;
-            (!name.is_empty()).then_some(name)
+            Some((
+                term.address.as_str(),
+                if name.is_empty() { "/" } else { name },
+            ))
         })
 }
 

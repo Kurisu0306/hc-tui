@@ -4,8 +4,8 @@
 //! Neither is replayed: a failure reports what state the pane is in.
 use super::rpc_actions::send_failure;
 use super::*;
-use crate::app::waiting_wire::base64_decode;
 use crate::hibernate::{self, Hibernation, SessionSource};
+use crate::selection::base64_decode;
 use hc_proto::client::Client;
 use hc_proto::terminal::{Terminal, TerminalParams};
 use serde_json::json;

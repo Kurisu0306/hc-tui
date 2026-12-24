@@ -11,7 +11,7 @@ use tmp::TestDir;
 
 use hc_proto::codec::{Reader, Writer};
 use hc_proto::endpoint::{self, Endpoint, Env, Local};
-use hc_proto::transport::{self, Error, ReadHalf, WriteHalf};
+use hc_proto::transport::{self, Error, ExitKind, ReadHalf, WriteHalf};
 use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
@@ -314,6 +314,7 @@ async fn nonzero_exit_reports_status_and_stderr_tail() {
         target,
         status,
         stderr_tail,
+        ..
     } = err
     else {
         panic!("expected Exit, got {err:?}");
@@ -448,4 +449,39 @@ async fn deadline_wait(cond: impl Fn() -> bool) {
         }
     })
     .await;
+}
+
+/// Rendered `Error::Exit` text is a stable contract (see docs/troubleshooting.md).
+#[test]
+fn ssh_exit_message_renders_trimmed_stderr_tail() {
+    use std::os::unix::process::ExitStatusExt;
+    let status = std::process::ExitStatus::from_raw(3 << 8);
+    let err = Error::Exit {
+        kind: ExitKind::Ssh,
+        target: "host-a".into(),
+        status,
+        stderr_tail: "\n  boom: refused \n".into(),
+    };
+    assert_eq!(
+        err.to_string(),
+        format!("ssh to host-a exited with {status}: boom: refused")
+    );
+}
+
+#[test]
+fn ssh_exit_message_omits_suffix_for_blank_stderr() {
+    use std::os::unix::process::ExitStatusExt;
+    let status = std::process::ExitStatus::from_raw(3 << 8);
+    for tail in ["", " \n\t "] {
+        let err = Error::Exit {
+            kind: ExitKind::Ssh,
+            target: "host-a".into(),
+            status,
+            stderr_tail: tail.into(),
+        };
+        assert_eq!(
+            err.to_string(),
+            format!("ssh to host-a exited with {status}")
+        );
+    }
 }

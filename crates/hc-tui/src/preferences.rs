@@ -32,6 +32,9 @@ pub struct ClientRemoteCollapsedGroups {
 /// what was actually chosen.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct ClientChromePreferences {
+    /// Whether plain left-drag selects text in mouse-reporting panes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select_reporting_panes: Option<bool>,
     /// The sidebar width the user last dragged to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_width: Option<u16>,
@@ -57,6 +60,32 @@ pub struct ClientChromePreferences {
     /// `collapsed_groups` holds the workspace ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remote_collapsed_agent_spaces: Vec<ClientRemoteCollapsedGroups>,
+    /// Parent pane ids whose nested helpers are expanded in the agents panel
+    /// on the local endpoint.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expanded_agent_helpers: Vec<String>,
+    /// Expanded agent-helper parent pane ids per remote machine; the entry's
+    /// `collapsed_groups` holds the parent pane ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_expanded_agent_helpers: Vec<ClientRemoteCollapsedGroups>,
+    /// Manual toggle state for the collapsible trailing `idle` group (`None` = collapsed default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_idle_group_expanded: Option<bool>,
+    /// Pinned agent pane IDs on the local endpoint.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_agents: Vec<String>,
+    /// Pinned agent pane IDs keyed by remote profile id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_pinned_agents: Vec<ClientRemoteCollapsedGroups>,
+    /// Manual toggle state for the collapsible `pinned` group (`None` = expanded default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_pinned_group_expanded: Option<bool>,
+    /// Whether the `Local` machine section is collapsed in the machines sidebar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_endpoint_collapsed: bool,
+    /// Remote machine names collapsed in the machines sidebar (herdr-app `machines.folded`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collapsed_endpoints: Vec<String>,
 }
 
 /// The resolved state root: `$XDG_STATE_HOME`, else `~/.local/state` —
@@ -140,195 +169,5 @@ pub fn store(path: &Path, preferences: &ClientChromePreferences) -> Result<(), S
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::TestDir;
-    use std::ffi::OsString;
-
-    fn env_with(vars: &[(&str, &str)]) -> Env {
-        vars.iter()
-            .map(|(key, value)| (OsString::from(key), OsString::from(value)))
-            .collect()
-    }
-
-    #[test]
-    fn endpoint_paths_are_stable_and_distinct() {
-        let env = env_with(&[("XDG_STATE_HOME", "/state")]);
-        let first = path_for_local_endpoint(&env, Path::new("/run/hc/one.sock")).unwrap();
-        let again = path_for_local_endpoint(&env, Path::new("/run/hc/one.sock")).unwrap();
-        let second = path_for_local_endpoint(&env, Path::new("/run/hc/two.sock")).unwrap();
-        assert_eq!(first, again);
-        assert_ne!(first, second);
-        assert_eq!(
-            first.parent().unwrap(),
-            Path::new("/state/hc-tui/client-shell")
-        );
-    }
-
-    #[test]
-    fn remote_preferences_distinguish_targets_sessions_and_component_boundaries() {
-        let env = env_with(&[("XDG_STATE_HOME", "/state")]);
-        let original = path_for_remote_endpoint(&env, "dev@host-a", "agents").unwrap();
-        assert_eq!(
-            original,
-            path_for_remote_endpoint(&env, "dev@host-a", "agents").unwrap()
-        );
-        assert_ne!(
-            original,
-            path_for_remote_endpoint(&env, "other@host-a", "agents").unwrap()
-        );
-        assert_ne!(
-            original,
-            path_for_remote_endpoint(&env, "dev@host-a", "other").unwrap()
-        );
-        assert_ne!(
-            path_for_remote_endpoint(&env, "ab", "c").unwrap(),
-            path_for_remote_endpoint(&env, "a", "bc").unwrap()
-        );
-        assert_ne!(
-            original,
-            path_for_local_endpoint(&env, Path::new("dev@host-a/agents")).unwrap()
-        );
-    }
-
-    #[test]
-    fn state_root_prefers_xdg_then_home() {
-        assert_eq!(
-            path_for_local_endpoint(
-                &env_with(&[("XDG_STATE_HOME", "/state"), ("HOME", "/home")]),
-                Path::new("/s.sock")
-            )
-            .unwrap()
-            .parent()
-            .unwrap(),
-            Path::new("/state/hc-tui/client-shell")
-        );
-        assert_eq!(
-            path_for_local_endpoint(&env_with(&[("HOME", "/home")]), Path::new("/s.sock"))
-                .unwrap()
-                .parent()
-                .unwrap(),
-            Path::new("/home/.local/state/hc-tui/client-shell")
-        );
-        assert!(path_for_local_endpoint(&env_with(&[]), Path::new("/s.sock")).is_none());
-    }
-
-    #[test]
-    fn legacy_preferences_default_remote_collapses() {
-        let preferences: ClientChromePreferences =
-            serde_json::from_str(r#"{"collapsed_groups":["/repo"]}"#)
-                .expect("legacy client chrome preferences");
-
-        assert_eq!(preferences.collapsed_groups, ["/repo"]);
-        assert!(preferences.remote_collapsed_groups.is_empty());
-    }
-
-    #[test]
-    fn the_fold_lists_round_trip_through_the_file_beside_the_other_fields() {
-        let dir = TestDir::new("hctui-prefs-folds");
-        let path = dir.join("prefs.json");
-        let saved = ClientChromePreferences {
-            sidebar_width: Some(30),
-            collapsed_groups: vec!["/repo".into()],
-            collapsed_agent_spaces: vec!["space:1:S".into()],
-            remote_collapsed_agent_spaces: vec![ClientRemoteCollapsedGroups {
-                profile_id: "host-a".into(),
-                collapsed_groups: vec!["space:1:U".into()],
-            }],
-            ..ClientChromePreferences::default()
-        };
-        store(&path, &saved).expect("store");
-        let loaded = load(&path).expect("load");
-        assert_eq!(loaded.collapsed_agent_spaces, ["space:1:S"]);
-        assert_eq!(loaded.remote_collapsed_agent_spaces.len(), 1);
-        assert_eq!(loaded.remote_collapsed_agent_spaces[0].profile_id, "host-a");
-        assert_eq!(
-            loaded.remote_collapsed_agent_spaces[0].collapsed_groups,
-            ["space:1:U"]
-        );
-        assert_eq!(loaded.sidebar_width, Some(30));
-        assert_eq!(loaded.collapsed_groups, ["/repo"]);
-        // The key a hand-written or older file uses is the field's name.
-        let by_hand: ClientChromePreferences =
-            serde_json::from_str(r#"{"collapsed_agent_spaces":["S"]}"#).unwrap();
-        assert_eq!(by_hand.collapsed_agent_spaces, ["S"]);
-    }
-
-    #[test]
-    fn a_file_without_the_fold_fields_loads_with_no_folds() {
-        let loaded: ClientChromePreferences = serde_json::from_str(
-            r#"{"sidebar_width":28,"agent_panel_sort":"spaces","collapsed_groups":["/repo"]}"#,
-        )
-        .expect("an older file");
-        assert!(loaded.collapsed_agent_spaces.is_empty());
-        assert!(loaded.remote_collapsed_agent_spaces.is_empty());
-        assert_eq!(loaded.sidebar_width, Some(28));
-        assert_eq!(loaded.collapsed_groups, ["/repo"]);
-        assert!(loaded.agent_panel_sort.is_some());
-        let written = serde_json::to_string(&loaded).unwrap();
-        assert!(
-            !written.contains("agent_spaces"),
-            "empty folds are not written"
-        );
-    }
-
-    #[test]
-    fn malformed_and_missing_files_load_as_none() {
-        let dir = TestDir::new("hctui-prefs-load");
-        let path = dir.join("malformed.json");
-        std::fs::write(&path, "not json {").unwrap();
-        assert!(load(&path).is_none());
-        assert!(load(&dir.join("missing.json")).is_none());
-    }
-
-    #[test]
-    fn repeated_store_replaces_existing_preferences() {
-        let dir = TestDir::new("hctui-prefs-store");
-        let path = dir.join("prefs.json");
-        store(
-            &path,
-            &ClientChromePreferences {
-                sidebar_width: Some(24),
-                ..ClientChromePreferences::default()
-            },
-        )
-        .expect("first preference store");
-        store(
-            &path,
-            &ClientChromePreferences {
-                sidebar_width: Some(32),
-                ..ClientChromePreferences::default()
-            },
-        )
-        .expect("replacement preference store");
-        assert_eq!(load(&path).and_then(|saved| saved.sidebar_width), Some(32));
-    }
-
-    #[test]
-    fn concurrent_stores_leave_complete_preferences() {
-        let dir = TestDir::new("hctui-prefs-concurrent");
-        let path = dir.join("prefs.json");
-        let writers = (20..28)
-            .map(|width| {
-                let path = path.clone();
-                std::thread::spawn(move || {
-                    store(
-                        &path,
-                        &ClientChromePreferences {
-                            sidebar_width: Some(width),
-                            ..ClientChromePreferences::default()
-                        },
-                    )
-                })
-            })
-            .collect::<Vec<_>>();
-        for writer in writers {
-            writer.join().expect("preference writer").expect("store");
-        }
-        assert!(
-            load(&path)
-                .and_then(|saved| saved.sidebar_width)
-                .is_some_and(|width| (20..28).contains(&width))
-        );
-    }
-}
+#[path = "preferences_tests.rs"]
+mod tests;

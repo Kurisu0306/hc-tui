@@ -229,12 +229,13 @@ async fn retained_frame_disconnect_and_size_control_notice_clear_on_recovery() {
     assert_eq!(resize.payload, [80, 0, 24, 0]);
     core.send_stream(CH, Kind::Resize, &resize.payload).await;
     timeout(T, async {
-        while pane.notice().is_some() {
+        while !matches!(&pane.state, State::Live(live) if live.core_grid == (80, 24)) {
             step(&mut pane, &mut rx).await;
         }
     })
     .await
     .unwrap();
+    assert!(pane.notice().is_none());
     drop(core);
     timeout(T, async {
         while !matches!(pane.state, State::Down { .. }) {

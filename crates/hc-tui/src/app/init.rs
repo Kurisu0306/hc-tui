@@ -33,6 +33,8 @@ impl App {
         let (waiting_res_tx, waiting_rx) = mpsc::channel(64);
         let (image_read_done_tx, image_read_done_rx) = mpsc::channel(8);
         let (update_tx, update_rx) = mpsc::channel(16);
+        let (file_preview_tx, file_preview_req_rx) = mpsc::channel(8);
+        let (file_preview_res_tx, file_preview_rx) = mpsc::channel(8);
         let view = View::default();
         let projection = crate::project::project_with_options(
             &view,
@@ -63,11 +65,17 @@ impl App {
             .map(|split| split.clamp(0.1, 0.9))
             .unwrap_or(0.5);
         let mut shell = shell;
+        let select_reporting_panes_manual = preferences.select_reporting_panes.is_some();
+        if let Some(select_reporting_panes) = preferences.select_reporting_panes {
+            shell.select_reporting_panes = select_reporting_panes;
+        }
         if let Some(sort) = preferences.agent_panel_sort {
             shell.agent_panel_sort = sort;
         }
         let remote_collapsed_groups = remote_sets(preferences.remote_collapsed_groups);
         let remote_collapsed_agent_spaces = remote_sets(preferences.remote_collapsed_agent_spaces);
+        let remote_expanded_agent_helpers = remote_sets(preferences.remote_expanded_agent_helpers);
+        let remote_pinned_agents = remote_sets(preferences.remote_pinned_agents);
         let collapsed_groups = preferences
             .collapsed_groups
             .into_iter()
@@ -76,6 +84,25 @@ impl App {
             .collapsed_agent_spaces
             .into_iter()
             .collect::<std::collections::HashSet<_>>();
+        let expanded_agent_helpers = preferences
+            .expanded_agent_helpers
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
+        let agent_idle_group_expanded = preferences.agent_idle_group_expanded;
+        let pinned_agents = preferences
+            .pinned_agents
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
+        let agent_pinned_group_expanded = preferences.agent_pinned_group_expanded;
+        let mut collapsed_endpoints = preferences
+            .collapsed_endpoints
+            .into_iter()
+            .filter(|name| !name.is_empty())
+            .map(ClientEndpointId::Remote)
+            .collect::<std::collections::HashSet<_>>();
+        if preferences.local_endpoint_collapsed {
+            collapsed_endpoints.insert(ClientEndpointId::Local);
+        }
         let sidebar_collapsed_manual = preferences.sidebar_collapsed.is_some();
         let sidebar_width_manual = preferences.sidebar_width.is_some();
         let sidebar_section_split_manual = preferences.sidebar_section_split.is_some();
@@ -83,6 +110,9 @@ impl App {
         let mouse_capture = shell.mouse_capture;
         let mut pane = pane::Pane::new(pane_tx.clone(), open.clone());
         pane.set_scrollback_bytes(shell.scrollback_limit_bytes);
+        // No kitty graphics here: the startup probe is still unanswered, so
+        // programs must see a terminal without image support until the
+        // positive reply enables it on the live pane.
         pane.set_attach_history(shell.attach_history_lines);
         App {
             notice: None,
@@ -97,6 +127,20 @@ impl App {
             update_tx,
             update_rx,
             update_modal: None,
+            file_preview: None,
+            file_preview_hits: Default::default(),
+            file_preview_scroll_grab: None,
+            file_preview_tx,
+            file_preview_req_rx: Some(file_preview_req_rx),
+            file_preview_res_tx,
+            file_preview_rx,
+            file_preview_task: None,
+            file_preview_seq: 0,
+            remote_core_target: None,
+            open_external: Arc::new(crate::file_links::spawn_external_opener),
+            audio_player_spawner: file_preview_player::default_audio_player_spawner(),
+            preview_temp_files: Vec::new(),
+            link_hover: None,
             install: None,
             install_generation: 0,
             seams: install_flow::default_seams(),
@@ -118,8 +162,14 @@ impl App {
             size_leases: Default::default(),
             observer_mru: Default::default(),
             layout_seen: None,
+            sizing: sizing::SizingState::new(),
+            focus_request_core_id: None,
+            focus_request_doc: None,
+            focus_request_initialized: false,
+            last_applied_focus_id: None,
             operations: None,
             pending_actions: 0,
+            default_workspace: Default::default(),
             layout_confirmed: None,
             prefix: input::Prefix::default(),
             mode: Mode::Normal,
@@ -128,8 +178,17 @@ impl App {
             last_focus: None,
             dialog: None,
             dialog_hits: Default::default(),
+            worktree: None,
+            worktree_hits: Default::default(),
+            worktree_pending: None,
+            worktree_origin: None,
+            actions_submitted: 0,
+            actions_completed: 0,
+            worktree_remove_wait: None,
             menu: None,
             global_menu: None,
+            machines: None,
+            machine_login: None,
             right_click_panes: Default::default(),
             help: false,
             mobile_switcher_suspended: false,
@@ -145,6 +204,9 @@ impl App {
             command_overlay: None,
             peek: None,
             sched: sched::Scheduler::default(),
+            graphics: crate::kitty_graphics::HostGraphics::default(),
+            graphics_frame: Vec::new(),
+            graphics_occlusion: crate::kitty_graphics::Occlusion::default(),
             focused: None,
             before_navigate: None,
             live,
@@ -152,10 +214,17 @@ impl App {
             projection,
             navigate_target: None,
             shell_state: ShellState {
+                collapsed_endpoints,
                 collapsed_groups,
                 remote_collapsed_groups,
                 collapsed_agent_spaces,
                 remote_collapsed_agent_spaces,
+                expanded_agent_helpers,
+                remote_expanded_agent_helpers,
+                agent_idle_group_expanded,
+                pinned_agents,
+                remote_pinned_agents,
+                agent_pinned_group_expanded,
                 sidebar_collapsed,
                 sidebar_section_split,
                 ..ShellState::default()
@@ -163,6 +232,7 @@ impl App {
             sidebar_width,
             sidebar_width_manual,
             sidebar_collapsed_manual,
+            select_reporting_panes_manual,
             sidebar_section_split_manual,
             agent_panel_sort_manual,
             chrome_drag: None,
@@ -199,11 +269,16 @@ impl App {
             image_read_hold: std::time::Duration::from_secs(3),
             image_read_replay: false,
             hit_map: ShellHitMap::default(),
+            frame_hyperlinks: crate::hyperlinks::ScreenHyperlinks::default(),
+            emitted_hyperlinks: crate::hyperlinks::ScreenHyperlinks::default(),
+            open_url: Arc::new(crate::hyperlinks::open_url),
             host_reports_all_keys: false,
             host_reports_key_releases: false,
             host_erase_is_ctrl_h: false,
             probe_keyboard_flags: None,
             probe_device_attributes: false,
+            host_kitty_graphics: None,
+            kitty_graphics_unsupported_notified: false,
             host_sgr_pixel_mouse: None,
             host_pixel_mouse_active: false,
             host_mouse_capture_active: mouse_capture,
@@ -239,7 +314,6 @@ impl App {
             seen_rx,
             seen_req_rx: Some(seen_req_rx),
             seen_task: None,
-            git: Default::default(),
             waiting: Default::default(),
             waiting_tx,
             waiting_res_tx,
@@ -247,6 +321,7 @@ impl App {
             waiting_req_rx: Some(waiting_req_rx),
             waiting_task: None,
             waiting_due: None,
+            branch: branch_probe::BranchProbe::new(),
             reap_tx: None,
             reap_task: None,
             reaped_exited: Default::default(),
@@ -259,11 +334,23 @@ impl App {
     /// opener, the probed host facts and the `[advanced]` budgets. Every
     /// pane the app owns — focused, cached observer, popup, peek, float,
     /// size lease — is born here so no site can forget them.
+    ///
+    /// Inline images are off: popups, floats and size leases never draw
+    /// them, so their programs must not be told images work.
     pub(crate) fn new_pane(&self) -> pane::Pane {
         let mut pane = pane::Pane::new(self.pane_tx.clone(), self.open_attach.clone());
         pane.set_host_facts(self.host_facts.clone());
         pane.set_scrollback_bytes(self.shell.scrollback_limit_bytes);
         pane.set_attach_history(self.shell.attach_history_lines);
+        pane
+    }
+
+    /// A pane that sits in the tiled layout, where inline images are drawn:
+    /// it advertises image support only when the app would also emit it —
+    /// the setting and a positive host probe.
+    pub(crate) fn new_tiled_pane(&self) -> pane::Pane {
+        let mut pane = self.new_pane();
+        pane.set_kitty_graphics(self.host_graphics_enabled());
         pane
     }
 }

@@ -314,3 +314,88 @@ async fn the_focused_panes_size_lease_survives_without_an_observer() {
     assert!(app.size_leases.contains_key("t1"));
     assert!(app.size_leases.contains_key("t2"));
 }
+
+/// A large (>256 KiB) cold history replay on the focused pane keeps a stale
+/// observer displayed until `?9001l`, elides intermediate staging redraws, and
+/// switches atomically onto the finished screen without tripping fallback.
+#[tokio::test]
+async fn cold_history_replay_keeps_stale_observer_displayed_until_marker() {
+    let mut app = two_pane_app();
+    let (accepted, mut requests) = mpsc::channel(16);
+    app.open_attach = attach_opens(accepted);
+    app.pane = pane::Pane::new(app.pane_tx.clone(), app.open_attach.clone());
+    app.observers.clear();
+
+    // Seed a non-warm (disconnected) observer for t1 holding its last screen,
+    // so focusing t1 opens a cold history-bearing attach while keeping the
+    // stale observer visible until t1 finishes painting.
+    let mut stale = pane::Pane::new(app.pane_tx.clone(), app.open_attach.clone());
+    let mut old_vt = hc_vt::Vt::new(80, 24, 0);
+    old_vt.feed(b"stale observer screen");
+    stale.install_vt(old_vt);
+    app.observers.insert("t1".into(), stale);
+
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+    app.sync_target();
+    app.sync_observers();
+
+    let mut cores = serve_all(&mut requests, &app, 2).await;
+    let active_core = cores.get_mut(&("t1".to_string(), false)).unwrap();
+    // Drain Opened events until t1's active attach is Live.
+    timeout(testcore::DEADLINE, async {
+        while app.pane.status_label(Instant::now()).contains("attaching") {
+            drive(&mut app).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let mut payload = b"\x18\x1b[!p\x1b[?2026l\x1b[H\x1b[2J".to_vec();
+    for i in 0..5500 {
+        payload.extend_from_slice(
+            format!("\x1b[38;2;120;180;240mhist-{i:04} styled line padding text\x1b[0m\r\n")
+                .as_bytes(),
+        );
+    }
+    payload.extend_from_slice(b"\x1b[H\x1b[2Jfresh cold screen\x1b[?9001l");
+    assert!(payload.len() > 300 * 1024);
+
+    async fn send_chunk(app: &mut App, core: &mut testcore::FakeCore, chunk: &[u8]) -> bool {
+        core.send_stream(7, Kind::Data, chunk).await;
+        timeout(testcore::DEADLINE, async {
+            loop {
+                let event = app.pane_rx.recv().await.expect("pane event");
+                let hit = matches!(
+                    &event,
+                    PaneEv::Out { generation, out: Output::Data(data) }
+                    if *generation == app.pane.generation() && data.as_slice() == chunk
+                );
+                let dirty = app.pane_event(event, Instant::now());
+                if hit {
+                    return dirty;
+                }
+            }
+        })
+        .await
+        .expect("paint chunk deadline")
+    }
+
+    let chunks: Vec<&[u8]> = payload.chunks(16 * 1024).collect();
+    for (idx, chunk) in chunks[..chunks.len() - 1].iter().enumerate() {
+        let dirty = send_chunk(&mut app, active_core, chunk).await;
+        assert!(!dirty, "staging chunk {idx} scheduled a redraw");
+        assert!(
+            app.observers.contains_key("t1"),
+            "observer dropped at {idx}"
+        );
+        assert!(!std::ptr::eq(app.displayed_pane("t1").unwrap(), &app.pane));
+    }
+
+    let dirty = send_chunk(&mut app, active_core, chunks.last().unwrap()).await;
+    assert!(dirty, "promoting the finished paint must mark dirty");
+    assert!(app.pane.has_fresh_paint());
+    assert!(app.pane.paint_fallback().is_none());
+    assert!(!app.observers.contains_key("t1"));
+    assert!(std::ptr::eq(app.displayed_pane("t1").unwrap(), &app.pane));
+}

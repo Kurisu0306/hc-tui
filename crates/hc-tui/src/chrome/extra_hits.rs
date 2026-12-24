@@ -3,6 +3,7 @@
 //! pass fills, and the worker popup's buttons, which the app draws over it.
 use ratatui::layout::Rect;
 
+use super::sidebar_tab_rows::WorkspaceChild;
 use super::snapshot::ClientEndpointId;
 
 /// The `↗ keep` and `×` buttons in a worker popup's title bar.
@@ -28,4 +29,17 @@ pub(crate) struct ExtraHits {
     pub agent_filter_chips: Vec<(Rect, Option<super::agent_filter::AgentPanelFilter>)>,
     /// Whether any drawn agent row shows how long ago its state changed.
     pub agent_ages_shown: bool,
+    /// Explicit collapse/expand toggles on parent agent rows, matched before row activation.
+    pub agent_helper_toggles: Vec<(Rect, ClientEndpointId, String)>,
+    /// Clickable `▸ +N helper(s)` summary rows for folded parent agents.
+    pub agent_helper_summaries: Vec<(Rect, ClientEndpointId, String)>,
+    /// Clickable `▾ pinned N` / `▸ pinned N` header row when `pinned_agents` shows pinned agents.
+    pub agent_pinned_header: Option<Rect>,
+    /// Clickable `▸ idle N` / `▾ idle N` header row when `fold_idle_agents` shows an idle group.
+    pub agent_idle_header: Option<Rect>,
+    /// Clickable top search/jump trigger bar in compact mode when `sidebar_search_bar` is enabled.
+    pub sidebar_search: Option<Rect>,
+    /// `workspace_tab_rows`: each tab, agent and `+N more` row under a
+    /// workspace in the expanded sidebar, with its machine.
+    pub workspace_children: Vec<(Rect, ClientEndpointId, WorkspaceChild)>,
 }

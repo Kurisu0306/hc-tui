@@ -8,9 +8,10 @@
 //! complete frame — cells and cursor — until the frame closes.
 //!
 //! The hold is bounded twice: a frame that never resets is released after
-//! `SYNC_OUTPUT_TIMEOUT` (Ghostty's value) and a frame larger than
-//! `SYNC_OUTPUT_MAX_HELD` is released at once. Either way the pane paints
-//! again instead of freezing behind a broken program.
+//! `SYNC_OUTPUT_TIMEOUT` (Ghostty's value) and a frame larger than the
+//! pane's byte cap (`SYNC_OUTPUT_MAX_HELD`, or `GRAPHICS_SYNC_OUTPUT_MAX_HELD`
+//! when Kitty graphics are enabled) is released at once. Either way the pane
+//! paints again instead of freezing behind a broken program.
 use super::*;
 
 /// How long a frame may stay open before its bytes are fed anyway.
@@ -19,14 +20,26 @@ use super::*;
 /// slow link never splits a frame, short enough that a program which
 /// forgets the reset costs one visible second, not a frozen pane.
 pub(super) const SYNC_OUTPUT_TIMEOUT: Duration = Duration::from_secs(1);
-/// Most bytes a single frame may hold before it is fed regardless.
+/// Most bytes a single text-only frame may hold before it is fed regardless.
 pub(super) const SYNC_OUTPUT_MAX_HELD: usize = 256 * 1024;
+/// Most bytes a graphics-enabled frame may hold so a single inline image
+/// transmission inside `?2026h`…`?2026l` lands atomically.
+pub(super) const GRAPHICS_SYNC_OUTPUT_MAX_HELD: usize = 16 * 1024 * 1024;
 
 /// Both markers share this prefix; the byte after it is `h` or `l`. A
 /// chunk can end with up to the whole prefix and still be mid-marker.
 const PREFIX: &[u8] = b"\x1b[?2026";
+const BEGIN_MARKER: &[u8] = b"\x1b[?2026h";
 /// `ESC [ ? 2026 h` and `ESC [ ? 2026 l`.
 const MARKER_LEN: usize = PREFIX.len() + 1;
+
+/// Whether a fed DATA chunk changed visible VT state or remained held
+/// offscreen/buffered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FeedOutcome {
+    Held,
+    Applied,
+}
 
 /// The split state: bytes received but not yet fed, and whether a frame
 /// is holding them.
@@ -35,24 +48,37 @@ pub(super) struct SyncOutput {
     /// Everything not fed yet: the open frame, plus a trailing partial
     /// marker while no frame is open.
     buffer: Vec<u8>,
+    /// Earliest byte index in `buffer` where an unexamined marker may start.
+    /// Keeps scanning linear in the bytes received across arbitrarily many
+    /// chunks.
+    scanned: usize,
     /// A frame is open: `2026h` was fed and `2026l` has not arrived.
     open: bool,
     /// When the open frame began — the timeout's clock.
     since: Option<Instant>,
+    #[cfg(test)]
+    scanned_bytes: usize,
 }
 
 impl SyncOutput {
     /// Appends one DATA chunk; returns the bytes that may be fed now, in
     /// wire order. Empty while a frame is held.
-    pub(super) fn push(&mut self, bytes: &[u8], now: Instant) -> Vec<u8> {
-        self.buffer.extend_from_slice(bytes);
-        // A frame too big to keep: a real one is a screenful, so this is
-        // a broken or hostile program — paint what it wrote.
-        if self.open && self.buffer.len() >= SYNC_OUTPUT_MAX_HELD {
-            return self.flush();
+    pub(super) fn push(&mut self, bytes: &[u8], now: Instant, max_held: usize) -> Vec<u8> {
+        if bytes.is_empty() {
+            if self.open && self.buffer.len() >= max_held {
+                return self.flush();
+            }
+            return Vec::new();
         }
+        self.buffer.extend_from_slice(bytes);
         let mut feed_to = 0usize;
-        let mut scan = 0usize;
+        let mut scan = self.scanned;
+        #[cfg(test)]
+        {
+            self.scanned_bytes = self
+                .scanned_bytes
+                .saturating_add(self.buffer.len().saturating_sub(scan));
+        }
         while let Some((at, begin)) = next_marker(&self.buffer, scan) {
             let end = at + MARKER_LEN;
             if begin {
@@ -73,11 +99,19 @@ impl SyncOutput {
             }
             scan = end;
         }
-        if !self.open {
+        if self.open {
+            // Recognize any closing marker above before enforcing the cap.
+            if self.buffer.len() - feed_to >= max_held {
+                return self.flush();
+            }
+            let next_scan = scan.max(self.buffer.len().saturating_sub(PREFIX.len()));
+            self.scanned = next_scan.saturating_sub(feed_to);
+        } else {
             // Nothing is holding the tail: feed it, minus a suffix that
             // may still become a marker in the next chunk.
             let keep = partial_marker_len(&self.buffer[feed_to..]);
             feed_to = self.buffer.len() - keep;
+            self.scanned = 0;
         }
         self.take(feed_to)
     }
@@ -94,9 +128,22 @@ impl SyncOutput {
         (now >= due).then(|| self.flush())
     }
 
+    /// Enforces a smaller byte cap immediately (e.g. when graphics are
+    /// disabled while a large synchronized frame is open).
+    pub(super) fn enforce_cap(&mut self, max_held: usize) -> Option<Vec<u8>> {
+        if self.open && self.buffer.len() >= max_held {
+            return Some(self.flush());
+        }
+        if !self.open && self.buffer.capacity() > max_held {
+            self.buffer.shrink_to(self.buffer.len());
+        }
+        None
+    }
+
     /// A new wire: held bytes belong to the old program and never paint.
     pub(super) fn clear(&mut self) {
-        self.buffer.clear();
+        self.buffer = Vec::new();
+        self.scanned = 0;
         self.open = false;
         self.since = None;
     }
@@ -107,9 +154,16 @@ impl SyncOutput {
         self.open
     }
 
+    /// Cumulative bytes scanned across pushes (deterministic linearity test).
+    #[cfg(test)]
+    pub(super) fn scanned_bytes(&self) -> usize {
+        self.scanned_bytes
+    }
+
     fn flush(&mut self) -> Vec<u8> {
         self.open = false;
         self.since = None;
+        self.scanned = 0;
         std::mem::take(&mut self.buffer)
     }
 
@@ -117,18 +171,32 @@ impl SyncOutput {
         if to == 0 {
             return Vec::new();
         }
-        self.buffer.drain(..to).collect()
+        if to == self.buffer.len() {
+            return std::mem::take(&mut self.buffer);
+        }
+        let out = self.buffer[..to].to_vec();
+        self.buffer.copy_within(to.., 0);
+        self.buffer.truncate(self.buffer.len() - to);
+        if self.buffer.capacity() > SYNC_OUTPUT_MAX_HELD
+            && self.buffer.len() <= SYNC_OUTPUT_MAX_HELD / 4
+        {
+            self.buffer.shrink_to(self.buffer.len());
+        }
+        out
     }
 }
 
 /// The first `2026h`/`2026l` at or after `from`, as `(offset, begin)`.
 fn next_marker(bytes: &[u8], from: usize) -> Option<(usize, bool)> {
+    let limit = bytes.len().checked_sub(MARKER_LEN)?;
     let mut at = from;
-    while at + PREFIX.len() <= bytes.len() {
+    while at <= limit {
+        let rel = bytes[at..=limit].iter().position(|&b| b == PREFIX[0])?;
+        at += rel;
         if &bytes[at..at + PREFIX.len()] == PREFIX {
-            match bytes.get(at + PREFIX.len()) {
-                Some(b'h') => return Some((at, true)),
-                Some(b'l') => return Some((at, false)),
+            match bytes[at + PREFIX.len()] {
+                b'h' => return Some((at, true)),
+                b'l' => return Some((at, false)),
                 _ => {}
             }
         }
@@ -148,6 +216,33 @@ fn partial_marker_len(bytes: &[u8]) -> usize {
         .unwrap_or(0)
 }
 
+/// Applies already-released bytes directly to the VT or armed observer
+/// repaint (bypassing `SyncOutput` so timed-out bytes cannot re-open a hold).
+pub(super) fn apply_ready(live: &mut Live, vt: &mut Option<Vt>, ready: &[u8], now: Instant) {
+    if ready.is_empty() {
+        return;
+    }
+    let Some(vt) = vt.as_mut() else {
+        return;
+    };
+    if let Some(repaint) = &mut live.repaint {
+        match repaint.feed(vt, ready, now) {
+            Ok(repaint::Release::Marker) => live.repaint = None,
+            Ok(repaint::Release::Fallback) => {
+                live.repaint = None;
+                live.paint_fallback = Some(paint_gate::PAINT_FALLBACK_REASON);
+            }
+            Ok(repaint::Release::Waiting) => {}
+            Err(error) => {
+                live.repaint = None;
+                live.vt_broken = Some(format!("appearance restore: {error}"));
+            }
+        }
+    } else {
+        vt.feed(ready);
+    }
+}
+
 /// Feeds one DATA chunk: a synchronized frame is held back until it
 /// closes, so the VT is only ever a complete frame; an armed observer
 /// repaint absorbs what it receives and restores appearance at its own
@@ -158,40 +253,65 @@ pub(super) fn feed(
     vt: &mut Option<Vt>,
     bytes: &[u8],
     now: Instant,
-) {
-    let ready = sync.push(bytes, now);
+    max_held: usize,
+) -> FeedOutcome {
+    let ready = sync.push(bytes, now, max_held);
     if ready.is_empty() {
-        return;
+        return FeedOutcome::Held;
     }
-    let Some(vt) = vt.as_mut() else {
-        return;
-    };
-    {
-        if let Some(repaint) = &mut live.repaint {
-            match repaint.feed(vt, &ready, now) {
-                Ok(repaint::Release::Marker) => live.repaint = None,
-                Ok(repaint::Release::Fallback) => {
-                    live.repaint = None;
-                    live.paint_fallback = Some(paint_gate::PAINT_FALLBACK_REASON);
-                }
-                Ok(repaint::Release::Waiting) => {}
-                Err(error) => {
-                    live.repaint = None;
-                    live.vt_broken = Some(format!("appearance restore: {error}"));
-                }
-            }
-        } else {
-            vt.feed(&ready);
-        }
+    apply_ready(live, vt, &ready, now);
+    if ready == BEGIN_MARKER {
+        FeedOutcome::Held
+    } else {
+        FeedOutcome::Applied
     }
 }
 
 impl Pane {
-    /// Feeds live program bytes into the pane's VT.
-    pub(super) fn feed_output(&mut self, bytes: &[u8], now: Instant) {
-        if let State::Live(live) = &mut self.state {
-            feed(&mut self.sync_output, live, &mut self.vt, bytes, now);
+    /// Maximum bytes `SyncOutput` may buffer for this pane.
+    pub(super) fn sync_output_max_held(&self) -> usize {
+        if self.kitty_graphics {
+            GRAPHICS_SYNC_OUTPUT_MAX_HELD
+        } else {
+            SYNC_OUTPUT_MAX_HELD
         }
+    }
+
+    /// Feeds already-released synchronized bytes directly to the live VT
+    /// without passing them back through `SyncOutput`, and drains bells,
+    /// clipboard writes, replies, and pending input.
+    pub(super) fn apply_released_sync(&mut self, bytes: &[u8], now: Instant) {
+        if bytes.is_empty() {
+            return;
+        }
+        let mut replies_to_send = Vec::new();
+        let (bells, clipboard) = {
+            let State::Live(live) = &mut self.state else {
+                return;
+            };
+            apply_ready(live, &mut self.vt, bytes, now);
+            let Some(vt) = self.vt.as_mut() else {
+                return;
+            };
+            let bells = vt.take_bell_count();
+            let clipboard = vt.take_clipboard_writes();
+            match vt.take_replies() {
+                Ok(replies) if !replies.is_empty() => {
+                    if live.spec.role == Role::Active {
+                        replies_to_send.push(replies);
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => live.vt_broken = Some(format!("replies: {error}")),
+            }
+            (bells, clipboard)
+        };
+        self.pending_bells = self.pending_bells.saturating_add(bells);
+        self.pending_clipboard.extend(clipboard);
+        for reply in replies_to_send {
+            self.push_reply(reply);
+        }
+        self.flush_pending();
     }
 
     /// Feeds a frame whose bounded wait expired. `true` when bytes landed
@@ -203,131 +323,11 @@ impl Pane {
         if bytes.is_empty() {
             return false;
         }
-        self.feed_output(&bytes, now);
+        self.apply_released_sync(&bytes, now);
         true
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn split() -> SyncOutput {
-        SyncOutput::default()
-    }
-
-    /// One frame written in pieces: only the reset releases it, and the
-    /// released bytes are the whole frame in wire order.
-    #[test]
-    fn a_frame_in_pieces_is_released_at_the_reset() {
-        let mut sync = split();
-        let now = Instant::now();
-        assert_eq!(sync.push(b"\x1b[?2026h\x1b[H\x1b[2J", now), b"\x1b[?2026h");
-        assert!(sync.holding());
-        assert!(sync.push(b"half the rows", now).is_empty());
-        assert!(sync.push(b" the rest", now).is_empty());
-        assert_eq!(
-            sync.push(b"\x1b[?2026l", now),
-            b"\x1b[H\x1b[2Jhalf the rows the rest\x1b[?2026l"
-        );
-        assert!(!sync.holding());
-    }
-
-    /// `2026l` then the next frame's `2026h` in one chunk: the complete
-    /// first frame is fed, and the second one starts holding.
-    #[test]
-    fn two_frames_in_one_chunk_feed_through_the_first_reset() {
-        let mut sync = split();
-        let now = Instant::now();
-        let chunk = b"\x1b[?2026hfirst\x1b[?2026l\x1b[?2026hsecond";
-        assert_eq!(
-            sync.push(chunk, now),
-            b"\x1b[?2026hfirst\x1b[?2026l\x1b[?2026h"
-        );
-        assert!(sync.holding());
-        assert_eq!(sync.push(b"\x1b[?2026l", now), b"second\x1b[?2026l");
-    }
-
-    /// A marker split across chunks is bridged, never fed early and never
-    /// mistaken for something else.
-    #[test]
-    fn a_marker_split_across_chunks_is_bridged() {
-        let mut sync = split();
-        let now = Instant::now();
-        assert_eq!(sync.push(b"\x1b[?2026hframe\x1b[?20", now), b"\x1b[?2026h");
-        assert!(sync.holding());
-        assert_eq!(sync.push(b"26l", now), b"frame\x1b[?2026l");
-        assert!(!sync.holding());
-    }
-
-    /// The chunk boundary can fall exactly after the whole 7-byte prefix:
-    /// the next chunk's `l` must still close the frame, and the `ESC` must
-    /// not have been fed alone.
-    #[test]
-    fn a_split_after_the_whole_prefix_still_closes_the_frame() {
-        let mut sync = split();
-        let now = Instant::now();
-        assert_eq!(
-            sync.push(b"\x1b[?2026hframe\x1b[?2026", now),
-            b"\x1b[?2026h"
-        );
-        assert_eq!(sync.push(b"l", now), b"frame\x1b[?2026l");
-        assert!(!sync.holding());
-    }
-
-    /// A partial prefix that turns out to be another sequence is fed as
-    /// soon as it is resolved — not swallowed as a marker.
-    #[test]
-    fn a_partial_prefix_that_is_not_a_marker_is_fed() {
-        let mut sync = split();
-        let now = Instant::now();
-        assert_eq!(sync.push(b"text\x1b[?20", now), b"text");
-        assert_eq!(sync.push(b"04hmore", now), b"\x1b[?2004hmore");
-        assert!(!sync.holding());
-    }
-
-    /// A reset with no frame open is just bytes; a repeated set does not
-    /// restart the hold.
-    #[test]
-    fn a_reset_without_a_frame_and_a_repeated_set_are_harmless() {
-        let mut sync = split();
-        let now = Instant::now();
-        assert_eq!(sync.push(b"a\x1b[?2026lb", now), b"a\x1b[?2026lb");
-        assert_eq!(sync.push(b"\x1b[?2026hone\x1b[?2026h", now), b"\x1b[?2026h");
-        let due = sync.wake().expect("the first set armed the clock");
-        assert_eq!(
-            sync.push(b"two\x1b[?2026l", now),
-            b"one\x1b[?2026htwo\x1b[?2026l"
-        );
-        assert!(!sync.holding());
-        let _ = due;
-    }
-
-    /// A frame that never resets is released at the timeout, and the
-    /// clock is `SYNC_OUTPUT_TIMEOUT` from the set.
-    #[test]
-    fn the_timeout_releases_a_frame_that_never_resets() {
-        let mut sync = split();
-        let now = Instant::now();
-        sync.push(b"\x1b[?2026hstuck", now);
-        let due = sync.wake().expect("a hold arms the clock");
-        assert_eq!(due, now + SYNC_OUTPUT_TIMEOUT);
-        assert_eq!(due, now + Duration::from_secs(1));
-        assert!(sync.release(due - Duration::from_millis(1)).is_none());
-        assert_eq!(sync.release(due), Some(b"stuck".to_vec()));
-        assert!(!sync.holding());
-        assert!(sync.release(due).is_none());
-    }
-
-    /// A frame past the byte cap is fed at once, so a hostile program
-    /// cannot grow the client's memory with one open frame.
-    #[test]
-    fn a_frame_past_the_byte_cap_is_fed_immediately() {
-        let mut sync = split();
-        let now = Instant::now();
-        sync.push(b"\x1b[?2026h", now);
-        let big = vec![b'x'; SYNC_OUTPUT_MAX_HELD];
-        assert_eq!(sync.push(&big, now).len(), SYNC_OUTPUT_MAX_HELD);
-        assert!(!sync.holding());
-    }
-}
+#[path = "sync_output_tests.rs"]
+mod tests;

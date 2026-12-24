@@ -8,21 +8,43 @@
 
 mod agent_folds;
 mod agent_ops;
+mod agent_pins;
 mod agent_presentation;
+mod branch_probe;
+mod branch_probe_wire;
+mod branch_probe_worker;
 mod closing;
 mod context_menu;
+mod context_menu_workspace;
 mod copy_keys;
 pub(crate) mod copy_mode;
 mod copy_move;
 mod copy_render;
 pub(crate) mod creation;
+mod default_workspace;
 mod dialogs;
 mod draw;
 mod endpoint_navigation;
+mod file_preview;
+mod file_preview_actions;
+mod file_preview_audio;
+mod file_preview_audio_decode;
+mod file_preview_fallback;
+pub(crate) mod file_preview_html;
+mod file_preview_html_actions;
+mod file_preview_html_load;
+mod file_preview_html_parse;
+mod file_preview_html_tokens;
+pub(crate) mod file_preview_image;
+mod file_preview_input;
+pub(crate) mod file_preview_player;
+mod file_preview_player_host;
+mod file_preview_worker;
 mod float;
 mod float_draw;
 mod float_reconcile;
-mod git_probe;
+mod focus_request;
+pub(crate) use focus_request::FOCUS_DOC_NAME;
 mod global_menu;
 mod help;
 mod host;
@@ -36,6 +58,7 @@ mod key_leases;
 mod key_routing;
 mod layout_actions;
 pub(crate) mod layout_mouse;
+mod machines;
 mod mouse;
 mod multipane;
 mod navigation;
@@ -46,6 +69,7 @@ mod notifications_focus;
 mod pane;
 mod pane_geometry;
 mod pane_mouse;
+mod pane_mouse_gesture;
 mod pane_selection;
 pub(crate) mod popup;
 mod popup_selection;
@@ -61,9 +85,12 @@ mod seen;
 mod selection_copy;
 mod settings;
 mod shared;
+mod shared_focus;
 mod shell_state;
+mod sizing;
 mod synthesize;
 mod tab_status;
+mod tiled_geometry;
 pub(crate) mod update_flow;
 mod update_modal;
 mod view_sync;
@@ -75,6 +102,9 @@ mod word_selection;
 mod worker_popup;
 mod worker_popup_mouse;
 mod worker_popup_titlebar;
+mod worktree;
+mod worktree_input;
+mod worktree_remove;
 
 pub use input::UiEvent;
 pub use pane::{OpenAttach, PaneEv, Role, Spec};
@@ -150,6 +180,31 @@ pub struct App {
     update_rx: mpsc::Receiver<update_flow::UpdateEvent>,
     /// The open update card, if any.
     update_modal: Option<update_modal::UpdateModal>,
+    /// Quick Preview modal opened by `Ctrl+Click` on a file link (hc-tui only).
+    file_preview: Option<file_preview::FilePreviewModal>,
+    /// Last frame's file preview modal hit rectangles.
+    file_preview_hits: crate::chrome::file_preview::FilePreviewRender,
+    /// Scrollbar drag grab offset inside the file preview modal.
+    file_preview_scroll_grab: Option<u16>,
+    /// Async file-preview reader worker channels and task handle.
+    file_preview_tx: mpsc::Sender<file_preview_worker::ReadRequest>,
+    file_preview_req_rx: Option<mpsc::Receiver<file_preview_worker::ReadRequest>>,
+    file_preview_res_tx: mpsc::Sender<file_preview_worker::ReadResponse>,
+    file_preview_rx: mpsc::Receiver<file_preview_worker::ReadResponse>,
+    file_preview_task: Option<tokio::task::JoinHandle<()>>,
+    /// Request generation id for dropping stale async preview replies.
+    file_preview_seq: u64,
+    /// SSH target when running `hc-tui --remote <target>` (for `{machine}` opener expansion).
+    remote_core_target: Option<String>,
+    /// Injectable external file opener hook (`ui.file_link_opener`).
+    open_external: crate::file_links::ExternalOpener,
+    /// Injectable host audio playback spawner for audio Quick Preview (tests use stubs).
+    audio_player_spawner: file_preview_player::AudioPlayerSpawner,
+    /// RAII temporary `.html` files materialized when opening remote HTML in
+    /// the local host browser; kept alive until `App` drops (bounded FIFO).
+    preview_temp_files: Vec<file_preview_html::TempHtmlFile>,
+    /// Subtle bottom-row link hint shown only while holding `Ctrl`/`Super` over a link.
+    link_hover: Option<file_preview::LinkHover>,
     /// The installer run in flight or finished, if any.
     install: Option<install_flow::Install>,
     /// Source of installer run ids; a stale run's events are ignored.
@@ -183,8 +238,14 @@ pub struct App {
     size_leases: std::collections::BTreeMap<String, pane::Pane>,
     observer_mru: std::collections::VecDeque<String>,
     layout_seen: Option<(String, u64)>,
+    sizing: sizing::SizingState,
+    focus_request_core_id: Option<String>,
+    focus_request_doc: Option<Arc<hc_proto::watch::Document>>,
+    focus_request_initialized: bool,
+    last_applied_focus_id: Option<String>,
     operations: Option<crate::operations::Store>,
     pending_actions: usize,
+    default_workspace: default_workspace::DefaultWorkspace,
     layout_confirmed: Option<(String, Arc<hc_proto::watch::Document>)>,
     prefix: input::Prefix,
     mode: Mode,
@@ -193,11 +254,32 @@ pub struct App {
     last_focus: Option<String>,
     dialog: Option<dialogs::Dialog>,
     dialog_hits: crate::chrome::dialogs::DialogRender,
+    /// The worktree overlay (issue #129) — the reference's
+    /// `ClientShellOverlay::WorktreeCreate`/`WorktreeOpen`.
+    worktree: Option<crate::chrome::worktree::WorktreeOverlay>,
+    /// Last frame's worktree hit rectangles.
+    worktree_hits: crate::chrome::worktree_render::WorktreeRender,
+    /// The worktree step in flight — routes a store error to the overlay
+    /// or an Unavailable notice.
+    worktree_pending: Option<worktree::WorktreeStep>,
+    /// The core and endpoint the running worktree action started on.
+    worktree_origin: Option<worktree::WorktreeOrigin>,
+    /// Store requests submitted / answered, in order: ties a result to
+    /// the request that produced it.
+    actions_submitted: u64,
+    actions_completed: u64,
+    /// The remove action's close-and-wait state between the confirm and
+    /// the git removal.
+    worktree_remove_wait: Option<worktree_remove::RemoveWait>,
     /// Open right-click context menu (`ClientShellOverlay::ContextMenu`).
     menu: Option<crate::chrome::menu::ContextMenu>,
     /// The sidebar footer's `menu` launcher popup — the reference's
     /// `ClientShellOverlay::GlobalMenu`.
     global_menu: Option<crate::chrome::global_menu::GlobalMenu>,
+    /// The machines popup (hc-tui only).
+    machines: Option<machines::MachinesPopup>,
+    /// The `hc machine login` popup terminal (hc-tui only).
+    machine_login: Option<machines::Login>,
     /// Panes whose bare right-click goes to the program instead of the
     /// context menu — the per-pane `right_click_passthrough` toggle.
     right_click_panes: std::collections::HashSet<String>,
@@ -231,6 +313,13 @@ pub struct App {
     /// The worker-peek overlay — herdr-app's `terminal-peek`.
     peek: Option<popup::PeekState>,
     sched: sched::Scheduler,
+    /// What the host terminal holds of pane images (`terminal.kitty_graphics`).
+    graphics: crate::kitty_graphics::HostGraphics,
+    /// Placements the last composed frame wants shown.
+    graphics_frame: Vec<crate::kitty_graphics::Wanted>,
+    /// Rectangles the last composed frame painted over the pane surface,
+    /// used to crop the placements above.
+    graphics_occlusion: crate::kitty_graphics::Occlusion,
     /// The focused terminal address (Normal-mode spec).
     focused: Option<String>,
     /// The terminal to restore on navigate cancel.
@@ -260,9 +349,11 @@ pub struct App {
     /// persisted as `preferences.sidebar_section_split`.
     sidebar_section_split_manual: bool,
     agent_panel_sort_manual: bool,
+    /// Whether plain left-drag selection was changed in client preferences.
+    select_reporting_panes_manual: bool,
     /// Active chrome drag grab (`ChromeDrag`).
     chrome_drag: Option<mouse::ChromeDrag>,
-    pane_mouse_gesture: Option<pane_mouse::Gesture>,
+    pane_mouse_gesture: Option<pane_mouse_gesture::Gesture>,
     /// Pane text selection — the reference's `state.selection`. Anchors
     /// live on absolute screen rows, so scrolling and new output don't
     /// move the selected text.
@@ -334,6 +425,14 @@ pub struct App {
     image_read_replay: bool,
     /// Last frame's clickable rects.
     pub(crate) hit_map: ShellHitMap,
+    /// OSC 8 hyperlinks composed during the latest `draw`, handed to the
+    /// backend before `apply_buffer_with_cursor`.
+    frame_hyperlinks: crate::hyperlinks::ScreenHyperlinks,
+    /// OSC 8 hyperlinks currently emitted on the host screen, used to
+    /// repaint cells whose hyperlink changed without text/style changes.
+    emitted_hyperlinks: crate::hyperlinks::ScreenHyperlinks,
+    /// URL opener invoked on `Ctrl+Click` — injectable for tests.
+    open_url: crate::hyperlinks::UrlOpener,
     /// The host reports every key as an escape code — the reference's
     /// `keyboard_report_all_active`, upgraded while the pane negotiates
     /// report-all or a binding mode for IME/text commits.
@@ -349,6 +448,14 @@ pub struct App {
     /// primary DA proves the query pipeline works.
     probe_keyboard_flags: Option<u16>,
     probe_device_attributes: bool,
+    /// Startup kitty graphics probe answer: `Some(true)` only when the
+    /// host answered `ESC_Gi=31;OK ESC\` before its primary DA reply;
+    /// `Some(false)` for a negative answer or a DA without one; `None`
+    /// until the probe resolves.
+    host_kitty_graphics: Option<bool>,
+    /// One-time notice that the host cannot draw images while the
+    /// setting is on.
+    kitty_graphics_unsupported_notified: bool,
     /// DECRPM `?1016$p` answer — the reference's `sgr_pixel_mouse`:
     /// `Some(true)` only on a recognized-and-reset report; `None` when
     /// it never answered. `?1016h` stays off until cell geometry can
@@ -417,9 +524,6 @@ pub struct App {
     seen_task: Option<tokio::task::JoinHandle<()>>,
     /// Live Waiting verdicts by terminal address — presentation-only
     /// evidence, pinned to the fingerprint it was probed for.
-    /// Repository facts this client probes for records whose core
-    /// supplies none, and the worker that asks for them.
-    git: git_probe::GitProbe,
     waiting: crate::waiting::Verdicts,
     /// Probe cycles queued for the worker; the worker exists only
     /// after `set_operations` (`waiting_req_rx` holds its request end
@@ -432,6 +536,8 @@ pub struct App {
     waiting_task: Option<tokio::task::JoinHandle<()>>,
     /// The armed re-probe cadence deadline (`wake_deadline` picks it up).
     waiting_due: Option<Instant>,
+    /// The workspace branch probe for cores without `repository_facts`.
+    branch: branch_probe::BranchProbe,
     /// `(terminal, created_ms)` reaps queued for the worker — `None`
     /// until `set_operations` starts it.
     reap_tx: Option<mpsc::Sender<(String, u64)>>,
@@ -447,5 +553,8 @@ pub struct App {
 #[cfg(test)]
 #[path = "mod_tests/mod.rs"]
 mod tests;
+
+#[cfg(test)]
+mod opaque_space_promotion_tests;
 
 mod hostname;

@@ -4,6 +4,7 @@ use crate::testcore;
 use serde_json::json;
 
 async fn machine_call(method: &'static str, op: MachineOp, expected: serde_json::Value) {
+    let expects_connected = matches!(op, MachineOp::Connect { .. });
     let (mut store, mut core) = store();
     let server = tokio::spawn(async move {
         hello(&mut core, &[method]).await;
@@ -17,7 +18,14 @@ async fn machine_call(method: &'static str, op: MachineOp, expected: serde_json:
         .await
         .unwrap()
         .unwrap();
-    assert!(matches!(out.unwrap(), Outcome::Done));
+    if expects_connected {
+        assert!(matches!(
+            out.unwrap(),
+            Outcome::MachineConnected { ref core } if core == "core-fake-1"
+        ));
+    } else {
+        assert!(matches!(out.unwrap(), Outcome::Done));
+    }
     server.await.unwrap();
 }
 

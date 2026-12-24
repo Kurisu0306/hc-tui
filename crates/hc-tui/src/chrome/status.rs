@@ -9,34 +9,39 @@ use crate::config::StatusIndicatorStyle;
 /// Agent lifecycle status as shown by the shell chrome.
 ///
 /// `Waiting` is the one status no core word maps to: it is a
-/// client-side overlay on a shown Idle while probe evidence says the
-/// agent's own turn is quiet but work it started still runs
-/// (docs/sidebar.md).
+/// client-side overlay on a shown Idle (or a shown Working where an
+/// exact per-program rule covers the `working` word) while probe
+/// evidence says the agent's own turn is quiet but work it started
+/// still runs (docs/sidebar.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AgentStatus {
     Idle,
     Working,
     Blocked,
+    Error,
     Done,
     Unknown,
     Waiting,
-    /// The program says it failed. The reference shows such an agent as
-    /// `Unknown`, which reads as a quiet one.
-    Error,
     /// A pane whose agent was stopped to be resumed later — hc-tui's own
     /// state, read from the `herdr.hibernated` label, never a core word.
     Hibernated,
 }
 
 impl AgentStatus {
-    /// Whether the user has something to answer, fix or read there.
+    /// Whether this status requires immediate attention (`Blocked` or `Error`).
     pub(crate) fn needs_attention(self) -> bool {
-        matches!(self, Self::Blocked | Self::Error | Self::Done)
+        matches!(self, Self::Blocked | Self::Error)
+    }
+
+    /// Whether the user has something to answer, fix or read there.
+    pub(crate) fn waits_on_user(self) -> bool {
+        self.needs_attention() || self == Self::Done
     }
 }
 
 pub(crate) fn status_icon(status: AgentStatus, style: StatusIndicatorStyle) -> &'static str {
     match (style, status) {
+        // The same in both styles: a red dot would read as `Blocked`.
         (_, AgentStatus::Error) => "!",
         (
             StatusIndicatorStyle::Dots,
@@ -133,6 +138,7 @@ mod tests {
             AgentStatus::Idle,
             AgentStatus::Working,
             AgentStatus::Blocked,
+            AgentStatus::Error,
             AgentStatus::Done,
             AgentStatus::Unknown,
         ];
@@ -159,6 +165,7 @@ mod tests {
             AgentStatus::Idle,
             AgentStatus::Working,
             AgentStatus::Blocked,
+            AgentStatus::Error,
             AgentStatus::Done,
             AgentStatus::Unknown,
         ] {
@@ -166,24 +173,28 @@ mod tests {
         }
     }
 
-    /// A failed agent must not pass for a quiet or a blocked one, whatever the glyph style.
-    #[test]
-    fn error_reads_as_an_error_in_both_styles() {
-        assert_eq!(agent_status_from_word("error"), AgentStatus::Error);
-        assert_eq!(status_text(AgentStatus::Error), "error");
-        let palette = Palette::catppuccin();
-        assert_eq!(status_color(AgentStatus::Error, &palette), palette.red);
-        for style in [StatusIndicatorStyle::Dots, StatusIndicatorStyle::Symbols] {
-            assert_eq!(status_icon(AgentStatus::Error, style), "!");
-        }
-    }
-
     /// `waiting` is a client overlay, never a core word: no status
     /// record maps to it.
     #[test]
     fn no_core_word_maps_to_waiting() {
-        for word in ["idle", "working", "done", "waiting", "blocked", ""] {
+        for word in ["idle", "working", "done", "waiting", "blocked", "error", ""] {
             assert_ne!(agent_status_from_word(word), AgentStatus::Waiting);
+        }
+    }
+
+    #[test]
+    fn error_is_first_class_urgent_status() {
+        let palette = Palette::catppuccin();
+        assert_eq!(agent_status_from_word("error"), AgentStatus::Error);
+        assert!(AgentStatus::Error.needs_attention());
+        assert_eq!(status_text(AgentStatus::Error), "error");
+        assert_eq!(status_color(AgentStatus::Error, &palette), palette.red);
+        // A failed agent must not pass for a blocked one, whatever the glyph style.
+        for style in [StatusIndicatorStyle::Dots, StatusIndicatorStyle::Symbols] {
+            let icon = status_icon(AgentStatus::Error, style);
+            assert_eq!(icon, "!");
+            assert_eq!(unicode_width::UnicodeWidthStr::width(icon), 1);
+            assert_ne!(icon, status_icon(AgentStatus::Blocked, style));
         }
     }
 

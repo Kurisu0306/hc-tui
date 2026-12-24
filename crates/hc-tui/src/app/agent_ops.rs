@@ -14,11 +14,19 @@ use crate::operations::Action;
 impl App {
     /// Right-click on an agent row opens the agent menu — the extension
     /// target (`ContextMenuTarget::Agent`).
-    pub(super) fn open_agent_context_menu(&mut self, pane_id: &str, point: (u16, u16)) {
+    pub(super) fn open_agent_context_menu_on(
+        &mut self,
+        endpoint_id: crate::chrome::snapshot::ClientEndpointId,
+        pane_id: &str,
+        point: (u16, u16),
+    ) {
+        let pin_state = self.is_pane_pin_target_pinned(&endpoint_id, pane_id);
         self.menu = Some(ContextMenu {
             target: ContextMenuTarget::Agent {
+                endpoint_id,
                 pane_id: pane_id.to_owned(),
                 hibernated: self.hibernation_state(pane_id) == Some(true),
+                pin_state,
             },
             x: point.0,
             y: point.1,

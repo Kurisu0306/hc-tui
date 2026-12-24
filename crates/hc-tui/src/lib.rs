@@ -10,6 +10,7 @@ pub mod app;
 pub mod build_info;
 pub mod chrome;
 pub mod cli;
+mod cli_endpoint;
 mod clipboard;
 mod clipdrop;
 pub mod config;
@@ -18,13 +19,15 @@ pub mod copy_mode;
 pub(crate) mod copy_window;
 pub mod core_start;
 pub mod diag;
-pub(crate) mod git_probe;
+pub(crate) mod file_links;
 pub(crate) mod hibernate;
 pub mod host;
 pub mod host_out;
+pub(crate) mod hyperlinks;
 pub mod import_cli;
 pub mod import_v1;
 pub mod input;
+mod kitty_graphics;
 pub mod preferences;
 pub mod project;
 pub mod restart;
@@ -54,6 +57,9 @@ pub(crate) mod update_run;
 pub mod update_state;
 pub(crate) mod waiting;
 mod word_select;
+pub(crate) mod workspace_branch;
+pub mod worktree;
+pub(crate) mod worktree_submodules;
 
 mod mouse_geometry;
 
@@ -63,6 +69,11 @@ mod keybind_help;
 
 pub mod layout;
 
+pub mod nesting;
+
 pub mod operations;
 pub mod popup_size;
 pub mod structure;
+
+#[cfg(test)]
+mod project_opaque_space_tests;

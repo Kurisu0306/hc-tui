@@ -77,7 +77,7 @@ pub(crate) fn depths_by_group<K: PartialEq>(rows: &[(K, &str, Option<&str>)]) ->
 /// passed, and a shallower row ends the parent's list. Walks the group
 /// backwards, keeping for each depth whether that holds for the rows still
 /// to be visited.
-fn levels(depths: &[usize]) -> Vec<Vec<bool>> {
+pub(crate) fn levels(depths: &[usize]) -> Vec<Vec<bool>> {
     let mut sibling_follows: Vec<bool> = Vec::new();
     let mut out = depths
         .iter()
@@ -102,6 +102,7 @@ fn levels(depths: &[usize]) -> Vec<Vec<bool>> {
 
 /// `depths_by_group`, as the tree lines of each row (see `levels`): a
 /// connector never crosses from one group into the next.
+#[cfg(test)]
 pub(crate) fn levels_by_group<K: PartialEq>(rows: &[(K, &str, Option<&str>)]) -> Vec<Vec<bool>> {
     let depths = depths_by_group(rows);
     group_ranges(rows)

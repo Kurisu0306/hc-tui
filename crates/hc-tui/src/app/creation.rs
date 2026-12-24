@@ -61,6 +61,11 @@ pub(super) fn focused_env(
     env
 }
 
+/// `value` as one single-quoted POSIX shell word.
+pub(super) fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 /// `export NAME='value' ...; ` for a `machine.exec` line, which has no
 /// environment parameter. Empty when there is nothing to export.
 pub(super) fn export_prefix(env: &BTreeMap<String, String>) -> String {
@@ -69,7 +74,7 @@ pub(super) fn export_prefix(env: &BTreeMap<String, String>) -> String {
     }
     let assignments = env
         .iter()
-        .map(|(name, value)| format!("{name}='{}'", value.replace('\'', "'\\''")))
+        .map(|(name, value)| format!("{name}={}", shell_quote(value)))
         .collect::<Vec<_>>()
         .join(" ");
     format!("export {assignments}; ")
@@ -258,13 +263,19 @@ impl App {
             order: space.tabs.iter().map(|t| t.id.clone()).collect(),
             space_adoption: None,
             report_created: false,
+            register_herdr_app: self.shell.register_herdr_app_terminals && vertical.is_none(),
+            only_if_empty: None,
             promotion: promote.then(|| {
                 let key = crate::project::layout_key(machine, &space.id);
                 let proposal = crate::structure::Adoption {
                     machine: machine.map(str::to_owned),
                     space: raw_space,
                     tabs: labels_by_tab,
-                    name: space.name.clone(),
+                    name: if !space.custom_name && crate::structure::is_opaque_id(&space.name) {
+                        String::new()
+                    } else {
+                        space.name.clone()
+                    },
                     custom_label: space.custom_name,
                     ..Default::default()
                 };
@@ -360,6 +371,30 @@ impl App {
             }
             None => (None, "workspace".to_owned(), String::new()),
         };
+        let creation = self.fresh_workspace_creation(machine, cwd, adoption_name)?;
+        Ok((creation, suggested))
+    }
+
+    /// A brand-new workspace on an explicit checkout path — the worktree
+    /// actions (issue #129). The adoption name stays empty so the label
+    /// follows the checkout folder and the space nests under its repo by
+    /// checkout facts (herdr-app leaves the space unnamed).
+    pub(super) fn worktree_workspace_creation(
+        &self,
+        machine: Option<&str>,
+        cwd: &str,
+    ) -> Result<Creation, String> {
+        self.fresh_workspace_creation(machine, Some(cwd.to_owned()), String::new())
+    }
+
+    /// The shared fresh-workspace builder: one terminal, one tab, fresh
+    /// stable identities and an adoption recording the label choice.
+    fn fresh_workspace_creation(
+        &self,
+        machine: Option<&str>,
+        cwd: Option<String>,
+        adoption_name: String,
+    ) -> Result<Creation, String> {
         let raw_space = opaque_id()?;
         let raw_tab = opaque_id()?;
         let own_space = format!("space:{}:{raw_space}", raw_space.len());
@@ -395,6 +430,8 @@ impl App {
             },
             promotion: None,
             report_created: false,
+            register_herdr_app: self.shell.register_herdr_app_terminals,
+            only_if_empty: None,
             space_adoption: Some(crate::structure::Adoption {
                 machine: machine.map(str::to_owned),
                 space: raw_space,
@@ -405,7 +442,7 @@ impl App {
             }),
             order: Vec::new(),
         };
-        Ok((creation, suggested))
+        Ok(creation)
     }
     pub(super) fn split_pane(&mut self, vertical: bool) {
         match self.creation(Some(vertical), false) {

@@ -122,7 +122,6 @@ fn aggregate_priority_retains_the_endpoint_recency_map() {
         &projected.endpoints,
         &projected.active_endpoint_id,
         crate::config::AgentPanelSortConfig::Priority,
-        None,
     );
     assert_eq!(ordered[0].agent.pane_id, "host-b/t2");
 }
@@ -249,7 +248,6 @@ fn agents_order_blocked_first_with_deterministic_ties() {
         &projected.endpoints,
         &projected.active_endpoint_id,
         crate::config::AgentPanelSortConfig::Priority,
-        None,
     );
     let order: Vec<&str> = ordered.iter().map(|r| r.agent.pane_id.as_str()).collect();
     assert_eq!(

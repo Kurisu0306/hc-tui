@@ -53,6 +53,7 @@ async fn every_final_operation_result_reconciles_skipped_focus_without_another_p
     ] {
         let mut app = app_with_spaces(&[("t1", "work"), ("t2", "work")]);
         pending(&mut app);
+        app.focused = None;
         app.pending_actions = 1;
         app.view.documents_mut().insert(
             super::super::shared::key(),

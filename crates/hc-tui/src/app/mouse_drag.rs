@@ -137,16 +137,21 @@ impl App {
         .unwrap_or((18, 36));
         self.sidebar_width = column.saturating_add(1).clamp(min, max);
         self.sidebar_width_manual = true;
+        self.sizing.authorize_local_geometry();
     }
 
     /// `set_sidebar_section_from_row`: split ratio over the divider
     /// rect's height, clamped `0.1..=0.9`.
     pub(in crate::app) fn set_sidebar_section_from_row(&mut self, row: u16) {
         let divider = self.hit_map.sidebar_divider;
-        if divider.height == 0 {
+        let Some(ratio) = crate::chrome::sidebar_compact::sidebar_section_ratio_from_row(
+            (divider.y, divider.height),
+            self.shell.compact_sidebar,
+            self.shell.compact_search_bar_enabled(),
+            row,
+        ) else {
             return;
-        }
-        let ratio = (row.saturating_sub(divider.y) as f32 / divider.height as f32).clamp(0.1, 0.9);
+        };
         self.shell_state.sidebar_section_split = ratio;
         self.sidebar_section_split_manual = true;
     }
@@ -156,6 +161,7 @@ impl App {
     /// is marked seen, and the pane re-syncs.
     pub(in crate::app) fn focus_pane(&mut self, pane_id: String) {
         self.focused = Some(pane_id);
+        self.sizing.authorize_local_focus();
         self.refresh_projection();
         self.mark_active_seen();
         self.sync_target();
@@ -175,6 +181,36 @@ impl App {
         };
         if let Some(id) = self.workspace_terminal(&target) {
             self.focus_pane(id);
+        }
+    }
+
+    /// `workspace_tab_rows` child click on any machine: a tab row focuses
+    /// that tab, an agent row its pane, `+N more` the workspace.
+    pub(in crate::app) fn activate_workspace_child(
+        &mut self,
+        endpoint_id: &crate::chrome::snapshot::ClientEndpointId,
+        child: &crate::chrome::sidebar_tab_rows::WorkspaceChild,
+    ) {
+        use crate::chrome::sidebar_tab_rows::WorkspaceChild;
+        match child {
+            WorkspaceChild::Tab {
+                workspace_id,
+                tab_id,
+            } => {
+                let target = crate::chrome::navigate::WorkspaceNavigationTarget {
+                    endpoint_id: endpoint_id.clone(),
+                    workspace_id: workspace_id.clone(),
+                    boot_id: String::new(),
+                    generation: None,
+                };
+                if let Some(id) = self.tab_terminal(&target, tab_id) {
+                    self.focus_pane(id);
+                }
+            }
+            WorkspaceChild::Agent { pane_id } => self.activate_agent(pane_id),
+            WorkspaceChild::More { workspace_id } => {
+                self.focus_workspace(endpoint_id, workspace_id)
+            }
         }
     }
 

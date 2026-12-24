@@ -319,3 +319,53 @@ async fn an_evicted_screen_is_reopened_cold_with_history() {
     assert_eq!(cold_params.history, DEFAULT_ATTACH_HISTORY_LINES);
     drop(cold);
 }
+
+/// Switching away from `t1` and rapidly switching back before `t1`'s
+/// background observer finishes opening must still carry the warm ticket
+/// instead of falling back to a full cold history replay.
+#[tokio::test]
+async fn fast_switch_back_before_observer_opens_still_uses_warm_attach() {
+    let mut app = app_with(&["t1", "t2"]);
+    let mut requests = with_openers(&mut app);
+
+    visit(&mut app, "t1");
+    let (core1, params1) = next_attach(&mut app, &mut requests).await;
+    let mut core1 = serve(core1, &params1, 1).await;
+    core1
+        .send_stream(1, Kind::Data, b"scrollback line\r\n\x1b[?9001lt1 screen")
+        .await;
+    drive_until(&mut app, |app| app.pane.has_fresh_paint()).await;
+    let t1_screen = app.pane.vt_ref().unwrap().id();
+
+    // Leave t1 for t2, but keep t1's observer attach un-served (still Opening).
+    visit(&mut app, "t2");
+    let (_t1_observer_pending, t1_observer_params) = next_attach(&mut app, &mut requests).await;
+    assert_eq!(t1_observer_params.terminal, "t1");
+    assert!(t1_observer_params.observe);
+    assert_eq!(t1_observer_params.history, 0);
+    let (_t2_pending, t2_params) = next_attach(&mut app, &mut requests).await;
+    assert_eq!(t2_params.terminal, "t2");
+    assert!(!t2_params.observe);
+
+    // Immediately switch back to t1 while t1's observer is still Opening.
+    visit(&mut app, "t1");
+    let (back_core, back_params) = next_attach(&mut app, &mut requests).await;
+    assert_eq!(back_params.terminal, "t1");
+    assert!(!back_params.observe);
+    assert_eq!(
+        back_params.history, 0,
+        "fast switch back before observer opens must still attach warm"
+    );
+    let mut back_core = serve(back_core, &back_params, 5).await;
+    back_core
+        .send_stream(5, Kind::Data, &[WARM, b"t1 fast back\x1b[?9001l"].concat())
+        .await;
+    drive_until(&mut app, |app| app.pane.has_fresh_paint()).await;
+    assert_eq!(
+        app.pane.vt_ref().map(|vt| vt.id()),
+        Some(t1_screen),
+        "fast switch back must adopt the retained VT"
+    );
+    assert!(shown_text(&app).contains("t1 fast back"));
+    assert!(!app.observers.contains_key("t1"));
+}

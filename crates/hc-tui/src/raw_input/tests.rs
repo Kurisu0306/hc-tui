@@ -285,3 +285,101 @@ fn idle_flush_keeps_pending_but_holds_mouse_tail() {
         DISAMBIGUATED_MOUSE_TAIL_FLUSH_TIMEOUT_MS
     );
 }
+
+#[test]
+fn graphics_probe_reply_routes_only_inside_its_window() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b_Gi=31;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(true))),
+        "{out:?}"
+    );
+    // The window closes after the probe's one answer.
+    let out = feed(&mut f, b"\x1b_Gi=31;OK\x1b\\");
+    assert!(out.is_empty(), "out-of-window graphics APC leaked: {out:?}");
+}
+
+#[test]
+fn graphics_probe_negative_answer_routes_and_other_apc_stays_unknown() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b_Gi=31;ENOTSUP\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(false))),
+        "{out:?}"
+    );
+
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b_Gi=32;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Ui(UiEvent::Unsupported)),
+        "a non-probe APC must not decode as a graphics reply: {out:?}"
+    );
+}
+
+#[test]
+fn graphics_probe_reply_with_extra_control_keys_still_routes() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    // Hosts may echo additional control keys alongside the probe id.
+    let out = feed(&mut f, b"\x1b_Gi=31,q=2;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(true))),
+        "extra control keys must not hide the probe reply: {out:?}"
+    );
+
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    // …but a reply whose id is not the probe's stays unknown even when
+    // other keys are present.
+    let out = feed(&mut f, b"\x1b_Gq=2,i=32;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Ui(UiEvent::Unsupported)),
+        "a non-probe id must not decode as a graphics reply: {out:?}"
+    );
+}
+
+#[test]
+fn primary_device_attributes_close_the_graphics_probe_window() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b[?62;22c");
+    assert!(matches!(
+        &out[0],
+        Decoded::Reply(HostReply::PrimaryDeviceAttributes)
+    ));
+    // A non-supporting host answers only the DA; a late graphics APC is
+    // no longer a reply.
+    let out = feed(&mut f, b"\x1b_Gi=31;OK\x1b\\");
+    assert!(out.is_empty(), "late graphics APC leaked: {out:?}");
+}
+
+#[test]
+fn split_graphics_probe_reply_stitches_back_together() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    assert!(feed(&mut f, b"\x1b_").is_empty());
+    let out = feed(&mut f, b"Gi=31;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(true))),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn dead_split_graphics_probe_reply_releases_the_probe_flag() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    // The APC introducer arrives alone and its tail never comes: the
+    // first idle flush holds once, the second declares the reply dead.
+    assert!(feed(&mut f, b"\x1b_").is_empty());
+    assert!(flush(&mut f).is_empty());
+    assert!(f.awaiting_host_reply(), "still inside the quiet window");
+    flush(&mut f);
+    assert!(
+        !f.host_graphics_reply_awaited,
+        "a dead split reply must release the probe flag"
+    );
+}

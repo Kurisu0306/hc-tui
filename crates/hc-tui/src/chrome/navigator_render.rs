@@ -310,7 +310,7 @@ pub(crate) fn render_navigator_overlay_with_shadow(
                     } else {
                         "shell"
                     },
-                    if status.needs_attention() {
+                    if status.waits_on_user() {
                         status_style
                     } else {
                         meta_style

@@ -14,10 +14,13 @@ pub(super) struct Context {
     mode: Mode,
     prefix: bool,
     help: bool,
+    file_preview: bool,
     locked: bool,
     dialog: bool,
+    worktree: bool,
     menu: bool,
     global_menu: bool,
+    machines: bool,
     navigator: bool,
     settings: bool,
 }
@@ -28,16 +31,20 @@ impl App {
             mode: self.mode.clone(),
             prefix: self.prefix.armed(),
             help: self.help,
+            file_preview: self.file_preview.is_some(),
             locked: self.keyboard_locked,
             dialog: self.dialog.is_some(),
+            worktree: self.worktree.is_some(),
             menu: self.menu.is_some(),
             global_menu: self.global_menu.is_some(),
+            machines: self.machines.is_some(),
             navigator: self.navigator.is_some(),
             settings: self.settings.is_some(),
         }
     }
 
     pub(super) fn on_key(&mut self, key: TerminalKey, width: u16) {
+        self.link_hover = None;
         if let Some(text) = self.host_text_commit(&key) {
             // `prepare_committed_text`: committed text retires the word
             // gesture and clears a retained selection.
@@ -140,6 +147,16 @@ impl App {
         if self.copy_or_terminal_mode() != Mode::Copy && self.route_image_paste_key(key).is_some() {
             return None;
         }
+        // Quick Preview modal can open over either a tiled pane or a floating
+        // popup terminal; while open it owns keyboard input until closed.
+        // Suppress matching key releases from leaking into an underlying popup.
+        if self.file_preview.is_some() {
+            if self.popup.is_some() {
+                self.popup_key_suppress.insert(press.identity());
+            }
+            self.handle_file_preview_key(&press);
+            return None;
+        }
         // The floating popup eats every key while open — the reference
         // routes raw input to it before UI bindings (`popup.rs`), and a
         // shown float takes even the Ctrl+G lock chord and keeps the keys
@@ -222,9 +239,12 @@ impl App {
             && key.input.mods == hc_vt::Mods::CTRL
             && (self.keyboard_locked
                 || (!self.help
+                    && self.file_preview.is_none()
                     && self.dialog.is_none()
+                    && self.worktree.is_none()
                     && self.menu.is_none()
                     && self.global_menu.is_none()
+                    && self.machines.is_none()
                     && self.navigator.is_none()
                     && self.settings.is_none()))
         {
@@ -256,8 +276,16 @@ impl App {
             self.dialog_key(&press);
             return None;
         }
+        if self.worktree.is_some() {
+            self.worktree_key(key);
+            return None;
+        }
         if self.global_menu.is_some() {
             self.global_menu_key(&press);
+            return None;
+        }
+        if self.machines.is_some() {
+            self.machines_key(&press);
             return None;
         }
         if self.menu.is_some() {

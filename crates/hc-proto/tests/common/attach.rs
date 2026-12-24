@@ -19,6 +19,7 @@ pub fn params() -> AttachParams {
         terminal: "t7".into(),
         observe: false,
         resize_notifications: false,
+        size_control: false,
         quiet_human_release: false,
         history: 0,
         cols: 80,

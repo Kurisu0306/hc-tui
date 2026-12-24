@@ -71,6 +71,7 @@ async fn first_paint(
         terminal: terminal.into(),
         observe: true,
         resize_notifications: true,
+        size_control: false,
         quiet_human_release: false,
         history,
         cols: COLS,
@@ -97,7 +98,7 @@ async fn first_paint(
                 first.get_or_insert_with(|| started.elapsed());
                 complete = started.elapsed();
             }
-            Ok(Some(Output::Resize { .. })) => {}
+            Ok(Some(Output::Resize { .. } | Output::SizeControl { .. })) => {}
             Ok(Some(_)) | Ok(None) | Err(_) => break,
         }
     }

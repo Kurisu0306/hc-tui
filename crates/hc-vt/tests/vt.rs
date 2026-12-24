@@ -116,6 +116,20 @@ fn alt_screen_replaces_and_restores_main() {
 }
 
 #[test]
+fn a_mode_flag_set_alone_switches_no_screen() {
+    let mut t = vt(80, 24);
+    t.feed(b"\x1b[?1049hhi");
+    t.set_mode_flag(1049, false).unwrap();
+    t.set_mode_flag(47, true).unwrap();
+    assert!(!t.mode(1049).unwrap());
+    assert!(t.mode(47).unwrap());
+    // Still on the alternate screen, its text untouched.
+    assert!(t.alt_screen().unwrap());
+    let f = t.frame(0).unwrap();
+    assert_eq!(row_text(&f.rows[0])[..2], *"hi");
+}
+
+#[test]
 fn scrollback_is_bounded_and_reachable_as_negative_y() {
     let mut t = vt(80, 4);
     for i in 0..10u8 {
@@ -383,4 +397,19 @@ fn scroll_to_bottom_never_pins_the_top() {
     parked.scroll_to_bottom();
     let bar = parked.scrollbar().unwrap();
     assert_eq!(bar.offset, bar.total - bar.len, "must unpin the top");
+}
+
+#[test]
+fn a_terminal_answers_an_image_query_as_one_without_image_support() {
+    // libghostty stores kitty images unless told not to, and answers `OK`
+    // to the query a program sends to learn whether images work. hc-tui
+    // draws none, so programs must fall back to text.
+    let mut t = vt(80, 24);
+    t.feed(b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
+    t.feed(b"\x1b[c");
+    let reply = String::from_utf8(t.take_replies().unwrap()).unwrap();
+    assert!(
+        !reply.contains("OK"),
+        "must not claim image support: {reply:?}"
+    );
 }

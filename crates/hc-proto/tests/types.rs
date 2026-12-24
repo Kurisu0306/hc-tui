@@ -210,6 +210,41 @@ fn machine_list_with_unknown_state_parses() {
     assert_eq!(m.state, "dialing");
     assert_eq!(m.why.as_deref(), Some("no answer"));
     assert!(m.session.is_none());
+    assert!(!m.network);
+    assert!(m.inbound.is_none());
+
+    let modern: MachineListResult = serde_json::from_value(json!({
+        "machines": [{
+            "name": "peer-a",
+            "target": "",
+            "id": "core-3",
+            "host": "peer-a",
+            "version": "0.1.24",
+            "state": "inbound_only",
+            "network": true,
+            "temporary": true,
+            "admin": false,
+            "key": "abcd",
+            "inbound": "full",
+            "outbound": "none",
+            "expires_at": 1799999999u64,
+            "keeps_running_after_logout": true,
+            "logout_linger_user": "runner",
+            "shadows_network": null,
+        }],
+    }))
+    .unwrap();
+    let p = &modern.machines[0];
+    assert!(p.network);
+    assert!(p.temporary);
+    assert_eq!(p.state, "inbound_only");
+    assert_eq!(p.admin, Some(false));
+    assert_eq!(p.key.as_deref(), Some("abcd"));
+    assert_eq!(p.inbound.as_deref(), Some("full"));
+    assert_eq!(p.outbound.as_deref(), Some("none"));
+    assert_eq!(p.expires_at, Some(1799999999));
+    assert_eq!(p.keeps_running_after_logout, Some(true));
+    assert_eq!(p.logout_linger_user.as_deref(), Some("runner"));
 }
 
 #[test]

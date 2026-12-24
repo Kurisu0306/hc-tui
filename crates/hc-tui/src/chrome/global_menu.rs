@@ -24,6 +24,8 @@ pub(crate) enum GlobalMenuAction {
     Keybinds,
     ReloadConfig,
     WhatsNew,
+    TogglePinAgent,
+    TogglePinnedAgents,
     Detach,
 }
 
@@ -42,8 +44,13 @@ pub(crate) struct GlobalMenu {
 
 /// The reference's rows. The update row exists only while it has
 /// something to show: an offered update, else the running version's
-/// cached notes.
-pub(crate) fn items(update_ready: bool, notes_available: bool) -> Vec<GlobalMenuItem> {
+/// cached notes, and pinned-agent actions only appear when enabled.
+pub(crate) fn items_for_shell(
+    update_ready: bool,
+    notes_available: bool,
+    pinned_agents: bool,
+    focused_agent_pinned: bool,
+) -> Vec<GlobalMenuItem> {
     let item = |label, action| GlobalMenuItem { label, action };
     let mut items = vec![
         item("settings", GlobalMenuAction::Settings),
@@ -60,12 +67,28 @@ pub(crate) fn items(update_ready: bool, notes_available: bool) -> Vec<GlobalMenu
             GlobalMenuAction::WhatsNew,
         ));
     }
+    if pinned_agents {
+        items.push(item(
+            if focused_agent_pinned {
+                "unpin agent"
+            } else {
+                "pin agent"
+            },
+            GlobalMenuAction::TogglePinAgent,
+        ));
+        items.push(item(
+            "toggle pinned agents",
+            GlobalMenuAction::TogglePinnedAgents,
+        ));
+    }
     items.push(item("detach", GlobalMenuAction::Detach));
     items
 }
 
 /// Row hit areas of the open menu, filled while drawing.
 pub(crate) struct GlobalMenuRender {
+    /// The painted outer popup rectangle, including the gutter.
+    pub area: Rect,
     pub rows: Vec<(Rect, usize)>,
 }
 
@@ -160,5 +183,8 @@ pub(crate) fn render(
         }
         rows.push((row, index));
     }
-    Some(GlobalMenuRender { rows })
+    Some(GlobalMenuRender {
+        area: geom.outer,
+        rows,
+    })
 }

@@ -251,6 +251,7 @@ pub struct Keybinds {
     pub detach: ActionKeybinds,
     pub reload_config: ActionKeybinds,
     pub update: ActionKeybinds,
+    pub machines: ActionKeybinds,
     pub open_notification_target: ActionKeybinds,
     pub previous_workspace: ActionKeybinds,
     pub next_workspace: ActionKeybinds,
@@ -292,6 +293,10 @@ pub struct Keybinds {
     pub resize_pane_right: ActionKeybinds,
     pub toggle_sidebar: ActionKeybinds,
     pub toggle_hibernate: ActionKeybinds,
+    pub toggle_worker_helpers: ActionKeybinds,
+    pub toggle_idle_agents: ActionKeybinds,
+    pub toggle_pin_agent: ActionKeybinds,
+    pub toggle_pinned_agents: ActionKeybinds,
     pub custom_commands: Vec<CustomCommandKeybind>,
 }
 

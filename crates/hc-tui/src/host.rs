@@ -70,6 +70,11 @@ pub enum HostReply {
     /// safe to enable); 1/3 (still set after our reset) and 0/4 map to
     /// `false`, matching the reference's `sgr_pixel_mouse` mapping.
     SgrPixelMouse(bool),
+    /// APC `ESC_Gi=31;OK ESC\` — the host answered the startup kitty
+    /// graphics probe. `true` only for `OK`; any other message is a
+    /// negative answer. A host that does not support graphics sends
+    /// nothing and still answers the following `CSI c`.
+    KittyGraphics(bool),
     /// Primary device attributes `CSI ? … c` — the probe canary: the
     /// host really processed the query sequence (the reference's
     /// `primary_device_attributes` gate on the flags reply).
@@ -93,14 +98,17 @@ pub fn apply_reply(reply: HostReply, facts: &mut HostFacts) {
         // Capability replies feed the App's probe state, not facts.
         HostReply::KeyboardFlags(_)
         | HostReply::SgrPixelMouse(_)
+        | HostReply::KittyGraphics(_)
         | HostReply::PrimaryDeviceAttributes => {}
     }
 }
 
 /// The capability probe — the reference's `FULL_QUERY`: DECRPM for
-/// SGR pixel mouse, `CSI ? u` kitty-flags query, then `CSI c`
-/// primary DA.
-const CAPABILITY_QUERY: &str = "\x1b[?1016$p\x1b[?u\x1b[c";
+/// SGR pixel mouse, `CSI ? u` kitty-flags query, the kitty graphics
+/// APC probe (`a=q`, 1x1 24-bit RGB `AAAA`), then `CSI c` primary DA.
+/// A supporting host answers `ESC_Gi=31;OK ESC\` before its DA reply.
+const CAPABILITY_QUERY: &str =
+    "\x1b[?1016$p\x1b[?u\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c";
 /// `HOST_COLOR_QUERY_SEQUENCE` — default fg/bg queries.
 const COLOR_QUERY: &str = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\";
 /// `HOST_COLOR_SCHEME_QUERY_SEQUENCE` — dark/light appearance query.
@@ -238,6 +246,7 @@ impl HostFacts {
             bg: self.theme.background.map(rgb_hex),
             cell: self.cell_px.map(|(w, h)| [w, h]),
             cursor: None,
+            size: None,
         };
         (display.fg.is_some() || display.bg.is_some() || display.cell.is_some()).then_some(display)
     }
@@ -317,6 +326,22 @@ mod tests {
         let mut facts = HostFacts::default();
         feed(&mut facts, "\x1b]10;rgb:zz\x1b\\");
         assert!(facts.theme.foreground.is_none());
+    }
+
+    #[test]
+    fn startup_query_probes_kitty_graphics_before_the_da_canary() {
+        let sequence = query_sequence(false);
+        let probe = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+        let probe_at = sequence.find(probe).expect("graphics probe missing");
+        let da_at = sequence.find("\x1b[c").expect("DA canary missing");
+        assert!(
+            probe_at < da_at,
+            "graphics probe must precede DA: {sequence:?}"
+        );
+        assert!(
+            sequence
+                .starts_with("\x1b[?1016$p\x1b[?u\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c")
+        );
     }
 
     #[test]

@@ -43,6 +43,7 @@ pub(super) async fn run_action(client: &Client, action: Action) -> Result<Outcom
         .await
         .map(|w| Outcome::Written(Box::new(w))),
         Action::Machine(op) => {
+            let connected = matches!(op, MachineOp::Connect { .. });
             let (method, params) = match op {
                 MachineOp::Add { target } => ("machine.add", json!({"target": target})),
                 MachineOp::Connect { machine } => ("machine.connect", json!({"machine": machine})),
@@ -56,7 +57,13 @@ pub(super) async fn run_action(client: &Client, action: Action) -> Result<Outcom
                 .call(method, Some(params))
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(Outcome::Done)
+            if connected {
+                Ok(Outcome::MachineConnected {
+                    core: client.core().id.clone(),
+                })
+            } else {
+                Ok(Outcome::Done)
+            }
         }
         Action::SendLine {
             terminal,
@@ -158,6 +165,44 @@ pub(super) async fn run_action(client: &Client, action: Action) -> Result<Outcom
                 .map_err(|e| e.to_string())?;
             Ok(Outcome::Done)
         }
+        Action::WorktreePrepare {
+            kind,
+            workspace_id,
+            machine,
+            folder,
+            directory,
+            home,
+        } => {
+            super::worktree::prepare(
+                client,
+                &machine,
+                &folder,
+                &directory,
+                home.as_deref(),
+                kind,
+                &workspace_id,
+            )
+            .await
+        }
+        Action::WorktreeAdd {
+            machine,
+            repo_root,
+            path,
+            branch,
+        } => super::worktree::add(client, &machine, &repo_root, &path, &branch).await,
+        Action::WorktreeRecheck {
+            machine,
+            repo_root,
+            path,
+            consent,
+        } => super::worktree::check_remove(client, &machine, &repo_root, &path, &consent).await,
+        Action::WorktreeRemove {
+            machine,
+            repo_root,
+            path,
+            force,
+            consent,
+        } => super::worktree::remove(client, &machine, &repo_root, &path, force, &consent).await,
         Action::RunPopup { params } => {
             // `terminal.run` outcome is never replayed: like Create, a
             // transport failure leaves an unknown number of children.

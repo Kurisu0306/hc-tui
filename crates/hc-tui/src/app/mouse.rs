@@ -18,6 +18,7 @@ use std::time::Instant;
 use crate::chrome::scroll;
 
 use super::input::{MouseButton, MouseEventKind, MouseInput};
+use super::pane_mouse::MouseOutcome;
 use super::{App, Mode};
 
 /// The reference's `super::contains`.
@@ -92,18 +93,33 @@ impl App {
         self.area.0 <= self.shell.mobile_width_threshold
     }
 
-    pub(crate) fn on_mouse(&mut self, mouse: MouseInput) {
+    pub(crate) fn on_mouse(&mut self, mouse: MouseInput) -> MouseOutcome {
+        if self.file_preview.is_some() {
+            let changed = mouse.kind != MouseEventKind::Moved;
+            if changed {
+                self.handle_file_preview_mouse(mouse);
+                self.sched.mark_dirty(Instant::now());
+                return MouseOutcome::Changed;
+            }
+            return MouseOutcome::Forwarded;
+        }
         if self.popup_mouse(&mouse) {
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         if self.peek_mouse(&mouse) {
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
-        if self.pane_mouse_gesture.is_some() && self.route_pane_mouse(mouse) {
-            self.sched.mark_dirty(Instant::now());
-            return;
+        if self.pane_mouse_gesture.is_some() {
+            match self.route_pane_mouse(mouse) {
+                MouseOutcome::Unhandled => {}
+                MouseOutcome::Forwarded => return MouseOutcome::Forwarded,
+                MouseOutcome::Changed => {
+                    self.sched.mark_dirty(Instant::now());
+                    return MouseOutcome::Changed;
+                }
+            }
         }
         // A chrome grab owns drag and release even when the pointer moves
         // into a different pane's content or outside its original track.
@@ -118,12 +134,17 @@ impl App {
                 MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)
             ) {
                 self.sched.mark_dirty(Instant::now());
-                return;
+                return MouseOutcome::Changed;
             }
         }
         if self.dialog.is_some() {
             self.dialog_mouse(mouse);
-            return;
+            return MouseOutcome::Changed;
+        }
+        if self.worktree.is_some() {
+            self.worktree_mouse(mouse);
+            self.sched.mark_dirty(Instant::now());
+            return MouseOutcome::Changed;
         }
         // The global command menu and the context menu overlay everything
         // but a dialog; each owns move highlight and press activation until
@@ -131,17 +152,22 @@ impl App {
         if self.global_menu.is_some() {
             self.global_menu_mouse(mouse);
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
+        }
+        if self.machines.is_some() {
+            self.machines_mouse(mouse);
+            self.sched.mark_dirty(Instant::now());
+            return MouseOutcome::Changed;
         }
         if self.menu.is_some() {
             self.menu_mouse(mouse);
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         if self.help {
             self.handle_help_mouse(mouse);
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         // The navigator overlay owns every mouse event while open —
         // `mouse.rs`'s Navigator branch routes row/search/scrollbar
@@ -149,40 +175,42 @@ impl App {
         if self.navigator.is_some() {
             self.handle_navigator_mouse(mouse);
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         // The Settings overlay owns its popup: tab/choice/button hits,
         // outside-press cancel — the reference's Settings mouse branch.
         if self.update_modal.is_some() {
             self.handle_update_mouse(mouse);
-            return;
+            return MouseOutcome::Changed;
         }
         if self.settings.is_some() {
             self.handle_settings_mouse(mouse);
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         if contains(self.take_control_hit, (mouse.col, mouse.row)) {
             if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
                 self.pane.take_control();
                 self.sched.mark_dirty(Instant::now());
+                return MouseOutcome::Changed;
             }
-            return;
+            return MouseOutcome::Unhandled;
         }
         // The toast's `notification_toast` hit — a click is `prefix+o`.
         if contains(self.notification_hit, (mouse.col, mouse.row)) {
             if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
                 self.focus_visible_notification();
                 self.sched.mark_dirty(Instant::now());
+                return MouseOutcome::Changed;
             }
-            return;
+            return MouseOutcome::Unhandled;
         }
         // The mobile switcher consumes every event in Navigate mode —
         // `mobile.rs` routes scroll/close/targets and eats the rest.
         if self.mobile() && self.mode == Mode::Navigate {
             self.mobile_navigate_mouse(mouse);
             self.sched.mark_dirty(std::time::Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         if self.tab_press.is_some()
             && matches!(
@@ -195,7 +223,7 @@ impl App {
                 _ => self.mouse_release((mouse.col, mouse.row)),
             }
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         // Down(Left) prologue: every left press reaching the main
         // dispatch retires the selection family first — the reference's
@@ -208,7 +236,7 @@ impl App {
         if mouse.kind == MouseEventKind::Down(MouseButton::Left)
             && self.grab_split((mouse.col, mouse.row))
         {
-            return;
+            return MouseOutcome::Changed;
         }
         // An in-progress selection owns the pointer wherever it roams:
         // drags extend (clamped, edge-autoscrolling), releases finish and
@@ -219,25 +247,50 @@ impl App {
         {
             self.update_selection_drag(&hit, mouse.col, mouse.row);
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         if mouse.kind == MouseEventKind::Up(MouseButton::Left) && self.word_selection.is_some() {
             self.finish_word_selection();
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         if mouse.kind == MouseEventKind::Up(MouseButton::Left) && self.selection.is_some() {
             self.finish_selection();
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
         if self.scroll_in_progress_selection(mouse) {
             self.sched.mark_dirty(Instant::now());
-            return;
+            return MouseOutcome::Changed;
         }
-        if self.route_pane_mouse(mouse) {
-            self.sched.mark_dirty(Instant::now());
-            return;
+        // Suppress any-event `1003` motion while an in-progress local selection
+        // owns the pointer (hover resumes once the selection finishes).
+        if mouse.kind == MouseEventKind::Moved && self.active_selection_pane().is_some() {
+            return MouseOutcome::Forwarded;
+        }
+        let hover_changed = if mouse.kind == MouseEventKind::Moved {
+            self.update_link_hover(mouse)
+        } else {
+            false
+        };
+        match self.route_pane_mouse(mouse) {
+            MouseOutcome::Unhandled => {
+                if hover_changed {
+                    self.sched.mark_dirty(Instant::now());
+                    return MouseOutcome::Changed;
+                }
+            }
+            MouseOutcome::Forwarded => {
+                if hover_changed {
+                    self.sched.mark_dirty(Instant::now());
+                    return MouseOutcome::Changed;
+                }
+                return MouseOutcome::Forwarded;
+            }
+            MouseOutcome::Changed => {
+                self.sched.mark_dirty(Instant::now());
+                return MouseOutcome::Changed;
+            }
         }
         let point = (mouse.col, mouse.row);
         match mouse.kind {
@@ -255,10 +308,13 @@ impl App {
             }
             MouseEventKind::ScrollUp => self.mouse_scroll(point, -1),
             MouseEventKind::ScrollDown => self.mouse_scroll(point, 1),
-            MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => {}
+            MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight | MouseEventKind::Moved => {
+                return MouseOutcome::Unhandled;
+            }
             _ => {}
         }
         self.sched.mark_dirty(std::time::Instant::now());
+        MouseOutcome::Changed
     }
 
     /// `mobile.rs::handle_navigate_mouse`: wheel moves the switcher

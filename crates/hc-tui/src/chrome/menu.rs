@@ -14,6 +14,7 @@ use super::popup_frame::{
     PopupChrome, contrast, overlay_bg, paint_frame_clipped, wrap_border_in_host,
 };
 use super::render::{display_width, put_text};
+use super::snapshot::ClientEndpointId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ContextMenuAction {
@@ -31,9 +32,11 @@ pub(crate) enum ContextMenuAction {
     SplitDown,
     Zoom,
     ToggleRightClickPassthrough,
+    ToggleSelectReportingPanes,
     ClosePane,
     MachineAdd,
     MachineConnect,
+    MachineLogIn,
     MachineRename,
     MachineRemove,
     MachineNewWorkspace,
@@ -47,6 +50,7 @@ pub(crate) enum ContextMenuAction {
     Kill,
     Hibernate,
     Wake,
+    TogglePinAgent,
 }
 
 #[derive(Debug)]
@@ -72,17 +76,28 @@ pub(crate) enum ContextMenuTarget {
         /// `Some(true)` for a hibernated pane, `Some(false)` for one with
         /// a running agent, `None` for a pane with no agent.
         hibernated: Option<bool>,
+        select_reporting_panes: bool,
     },
     /// `None` is the Local row; `Some(name)` a `machine.list` entry.
     /// `connected` decides whether the row offers New workspace and hides
     /// the Connect item, which does nothing on a connected machine.
+    /// `can_log_in` is true where an interactive login applies: a remote
+    /// machine that is down and was not added with `--via`, while hc-tui's
+    /// own link to the core is up.
     Machine {
         name: Option<String>,
         connected: bool,
+        can_log_in: bool,
     },
     /// hc-tui extension: the agent row menu (parity.md).
-    /// `hibernated` rows offer Wake in place of what needs a running agent.
-    Agent { pane_id: String, hibernated: bool },
+    Agent {
+        endpoint_id: ClientEndpointId,
+        pane_id: String,
+        /// A hibernated row offers Wake in place of what needs a running agent.
+        hibernated: bool,
+        /// `None` omits the pin item; `Some(true)` shows `"Unpin agent"`; `Some(false)` shows `"Pin agent"`.
+        pin_state: Option<bool>,
+    },
 }
 
 #[derive(Debug)]
@@ -104,9 +119,24 @@ impl ContextMenu {
 
         let item = |label, action| ContextMenuItem { label, action };
         match &self.target {
-            ContextMenuTarget::Workspace { is_git: false, .. } => {
-                vec![item("Rename", Action::Rename), item("Close", Action::Close)]
-            }
+            ContextMenuTarget::Workspace {
+                is_git: false,
+                has_worktree_children: false,
+                ..
+            } => vec![item("Rename", Action::Rename), item("Close", Action::Close)],
+            ContextMenuTarget::Workspace {
+                is_git: false,
+                has_worktree_children: true,
+                collapsed,
+                ..
+            } => vec![
+                item("Rename", Action::Rename),
+                item("Close", Action::Close),
+                item(
+                    if *collapsed { "Expand" } else { "Collapse" },
+                    Action::ToggleGroup,
+                ),
+            ],
             ContextMenuTarget::Workspace {
                 is_linked_worktree: false,
                 has_worktree_children: false,
@@ -153,6 +183,7 @@ impl ContextMenu {
                 has_manual_label,
                 right_click_passthrough,
                 hibernated,
+                select_reporting_panes,
                 ..
             } => {
                 let mut items = vec![item("Rename pane", Action::RenamePane)];
@@ -179,6 +210,14 @@ impl ContextMenu {
                         },
                         Action::ToggleRightClickPassthrough,
                     ),
+                    item(
+                        if *select_reporting_panes {
+                            "Send plain left drags to pane"
+                        } else {
+                            "Select text with plain left drag"
+                        },
+                        Action::ToggleSelectReportingPanes,
+                    ),
                     item("Close pane", Action::ClosePane),
                 ]);
                 items
@@ -195,6 +234,7 @@ impl ContextMenu {
             ContextMenuTarget::Machine {
                 name: Some(_),
                 connected: true,
+                ..
             } => vec![
                 item("New workspace", Action::MachineNewWorkspace),
                 item("Rename machine", Action::MachineRename),
@@ -203,40 +243,63 @@ impl ContextMenu {
             ContextMenuTarget::Machine {
                 name: Some(_),
                 connected: false,
-            } => vec![
-                item("Connect", Action::MachineConnect),
-                item("Rename machine", Action::MachineRename),
-                item("Remove machine", Action::MachineRemove),
-            ],
+                can_log_in,
+            } => {
+                let mut items = vec![item("Connect", Action::MachineConnect)];
+                if *can_log_in {
+                    items.push(item("Log in", Action::MachineLogIn));
+                }
+                items.extend([
+                    item("Rename machine", Action::MachineRename),
+                    item("Remove machine", Action::MachineRemove),
+                ]);
+                items
+            }
             // hc-tui extension: the reference TUI has no agent menu.
             ContextMenuTarget::Agent {
-                hibernated: true, ..
-            } => vec![
-                item("Wake", Action::Wake),
-                item("Send a line...", Action::SendLine),
-                item("Keep", Action::Keep),
-                item("Park", Action::Park),
-                item("Kill", Action::Kill),
-                item("Peek", Action::Peek),
-            ],
-            ContextMenuTarget::Agent { .. } => vec![
-                item("Send a line...", Action::SendLine),
-                item("Interrupt", Action::Interrupt),
-                item("Mark read", Action::MarkRead),
-                item("Mark unread", Action::MarkUnread),
-                item("Keep", Action::Keep),
-                item("Park", Action::Park),
-                item("Kill", Action::Kill),
-                item("Peek", Action::Peek),
-                // Last, so the items above keep the places they had.
-                item("Hibernate", Action::Hibernate),
-            ],
+                hibernated,
+                pin_state,
+                ..
+            } => {
+                let mut items = if *hibernated {
+                    vec![
+                        item("Wake", Action::Wake),
+                        item("Send a line...", Action::SendLine),
+                        item("Keep", Action::Keep),
+                        item("Park", Action::Park),
+                        item("Kill", Action::Kill),
+                        item("Peek", Action::Peek),
+                    ]
+                } else {
+                    vec![
+                        item("Send a line...", Action::SendLine),
+                        item("Interrupt", Action::Interrupt),
+                        item("Mark read", Action::MarkRead),
+                        item("Mark unread", Action::MarkUnread),
+                        item("Keep", Action::Keep),
+                        item("Park", Action::Park),
+                        item("Kill", Action::Kill),
+                        item("Peek", Action::Peek),
+                        // Last, so the items above keep the places they had.
+                        item("Hibernate", Action::Hibernate),
+                    ]
+                };
+                if let Some(pinned) = pin_state {
+                    items.push(item(
+                        if *pinned { "Unpin agent" } else { "Pin agent" },
+                        Action::TogglePinAgent,
+                    ));
+                }
+                items
+            }
         }
     }
 }
 
 #[derive(Default)]
 pub(crate) struct ContextMenuRender {
+    /// The painted outer popup rectangle, including the gutter.
+    pub area: Rect,
     pub rows: Vec<(Rect, usize)>,
 }
 
@@ -300,7 +363,10 @@ pub(crate) fn render_context_menu_with_shadow(
         put_text(buffer, row.x, row.y, row.width, item.label, style);
         rows.push((row, index));
     }
-    Some(ContextMenuRender { rows })
+    Some(ContextMenuRender {
+        area: geom.outer,
+        rows,
+    })
 }
 
 #[cfg(test)]

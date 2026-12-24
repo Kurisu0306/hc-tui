@@ -1,6 +1,6 @@
 //! Space folds and worker popups: header presses act through popups, and
 //! opening a worker never changes a fold.
-use super::agent_fixtures::{header, local_folds, workspace_of};
+use super::agent_fixtures::{fold_key_of, header, local_folds};
 use super::worker_popup::{multi, opened, press, single};
 use super::*;
 use crate::chrome::snapshot::ClientEndpointId;
@@ -19,7 +19,7 @@ fn single_focused() -> App {
 #[tokio::test]
 async fn a_worker_popup_lets_a_header_press_through_then_toggles() {
     let mut app = single_focused();
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     app.open_worker_popup("t5".into());
     draw_to(&mut app, 120, 40);
     let rect = header(&app, &space);
@@ -43,7 +43,7 @@ async fn a_worker_popup_lets_a_header_press_through_then_toggles() {
 #[tokio::test]
 async fn next_agent_steps_past_a_folded_workers_space_and_other_openings_preserve_the_fold() {
     let mut app = single_focused();
-    let space = workspace_of(&app, "S");
+    let space = fold_key_of(&app, "S");
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
     app.on_action(A::NextAgent, 120);
     assert_eq!(local_folds(&app), std::slice::from_ref(&space));
@@ -55,7 +55,7 @@ async fn next_agent_steps_past_a_folded_workers_space_and_other_openings_preserv
         let mut app = single_focused();
         app.shell.agent_panel_sort = sort;
         app.shell.agent_panel_space_headers = headers;
-        let space = workspace_of(&app, "S");
+        let space = fold_key_of(&app, "S");
         app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space.clone());
         let mut opened_by_index = false;
         for index in 0..3 {

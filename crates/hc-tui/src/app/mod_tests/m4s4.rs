@@ -337,6 +337,7 @@ fn activate(app: &mut App, index: usize) {
 #[tokio::test]
 async fn agent_right_click_opens_the_extension_menu_in_order() {
     let mut app = app_agent();
+    app.shell.pinned_agents = true;
     open_agent_menu(&mut app);
     let labels: Vec<_> = app
         .menu
@@ -358,6 +359,7 @@ async fn agent_right_click_opens_the_extension_menu_in_order() {
             "Kill",
             "Peek",
             "Hibernate",
+            "Pin agent",
         ]
     );
 }

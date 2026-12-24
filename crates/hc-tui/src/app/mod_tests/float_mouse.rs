@@ -163,6 +163,28 @@ async fn wheel_reaches_a_mouse_reporting_float_program() {
         before,
         "a reporting program's wheel does not scroll the host viewport"
     );
+
+    // Shift+wheel bypasses primary-screen mouse reporting to scroll locally.
+    let mut shift_up = mouse(
+        MouseEventKind::ScrollUp,
+        hit.inner_rect.x + 1,
+        hit.inner_rect.y + 1,
+    );
+    shift_up.mods = hc_vt::Mods::SHIFT;
+    app.on_mouse(shift_up);
+    let backlog_after_shift = app
+        .popup
+        .as_ref()
+        .map(|popup| popup.pane.input_backlog().0)
+        .unwrap_or_default();
+    assert_eq!(
+        backlog_after_shift, backlog,
+        "Shift+wheel must not forward to a primary-screen reporting float"
+    );
+    assert!(
+        popup_bar(&app).1 < before,
+        "Shift+wheel scrolls the float's local scrollback"
+    );
 }
 
 #[tokio::test]

@@ -64,6 +64,10 @@ pub struct ClientShellWorkspace {
     pub new_workspace_cwd: String,
     pub number: usize,
     pub label: String,
+    /// hc-tui only: the terminal whose folder named this space by itself,
+    /// and that folder's name. `label` is the folder's repository instead
+    /// once Git has named one (`App::apply_branch_overlay`).
+    pub folder_name: Option<(String, String)>,
     pub custom_label: bool,
     pub branch: Option<String>,
     pub git_ahead_behind: Option<(usize, usize)>,
@@ -131,12 +135,19 @@ pub struct ClientShellAgent {
     pub title: Option<String>,
     pub terminal_title: Option<String>,
     pub terminal_title_stripped: Option<String>,
+    /// The reported `msg` of the record the row shows, else the root
+    /// record's (Claude Code: the task title while working, "N shells
+    /// still running" while only background tasks run).
+    pub status_msg: Option<String>,
     pub agent_status: AgentStatus,
     /// Why a blocked or failed agent stopped, when it reports that.
     pub reason: Option<String>,
+    /// Root terminal status timestamp in epoch milliseconds (`hc v0.1.23+`),
+    /// strictly for compact elapsed-age display (`None` on pre-`v0.1.23`
+    /// cores, cleared timestamps, or named sub-agent records); never affects
+    /// chronology or ordering.
+    pub status_ms: Option<u64>,
     pub state_change_seq: u64,
-    /// When the agent's status last changed, ms since the epoch, as its core stamped it.
-    pub state_changed_at_ms: Option<u64>,
     pub state_labels: Vec<(String, String)>,
     pub tokens: Vec<(String, String)>,
     pub focused: bool,
@@ -153,6 +164,16 @@ pub enum ClientEndpointStatus {
     Reconnecting,
     Attention,
     Disabled,
+}
+
+/// hc-tui only: what a machine's badge says beyond its reference status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EndpointDetail {
+    /// A remote machine is down in a state that asks nothing of the user:
+    /// the core's own word for it.
+    Down(String),
+    /// A remote machine waits for `hc machine login`.
+    NeedsLogin,
 }
 
 /// Opaque endpoint identity. Local renders as the machine row's first entry.
@@ -173,6 +194,7 @@ pub struct ClientShellEndpoint {
     pub endpoint_id: ClientEndpointId,
     pub label: String,
     pub status: ClientEndpointStatus,
+    pub detail: Option<EndpointDetail>,
     pub snapshot: Option<Box<ClientShellSnapshot>>,
     /// Connection generation that produced `snapshot`.
     pub snapshot_generation: Option<u64>,
@@ -228,6 +250,7 @@ impl ClientShellLayoutConfig {
             match self.sidebar_collapsed_mode {
                 SidebarCollapsedModeConfig::Compact => 4,
                 SidebarCollapsedModeConfig::Hidden => 0,
+                SidebarCollapsedModeConfig::Rail => 5,
             }
         } else {
             let (min, max) = crate::config::validated_sidebar_bounds(

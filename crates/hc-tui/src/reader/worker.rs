@@ -56,6 +56,7 @@ pub(super) fn run(
     if settings.queries_pending {
         framer.host_color_query_sent();
         framer.host_appearance_query_sent();
+        framer.host_graphics_probe_sent();
         framer.enable_host_color_scheme_change_tracking();
         framer.enable_host_appearance_query_on_focus();
     }

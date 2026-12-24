@@ -162,6 +162,9 @@ pub struct AttachParams {
     /// Observer understands core-to-viewer RESIZE before replacement paints.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resize_notifications: bool,
+    /// Understands ordered SIZE_CONTROL (kind 7) before paint and for live updates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub size_control: bool,
     /// Opt in to quiet human releases when the whole attach path supports it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet_human_release: bool,
@@ -198,6 +201,9 @@ pub struct AttachResult {
     /// The entire attach path accepts AUTOMATIC_INPUT (kind 6).
     #[serde(default)]
     pub automatic_input: bool,
+    /// The entire attach path supports ordered SIZE_CONTROL (kind 7).
+    #[serde(default)]
+    pub size_control: bool,
     /// The entire attach path accepts QUIET_HUMAN_RELEASE (kind 7).
     #[serde(default, deserialize_with = "unconfirmed_null")]
     pub quiet_human_release: bool,

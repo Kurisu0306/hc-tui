@@ -62,7 +62,7 @@ pub fn clean_lines(text: &str) -> String {
 /// The text after a complete CSI sequence: `0x20–0x3F` parameter and
 /// intermediate bytes, then one `0x40–0x7E` final byte. `None` when the
 /// sequence runs out before its final byte.
-fn csi_tail(s: &str) -> Option<&str> {
+pub(super) fn csi_tail(s: &str) -> Option<&str> {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() && (0x20..=0x3f).contains(&b[i]) {
@@ -94,6 +94,7 @@ fn osc_tail(s: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sidebar::status_message::clean_status_message;
 
     #[test]
     fn clean_strips_esc_and_keeps_words() {
@@ -123,6 +124,47 @@ mod tests {
             !clean_lines(body)
                 .chars()
                 .any(|c| c.is_control() && c != '\n')
+        );
+    }
+
+    #[test]
+    fn status_message_is_the_first_non_blank_line_of_plain_text() {
+        let msg = clean_status_message;
+        assert_eq!(
+            msg("2 shells still running").as_deref(),
+            Some("2 shells still running")
+        );
+        assert_eq!(msg("  padded \t").as_deref(), Some("padded"));
+        // One line: the first non-blank one, whatever breaks the lines.
+        assert_eq!(msg("first\nsecond").as_deref(), Some("first"));
+        assert_eq!(msg("\n \r\nfirst\r\nsecond").as_deref(), Some("first"));
+        assert_eq!(msg("a\u{2028}b\u{85}c\u{b}d").as_deref(), Some("a"));
+        // Escape sequences go whole, so no `[31m` is left behind.
+        assert_eq!(
+            msg("\x1b[1;31mFix\x1b[0m the parser").as_deref(),
+            Some("Fix the parser")
+        );
+        assert_eq!(msg("\x1b]0;evil\x07ok").as_deref(), Some("ok"));
+        assert_eq!(msg("\x1b]8;;http://x\x1b\\link").as_deref(), Some("link"));
+        assert_eq!(msg("\x1b[2J\x1b[Hwiped").as_deref(), Some("wiped"));
+        // A line that is only a sequence is blank: the next one shows.
+        assert_eq!(msg("\x1b[2J\nreal").as_deref(), Some("real"));
+        // Lone controls, DEL and C1 (other than sequence introducers) are dropped.
+        assert_eq!(
+            msg("a\x00b\x07c\x7fd\u{80}e\u{9c}f").as_deref(),
+            Some("abcdef")
+        );
+        assert_eq!(msg("trunc\x1b[1;3").as_deref(), Some("trunc[1;3"));
+        // Invisible format characters are dropped.
+        assert_eq!(msg("a\u{202e}b\u{200b}c\u{feff}d").as_deref(), Some("abcd"));
+        // Nothing left: no message.
+        for blank in ["", "  \t ", "\n\n", "\x1b[0m", "\x07\u{200b}"] {
+            assert_eq!(msg(blank), None, "{blank:?}");
+        }
+        // Wide text is kept as it is; width is the renderer's job.
+        assert_eq!(
+            msg("日本語のメッセージ").as_deref(),
+            Some("日本語のメッセージ")
         );
     }
 }

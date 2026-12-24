@@ -72,23 +72,50 @@ pub struct UiConfig {
     pub tab_bar_right_separator: String,
     /// Format for the outer terminal window title.
     pub window_title: String,
-    /// Agent sidebar ordering. Saved values are "spaces" or "priority". Default: "priority".
+    /// Agent sidebar ordering. Saved values are "spaces" or "priority". Default: "spaces".
     pub agent_panel_sort: AgentPanelSortConfig,
     /// Head each space's agents with the space's name when the agent panel
-    /// is sorted by space, as the herdr app's grouped list does. Default: false.
+    /// is sorted by space, as the herdr app's grouped list does. Default: true.
     pub agent_panel_space_headers: bool,
     /// hc-tui's own key: give a terminal started from another terminal (a
     /// worker) with no placement of its own no tab and no pane. Its agent
     /// row nests under the parent's and opens the worker in a popup, and it
-    /// is hidden once finished, as the herdr app does. Default: false (the
-    /// flat herdr TUI behaviour).
+    /// is hidden once finished, as the herdr app does. Default: true.
     pub nest_worker_terminals: bool,
-    /// Agent status indicator style. Saved values are "dots" or "symbols". Default: "dots".
+    /// Collapse nested worker descendants behind a summary row when grouped by space. Default: false.
+    pub fold_worker_helpers: bool,
+    /// Move all-Idle agent rows and subtrees into a collapsible trailing `idle` group. Default: false.
+    pub fold_idle_agents: bool,
+    /// Show a collapsible `pinned` section at the top of the expanded agents panel. Default: false.
+    pub pinned_agents: bool,
+    /// hc-tui's own key: list each workspace's tabs, and the agents of a tab
+    /// holding two or more, as child rows under the workspace in the expanded
+    /// sidebar. Default: false.
+    pub workspace_tab_rows: bool,
+    /// hc-tui's own key: show each agent's reported status message (what it
+    /// is doing) in the agent panel rows. With the default `[ui.sidebar.agents]`
+    /// rows it adds a `status_message` token to the last line; custom rows ignore
+    /// it. In `compact_sidebar` it ends the single-line row. Default: false.
+    pub agent_row_status_message: bool,
+    /// Opt-in compact single-line sidebar density (spaces, agents, and chrome). Default: false.
+    pub compact_sidebar: bool,
+    /// Opt-in top search/jump trigger cue inside `compact_sidebar`. Inert when `compact_sidebar` is false. Default: false.
+    pub sidebar_search_bar: bool,
+    /// Opt-in left-edge space identity marks ("none", "color", or "letter") inside `compact_sidebar`. Inert when `compact_sidebar` is false. Default: "none".
+    pub space_identity_marks: SpaceIdentityMarkStyle,
+    /// Agent status indicator style. Saved values are "dots" or "symbols". Default: "symbols".
     pub status_indicators: StatusIndicatorStyle,
     /// Backdrop treatment behind modal popups ("dim" or "none"). Default: "dim".
     pub popup_backdrop: PopupBackdrop,
     /// Draw a 1-cell drop shadow around modal popups and context menus. Default: true.
     pub popup_shadow: bool,
+    /// hc-tui only: default action for `Ctrl+Click` on a file link
+    /// ("preview", "editor", or "external"). Default: "preview".
+    pub file_link_action: FileLinkAction,
+    /// hc-tui only: external opener argv template for file links (e.g.
+    /// `["code", "--goto", "{path}:{line}"]`). Placeholders: `{path}`, `{line}`,
+    /// `{end_line}`, `{col}`, `{machine}`. Empty by default.
+    pub file_link_opener: Vec<String>,
     /// Expanded sidebar row composition.
     pub sidebar: SidebarConfig,
     /// Accent color for highlights, borders, and navigation UI.
@@ -128,9 +155,19 @@ impl Default for UiConfig {
             agent_panel_sort: AgentPanelSortConfig::Spaces,
             agent_panel_space_headers: true,
             nest_worker_terminals: true,
+            fold_worker_helpers: false,
+            fold_idle_agents: false,
+            pinned_agents: false,
+            workspace_tab_rows: false,
+            agent_row_status_message: false,
+            compact_sidebar: false,
+            sidebar_search_bar: false,
+            space_identity_marks: SpaceIdentityMarkStyle::None,
             status_indicators: StatusIndicatorStyle::Symbols,
             popup_backdrop: PopupBackdrop::Dim,
             popup_shadow: true,
+            file_link_action: FileLinkAction::Preview,
+            file_link_opener: Vec::new(),
             sidebar: SidebarConfig::default(),
             accent: "cyan".into(),
         }
@@ -184,6 +221,19 @@ impl AdvancedConfig {
     }
 }
 
+/// `[terminal]`: herdr's key set. hc-tui acts on `kitty_graphics` only; the
+/// pane shell keys belong to herdr's own pane spawning, which `hc` owns, so
+/// they parse and are ignored.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct TerminalConfig {
+    pub default_shell: Option<toml::Value>,
+    pub shell_mode: Option<toml::Value>,
+    pub new_cwd: Option<toml::Value>,
+    /// Show inline images from pane programs in the host terminal.
+    pub kitty_graphics: Option<bool>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct ExperimentalConfig {
@@ -193,4 +243,6 @@ pub struct ExperimentalConfig {
     pub switch_ascii_input_source_in_prefix: bool,
     /// Herdr-side session history flag; hc-tui accepts and ignores it.
     pub pane_history: Option<bool>,
+    /// Opt-in: register newly created spaces and single-terminal tabs in `herdr-app`.
+    pub register_herdr_app_terminals: bool,
 }

@@ -31,10 +31,7 @@ impl Sources {
         rpc: Arc<ConnStats>,
         attach: AttachConn,
     ) -> Sources {
-        let transport = match endpoint {
-            Endpoint::Local(_) => "local",
-            Endpoint::Remote(_) => "remote",
-        };
+        let transport = endpoint.diag_transport();
         Sources {
             probe,
             transport,

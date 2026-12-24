@@ -24,9 +24,12 @@
 mod cursor;
 mod data;
 mod ffi;
+mod graphics;
 mod hooks;
+mod hyperlinks;
 mod key;
 mod mouse;
+mod png_decode;
 mod render;
 mod screen_text;
 mod text;
@@ -35,6 +38,8 @@ mod vt;
 pub use data::{
     Cell, CellColor, Colors, Cursor, CursorShape, Dirty, Frame, Rgb, Row, Underline, Wide,
 };
+pub use graphics::{KittyFormat, KittyImage, KittyImageInfo, KittyPlacement};
+pub use hyperlinks::ViewportHyperlink;
 pub use key::{Action, Key, KeyInput, Mods, VtKeyEvent};
 pub use mouse::{MouseAction, MouseButton, MouseInput, MousePosition};
 pub use screen_text::{KITTY_UNICODE_PLACEHOLDER, ScreenTextCell, ScreenTextRow};

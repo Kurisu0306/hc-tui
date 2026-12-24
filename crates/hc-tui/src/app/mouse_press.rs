@@ -24,7 +24,16 @@ impl App {
         if contains(hits.sidebar_toggle, point) {
             self.shell_state.sidebar_collapsed = !self.shell_state.sidebar_collapsed;
             self.sidebar_collapsed_manual = true;
+            self.sizing.authorize_local_geometry();
             self.persist_chrome_preferences();
+            return;
+        }
+        if hits
+            .extra
+            .sidebar_search
+            .is_some_and(|rect| contains(rect, point))
+        {
+            self.open_navigator_overlay();
             return;
         }
         if contains(hits.sidebar_divider, point) {
@@ -36,6 +45,7 @@ impl App {
             if double {
                 self.sidebar_width = self.shell.sidebar_width;
                 self.sidebar_width_manual = false;
+                self.sizing.authorize_local_geometry();
                 self.persist_chrome_preferences();
             } else {
                 self.chrome_drag = Some(ChromeDrag::SidebarWidth);
@@ -73,6 +83,15 @@ impl App {
             }
             return;
         }
+        if let Some((_, endpoint_id, child)) = hits
+            .extra
+            .workspace_children
+            .iter()
+            .find(|(rect, _, _)| contains(*rect, point))
+        {
+            self.activate_workspace_child(endpoint_id, child);
+            return;
+        }
         if contains(hits.agent_scrollbar, point) {
             if let Some(metrics) = hits.agent_scroll_metrics {
                 match scroll::scrollbar_thumb_grab_offset(metrics, hits.agent_scrollbar, point.1) {
@@ -105,12 +124,14 @@ impl App {
         // is the reachable one.
         if let Some(hit) = hits.machines.iter().find(|h| contains(h.rect, point)) {
             let id = hit.endpoint_id.clone();
-            if (contains(hit.collapse_toggle, point)
+            if contains(hit.collapse_toggle, point)
                 || contains(hit.status_badge, point)
-                || id == self.projection.active_endpoint_id)
-                && !self.shell_state.collapsed_endpoints.remove(&id)
+                || id == self.projection.active_endpoint_id
             {
-                self.shell_state.collapsed_endpoints.insert(id);
+                if !self.shell_state.collapsed_endpoints.remove(&id) {
+                    self.shell_state.collapsed_endpoints.insert(id);
+                }
+                self.persist_chrome_preferences();
             }
             return;
         }
@@ -210,6 +231,38 @@ impl App {
             });
             return;
         }
+        if let Some((_, endpoint_id, parent_pane_id)) = hits
+            .extra
+            .agent_helper_toggles
+            .iter()
+            .find(|(rect, _, _)| contains(*rect, point))
+            .map(|(rect, ep, id)| (*rect, ep.clone(), id.clone()))
+        {
+            self.toggle_expanded_agent_helpers(&endpoint_id, parent_pane_id);
+            return;
+        }
+        if let Some((_, endpoint_id, parent_pane_id)) = hits
+            .extra
+            .agent_helper_summaries
+            .iter()
+            .find(|(rect, _, _)| contains(*rect, point))
+            .map(|(rect, ep, id)| (*rect, ep.clone(), id.clone()))
+        {
+            self.toggle_expanded_agent_helpers(&endpoint_id, parent_pane_id);
+            return;
+        }
+        if let Some(rect) = hits.extra.agent_pinned_header
+            && contains(rect, point)
+        {
+            self.toggle_pinned_agent_group();
+            return;
+        }
+        if let Some(rect) = hits.extra.agent_idle_header
+            && contains(rect, point)
+        {
+            self.toggle_idle_agent_group();
+            return;
+        }
         if let Some((_, endpoint_id, pane_id)) = hits
             .endpoint_agents
             .iter()
@@ -240,8 +293,9 @@ impl App {
             }
             // Only the inner rect anchors a selection — a press on the
             // border still focuses but selects nothing (the reference's
-            // `contains(inner_rect)` gate). Reporting panes never reach
-            // here; `route_pane_mouse` forwarded them already.
+            // `contains(inner_rect)` gate). Reporting panes normally consume
+            // presses in `route_pane_mouse`, except `Shift+left-button` which
+            // falls through here for local selection.
             if contains(hit.inner_rect, point) {
                 self.press_pane_selection(&hit, mouse, previous_pane_click);
             }

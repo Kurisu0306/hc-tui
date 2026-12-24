@@ -1,11 +1,14 @@
-//! Waiting: a presentation-only overlay on a shown Idle for agents
-//! whose own turn is quiet while work they started still runs — a
-//! background tool shell (every agent), or what an agent with an exact
-//! layer-2 entry reports itself. The rules here are pure: the wire
-//! probes (`machine.exec`, `file.read`) and the live-state plumbing
-//! live in `app/waiting.rs`, the visual in `chrome/status.rs`. Nothing
-//! here mutates core status, seen state or notifications — a Waiting
-//! verdict only ever decides whether a shown `Idle` draws as `waiting`.
+//! Waiting: a presentation-only overlay for agents whose own turn is
+//! quiet while work they started still runs — a background tool shell
+//! (every agent), or what an agent with an exact layer-2 entry reports
+//! itself. It stands in for a shown `Idle`, and for a shown `Working`
+//! only where a layer-2 entry covers the `working` word (Claude Code
+//! keeps reporting `working` while background tasks outlive its turn).
+//! The rules here are pure: the wire probes (`machine.exec`,
+//! `file.read`) and the live-state plumbing live in `app/waiting.rs`,
+//! the visual in `chrome/status.rs`. Nothing here mutates core status,
+//! seen state or notifications — a Waiting verdict only ever decides
+//! whether a shown `Idle` or `Working` draws as `waiting`.
 
 pub(crate) mod claude;
 pub(crate) mod ps;
@@ -21,7 +24,8 @@ pub(crate) const STARTUP_WINDOW_SECS: u64 = 20;
 
 /// An exact layer-2 entry: a rule verified against the program's own
 /// binary or docs, keyed by the effective record's `app`. Programs
-/// without an entry get the process layer only.
+/// without an entry get the process layer only, and only on an idle
+/// word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layer2 {
     /// Claude Code's per-process sessions file reports `shell` while
@@ -32,18 +36,20 @@ pub(crate) enum Layer2 {
 }
 
 /// The agent's exact entry for its current word, when one exists.
-/// A `working` word has no entries yet — the table is where a
-/// verified "only waiting on sub agents" message would land.
+/// Claude Code reports `working` while its background tasks still run
+/// after the turn, so its sessions file covers that word too: `shell`
+/// there is Waiting, `busy` keeps Working.
 pub(crate) fn layer2_for(app: &str, word: &str) -> Option<Layer2> {
     match (app, word) {
-        ("claude-code", "idle" | "done") => Some(Layer2::ClaudeSessions),
+        ("claude-code", "idle" | "done" | "working") => Some(Layer2::ClaudeSessions),
         _ => None,
     }
 }
 
 /// The terminal identity one probe answers for: the state word, the
-/// foreground pid, the incarnation and the winning record. Any change
-/// drops the verdict — stale evidence never overlays a new state.
+/// foreground pid, the incarnation, the winning record and, on a
+/// `working` word, the root's turn key. Any change drops the verdict —
+/// stale evidence never overlays a new state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fingerprint {
     /// The foreground pid the process layer walks descendants of.
@@ -54,6 +60,13 @@ pub(crate) struct Fingerprint {
     pub record: Option<String>,
     /// The effective record's raw state word.
     pub word: String,
+    /// On a `working` word only: the root record's `state` and `msg`.
+    /// Claude Code keeps `working` across "background tasks only" and
+    /// a new turn, but its message moves from "N shells still running"
+    /// to the task title, so a new turn drops a Waiting verdict at once.
+    /// Empty on an idle word: message churn there must not reset the
+    /// process layer's two-listing count.
+    pub turn_key: Option<(String, String)>,
 }
 
 impl Fingerprint {
@@ -72,12 +85,37 @@ impl Fingerprint {
             crate::sidebar::status::Word::Working { .. } => "working",
             _ => return None,
         };
+        let turn_key = (word == "working").then(|| {
+            term.status
+                .as_ref()
+                .map(|root| (root.state.clone(), root.msg.clone()))
+                .unwrap_or_default()
+        });
         Some(Fingerprint {
             pid,
             created_ms: term.created_ms,
             record: effective.record.clone(),
             word: word.to_owned(),
+            turn_key,
         })
+    }
+}
+
+impl Fingerprint {
+    /// The same agent turn with only the root's message moved (on a
+    /// `working` word, "2 shells still running" to "1 shell still
+    /// running", or a busy turn's title): pid, incarnation, record, word
+    /// and root state all match. Such a change re-probes but keeps the
+    /// verdict until the probe answers; any other change drops it.
+    pub(crate) fn message_moved(&self, previous: &Fingerprint) -> bool {
+        let state = |fp: &Fingerprint| fp.turn_key.as_ref().map(|(state, _)| state.clone());
+        self != previous
+            && self.pid == previous.pid
+            && self.created_ms == previous.created_ms
+            && self.record == previous.record
+            && self.word == previous.word
+            && self.turn_key.is_some()
+            && state(self) == state(previous)
     }
 }
 
@@ -129,18 +167,40 @@ pub(crate) struct Verdict {
     pub candidate: bool,
     /// When the cycle was queued — the re-probe cadence counts from it.
     pub probed_at: Instant,
+    /// The root's message moved since the probe (`message_moved`): the
+    /// verdict still shows, provisionally, and the terminal re-probes
+    /// as soon as the minimum spacing allows.
+    pub reprobe: bool,
 }
 
 /// Live verdicts by terminal address.
 pub(crate) type Verdicts = std::collections::HashMap<String, Verdict>;
 
-/// The presentation overlay: Waiting stands in for a shown `Idle`
-/// only — an unseen `Done` keeps its completion, every other shown
-/// status passes through.
-pub(crate) fn overlay(status: AgentStatus, waiting: bool) -> AgentStatus {
-    match (status, waiting) {
-        (AgentStatus::Idle, true) => AgentStatus::Waiting,
-        (status, _) => status,
+impl Verdict {
+    /// Whether this verdict presents Waiting over `status`: any Waiting
+    /// verdict over a shown `Idle`; over a shown `Working` only when it
+    /// was probed for a `working` word — that verdict can only come from
+    /// a layer-2 entry (the process layer never runs on `working`) and
+    /// drops with its fingerprint the moment the turn moves on.
+    fn covers(&self, status: AgentStatus) -> bool {
+        self.waiting
+            && match status {
+                AgentStatus::Idle => true,
+                AgentStatus::Working => self.fingerprint.word == "working",
+                _ => false,
+            }
+    }
+}
+
+/// The presentation overlay: Waiting stands in for a shown `Idle`, or
+/// a shown `Working` its verdict covers. An unseen `Done` keeps its
+/// completion, `Blocked` always wins, every other status passes
+/// through.
+pub(crate) fn overlay(status: AgentStatus, verdict: Option<&Verdict>) -> AgentStatus {
+    if verdict.is_some_and(|verdict| verdict.covers(status)) {
+        AgentStatus::Waiting
+    } else {
+        status
     }
 }
 

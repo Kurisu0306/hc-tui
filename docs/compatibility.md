@@ -10,7 +10,7 @@ A version suffix is never a capability check: `hello.result.features` and field 
 
 ## Versions
 
-- **Built and tested against:** official `hc` 0.1.22 plus `hc ls --table` (`7cb4de47164f1d65db84dfab294166994f143a15`), the pin
+- **Built and tested against:** official `hc` 0.1.23 (`d21484342a1431b018f41e753b328ad049983649`), the pin
   in [integration](integration.md), and the fork `0.1.22-followcat.1`.
 - **Older official cores:** supported. Anything from 0.1.18 on works; a member or method a core does not know is
   simply absent and its feature stays off. Two examples: `events.subscribe`'s `docs` (0.1.21) is ignored by older
@@ -20,15 +20,19 @@ A version suffix is never a capability check: `hello.result.features` and field 
 | Feature | Fork `hc` | Official `hc` | On official `hc` |
 |---|---|---|---|
 | Protocol generation 1 (framed and plain) | yes | yes | Same |
-| `repository_facts`: Git repo and branch in the sidebar | advertised | absent | hc-tui asks each terminal's machine itself, through `machine.exec` ([fork](fork.md#git-details-on-any-core)). Blank only on a core with no `machine.exec`, or with `HC_TUI_NO_GIT_PROBE` set. |
+| `repository_facts`: Git repo and branch in the sidebar | advertised | absent | Branch and linked-worktree grouping come from hc-tui's own read-only `git rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir --abbrev-ref HEAD` through `machine.exec`, like the Herdr app ([sidebar](sidebar.md#workspace-branch-without-repository-facts)). Where exec is denied or not offered, the branch stays blank and workspaces remain ungrouped, looking the same as folders that are not repos. Ahead/behind counts come from a second read-only `git rev-list --left-right --count HEAD...@{upstream}` for a branch, blank when there is no upstream or on any failure. The workspace label uses the cwd folder. |
 | `record_activity`: per-record completion ordinals | advertised | absent | Chronology uses `turn` and `herdr.seen` (below). |
 | `os_hostname`: the machine's hostname | advertised | absent | The machine shows its `hello` name. |
 | `quiet_human_release`: attach flag | advertised | absent | The flag isn't sent. |
 | Agent status read from the screen | present | absent | Agents show a status only if they report OSC 7501. |
 | `automatic_input`, `resize_notifications`: attach results | may be absent | present | Accepted. Unknown result fields are ignored. |
+| `size_control`: ordered `SIZE_CONTROL` (kind 7, core -> viewer), `FACTS.size`, and core-owned mode 2048 geometry | absent | post-0.1.23 | Negotiated via `hello.features` (`size_control`) and `terminal.attach`. When confirmed, `SIZE_CONTROL` drives authoritative grid and leadership state (including same-size handoffs), passive layout changes report preferred size via `FACTS.size` without claiming control, ordinary resizes apply in place without replacement paints, and locally generated mode 2048 (`CSI 48;...t`) replies are suppressed. Older official cores and the fork fall back to the existing `resize_notifications`/inventory path, and fork `quiet_human_release` (kind 7, viewer -> core) coexists without conflict. |
+| `automatic_input`: answers to image commands | may be absent | present | The VT's answer to a kitty graphics command goes out as `AUTOMATIC_INPUT`. Without it the answer is dropped, so it is never typed into the program; other terminal answers still go out as ordinary input. |
 | `put_chunks`: `terminal.put_begin`/`put_chunk`/`put_finish` | advertised | absent until 0.1.21 | The image paste sends one `terminal.put`. |
 | `events.subscribe` `docs` (named documents) | n/a | 0.1.21 and later | Not named: hc-tui reads every terminal, and naming documents alone silences terminal events (and returns empty terminal snapshots from 0.1.22). |
 | `terminal.list`'s `machines` | n/a | 0.1.21 always sends it | An empty list means no machines; older cores omit it, which reads the same. |
+| Peer-to-peer `network` machines, `blocked` / `inbound_only` / `needs_update` states, and `--hidden` (`temporary`) | absent | post-0.1.23 | Optional `MachineView` fields default cleanly on older cores. Down `network` machines trigger `machine.connect` instead of SSH `hc machine login`; `blocked`, `inbound_only`, and `needs_update` machines render their state badges without login/connect Enter actions; `--hidden` (`temporary: true`) machines stay hidden from the sidebar, machines popup, and pickers unless a terminal on that machine is explicitly focused. |
+| Rootless `blocked` child status records | n/a | post-0.1.23 | When `status` is absent and a child record reports `blocked`, hc-tui surfaces `Blocked` and forwards `status_ms` for elapsed-age display. |
 | `terminal.send` error kind `cancelled` | n/a | 0.1.21 and later | Older cores never send it; when it arrives the send is reported as refused, nothing was typed. |
 | `restore_screen`, `restart_environment` | n/a | 0.1.21 (config, capability) | Not used: hc-tui keeps its own lost-terminal placeholder and offers no core restart. |
 | Unknown fields and event kinds | n/a | possible | Ignored. Optional fields stay `None`, and unknown kinds are skipped. |
