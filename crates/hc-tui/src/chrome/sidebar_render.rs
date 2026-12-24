@@ -121,11 +121,19 @@ pub(crate) fn render_sidebar(
         body.height,
         *state.workspace_scroll,
     );
-    if !body.is_empty()
-        && std::mem::take(state.reveal_focused_workspace)
-        && let Some(target) = entries
-            .iter()
-            .position(|entry| snapshot.workspaces[entry.index].focused)
+    let reveal_navigation = !body.is_empty() && std::mem::take(state.reveal_navigation_workspace);
+    let reveal_focus = !body.is_empty() && std::mem::take(state.reveal_focused_workspace);
+    if (reveal_navigation || reveal_focus)
+        && let Some(target) = entries.iter().position(|entry| {
+            let workspace = &snapshot.workspaces[entry.index];
+            if reveal_navigation {
+                state.selected_workspace_id.is_some_and(|target| {
+                    target.matches(state.active_endpoint_id, &workspace.workspace_id)
+                })
+            } else {
+                workspace.focused
+            }
+        })
     {
         *state.workspace_scroll = super::scroll::list_scroll_start_to_reveal(
             &row_heights,
@@ -295,6 +303,7 @@ pub(crate) fn render_sidebar(
         &state.agent_folds,
         state.agent_scroll,
         state.reveal_focused_agent,
+        state.active_worker_popup,
         hits,
     );
 

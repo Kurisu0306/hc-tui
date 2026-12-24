@@ -65,6 +65,7 @@ pub(crate) fn render_expanded(
     folds: AgentFolds<'_>,
     agent_scroll: &mut usize,
     reveal_focused_agent: &mut bool,
+    active_worker_popup: Option<&str>,
     hits: &mut ShellHitMap,
 ) {
     render_expanded_with_compact(
@@ -77,6 +78,7 @@ pub(crate) fn render_expanded(
         folds,
         agent_scroll,
         reveal_focused_agent,
+        active_worker_popup,
         None,
         hits,
     );
@@ -93,6 +95,7 @@ pub(super) fn render_expanded_with_compact(
     folds: AgentFolds<'_>,
     agent_scroll: &mut usize,
     reveal_focused_agent: &mut bool,
+    active_worker_popup: Option<&str>,
     compact: Option<super::sidebar_compact::CompactRenderContext<'_>>,
     hits: &mut ShellHitMap,
 ) {
@@ -122,10 +125,20 @@ pub(super) fn render_expanded_with_compact(
     let reveal = std::mem::take(reveal_focused_agent);
     let target = reveal
         .then(|| {
-            entries
-                .iter()
-                .position(|entry| matches!(entry, PanelEntry::Agent(row) if row.agent.focused))
-                .or_else(|| entries.iter().position(PanelEntry::encloses_focused))
+            active_worker_popup
+                .and_then(|worker| {
+                    entries.iter().position(|entry| {
+                        matches!(entry, PanelEntry::Agent(row) if row.agent.pane_id == worker)
+                    })
+                })
+                .or_else(|| {
+                    entries
+                        .iter()
+                        .position(
+                            |entry| matches!(entry, PanelEntry::Agent(row) if row.agent.focused),
+                        )
+                        .or_else(|| entries.iter().position(PanelEntry::encloses_focused))
+                })
         })
         .flatten();
     let grouped = super::agent_folds::agent_panel_grouped(config, agent_view_label);
@@ -146,6 +159,7 @@ pub(super) fn render_expanded_with_compact(
         hits,
         target,
         PanelEntry::lines,
+        PanelEntry::is_open_header,
         |buffer, rect, entry, hits| match entry {
             PanelEntry::Space {
                 label,
@@ -282,6 +296,7 @@ pub(super) fn render_expanded_with_compact(
 /// The position `agent_scroll` takes to show one machine's agent: its
 /// index among the panel's rendered entries, space headers included.
 /// `None` when the panel does not render that agent.
+#[cfg(test)]
 pub(crate) fn agent_entry_index(
     endpoints: &[ClientShellEndpoint],
     active_endpoint_id: &ClientEndpointId,
@@ -371,6 +386,17 @@ impl PanelEntry {
             PanelEntry::Agent(row) => row.agent.hides_focused,
             PanelEntry::HelperSummary { .. } => false,
         }
+    }
+
+    fn is_open_header(&self) -> bool {
+        matches!(
+            self,
+            PanelEntry::Space {
+                collapsed: false,
+                ..
+            } | PanelEntry::PinnedHeader { expanded: true, .. }
+                | PanelEntry::IdleHeader { expanded: true, .. }
+        )
     }
 }
 

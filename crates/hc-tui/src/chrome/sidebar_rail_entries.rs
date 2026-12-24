@@ -90,8 +90,19 @@ pub(super) enum RailAgentItem {
 }
 
 impl RailAgentItem {
+    pub(super) fn is_pane(&self, pane_id: &str) -> bool {
+        matches!(self, Self::Agent { row, .. } if row.pane_id == pane_id)
+    }
+
     pub(super) fn is_focused_agent(&self) -> bool {
         matches!(self, Self::Agent { row, .. } if row.focused)
+    }
+
+    pub(super) fn is_open_header(&self) -> bool {
+        matches!(
+            self,
+            Self::PinnedHeader { expanded: true, .. } | Self::IdleHeader { expanded: true, .. }
+        )
     }
 
     pub(super) fn encloses_focused(&self) -> bool {

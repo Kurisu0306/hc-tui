@@ -129,21 +129,27 @@ async fn the_scroll_counts_the_rows_as_rendered_after_the_unfold() {
     );
     app.focused = Some("t9".into());
     app.refresh_projection();
-    draw_to(&mut app, 120, 40);
     for label in ["S", "U"] {
         let space = workspace_of(&app, label);
         app.toggle_collapsed_agent_space(&ClientEndpointId::Local, space);
     }
-    app.hit_map.agents.clear();
-    app.hit_map.agent_max_scroll = 50;
-    app.on_action(A::NextAgent, 120);
-    // Headers S and U (both folded), header V, then t11: the folded t3, t5
-    // and t9 take no rows.
-    assert_eq!(app.shell_state.agent_scroll, 3);
-    app.hit_map.agents.clear();
-    app.on_action(A::PreviousAgent, 120);
-    // U unfolds for the move onto t9, S stays folded: headers S, U, then t9.
-    assert_eq!(app.shell_state.agent_scroll, 2);
+    let _ = draw_to(&mut app, 80, 16);
+    app.on_action(A::NextAgent, 80);
+    let _ = draw_to(&mut app, 80, 16);
+    assert_eq!(app.focused.as_deref(), Some("t11"));
+    assert!(
+        app.hit_map.agents.iter().any(|(_, id)| id == "t11"),
+        "t11 must be revealed in the short viewport"
+    );
+
+    // U unfolds for the move back onto t9, while S stays folded.
+    app.on_action(A::PreviousAgent, 80);
+    let _ = draw_to(&mut app, 80, 16);
+    assert_eq!(app.focused.as_deref(), Some("t9"));
+    assert!(
+        app.hit_map.agents.iter().any(|(_, id)| id == "t9"),
+        "unfolded t9 must be revealed in the short viewport"
+    );
     assert_eq!(local_folds(&app), [workspace_of(&app, "S")]);
 }
 

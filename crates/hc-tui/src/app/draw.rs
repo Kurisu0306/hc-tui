@@ -91,6 +91,11 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
     let restart_ready = app.restart_ready.clone();
     let update_badge =
         crate::chrome::render::UpdateBadge::new(update_latest.as_deref(), restart_ready.as_deref());
+    let active_worker_popup = app
+        .popup
+        .as_ref()
+        .filter(|popup| popup.worker.is_some())
+        .map(|popup| popup.terminal.as_str());
     let state = crate::chrome::render::ShellRenderState {
         machine_diagnostics: &app.shell_state.machine_diagnostics,
         endpoints: &app.projection.endpoints,
@@ -114,6 +119,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
         reveal_focused_workspace: &mut app.shell_state.reveal_focused_workspace,
         reveal_focused_tab: &mut app.shell_state.reveal_focused_tab,
         reveal_focused_agent: &mut app.shell_state.reveal_focused_agent,
+        active_worker_popup,
         sidebar_collapsed: collapsed,
         sidebar_section_split: app.shell_state.sidebar_section_split,
         tab_drag_insert_index: app.tab_drag_index,

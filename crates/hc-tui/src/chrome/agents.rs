@@ -68,6 +68,7 @@ pub(crate) fn render_agent_panel(
         &super::agent_folds::AgentFolds::from_local(folded),
         agent_scroll,
         reveal_focused_agent,
+        None,
         hits,
     );
 }
@@ -81,6 +82,7 @@ pub(crate) fn render_agent_panel_with_folds(
     folds: &super::agent_folds::AgentFolds<'_>,
     agent_scroll: &mut usize,
     reveal_focused_agent: &mut bool,
+    active_worker_popup: Option<&str>,
     hits: &mut ShellHitMap,
 ) {
     if !render_agent_panel_header(
@@ -96,9 +98,17 @@ pub(crate) fn render_agent_panel_with_folds(
     let rows = super::agent_rows::panel_rows_with_folds(snapshot, config, folds);
     let target = std::mem::take(reveal_focused_agent)
         .then(|| {
-            rows.iter()
-                .position(|row| matches!(row, PanelRow::Agent(agent) if agent.focused))
-                .or_else(|| rows.iter().position(PanelRow::encloses_focused))
+            active_worker_popup
+                .and_then(|worker| {
+                    rows.iter().position(
+                        |row| matches!(row, PanelRow::Agent(agent) if agent.pane_id == worker),
+                    )
+                })
+                .or_else(|| {
+                    rows.iter()
+                        .position(|row| matches!(row, PanelRow::Agent(agent) if agent.focused))
+                        .or_else(|| rows.iter().position(PanelRow::encloses_focused))
+                })
         })
         .flatten();
     render_agent_list(
@@ -114,6 +124,7 @@ pub(crate) fn render_agent_panel_with_folds(
         hits,
         target,
         PanelRow::lines,
+        PanelRow::is_open_header,
         |buffer, rect, row, hits| match row {
             PanelRow::Agent(row) => {
                 if config.mouse_capture
@@ -214,6 +225,7 @@ pub(crate) fn render_agent_list<T>(
     hits: &mut ShellHitMap,
     reveal: Option<usize>,
     row_lines: impl Fn(&T) -> usize,
+    is_header: impl Fn(&T) -> bool,
     render_row: impl FnMut(&mut Buffer, Rect, &T, &mut ShellHitMap),
 ) {
     render_agent_list_with_layout(
@@ -228,6 +240,7 @@ pub(crate) fn render_agent_list<T>(
         hits,
         reveal,
         row_lines,
+        is_header,
         render_row,
     );
 }
@@ -245,6 +258,7 @@ pub(super) fn render_agent_list_with_layout<T>(
     hits: &mut ShellHitMap,
     reveal: Option<usize>,
     row_lines: impl Fn(&T) -> usize,
+    is_header: impl Fn(&T) -> bool,
     mut render_row: impl FnMut(&mut Buffer, Rect, &T, &mut ShellHitMap),
 ) {
     let body = Rect::new(
@@ -281,12 +295,13 @@ pub(super) fn render_agent_list_with_layout<T>(
         .map(|(index, _)| if index + 1 < rows.len() { row_gap } else { 0 })
         .collect::<Vec<_>>();
     if let Some(target) = reveal {
-        *agent_scroll = super::scroll::list_scroll_start_to_reveal(
+        *agent_scroll = super::scroll::list_scroll_start_to_reveal_in_section(
             &row_heights,
             &gaps,
             body.height,
             *agent_scroll,
             target,
+            |index| is_header(&rows[index]),
         );
     }
     let metrics =

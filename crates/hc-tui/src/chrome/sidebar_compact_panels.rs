@@ -57,11 +57,19 @@ pub(super) fn render_compact_sidebar(
         body.height,
         *state.workspace_scroll,
     );
-    if !body.is_empty()
-        && std::mem::take(state.reveal_focused_workspace)
-        && let Some(target) = entries
-            .iter()
-            .position(|entry| snapshot.workspaces[entry.index].focused)
+    let reveal_navigation = !body.is_empty() && std::mem::take(state.reveal_navigation_workspace);
+    let reveal_focus = !body.is_empty() && std::mem::take(state.reveal_focused_workspace);
+    if (reveal_navigation || reveal_focus)
+        && let Some(target) = entries.iter().position(|entry| {
+            let workspace = &snapshot.workspaces[entry.index];
+            if reveal_navigation {
+                state.selected_workspace_id.is_some_and(|target| {
+                    target.matches(state.active_endpoint_id, &workspace.workspace_id)
+                })
+            } else {
+                workspace.focused
+            }
+        })
     {
         *state.workspace_scroll = super::scroll::list_scroll_start_to_reveal(
             &row_heights,
@@ -157,6 +165,7 @@ pub(super) fn render_compact_sidebar(
         &state.agent_folds,
         state.agent_scroll,
         state.reveal_focused_agent,
+        state.active_worker_popup,
         state.compact,
         hits,
     );
@@ -173,6 +182,7 @@ pub(super) fn render_compact_agent_panel(
     folds: &AgentFolds<'_>,
     agent_scroll: &mut usize,
     reveal_focused_agent: &mut bool,
+    active_worker_popup: Option<&str>,
     compact: CompactRenderContext<'_>,
     hits: &mut ShellHitMap,
 ) {
@@ -191,9 +201,17 @@ pub(super) fn render_compact_agent_panel(
     let rows = super::agent_rows::panel_rows_with_folds(snapshot, config, folds);
     let target = std::mem::take(reveal_focused_agent)
         .then(|| {
-            rows.iter()
-                .position(|row| matches!(row, PanelRow::Agent(agent) if agent.focused))
-                .or_else(|| rows.iter().position(PanelRow::encloses_focused))
+            active_worker_popup
+                .and_then(|worker| {
+                    rows.iter().position(
+                        |row| matches!(row, PanelRow::Agent(agent) if agent.pane_id == worker),
+                    )
+                })
+                .or_else(|| {
+                    rows.iter()
+                        .position(|row| matches!(row, PanelRow::Agent(agent) if agent.focused))
+                        .or_else(|| rows.iter().position(PanelRow::encloses_focused))
+                })
         })
         .flatten();
     super::agents::render_agent_list_with_layout(
@@ -211,6 +229,7 @@ pub(super) fn render_compact_agent_panel(
         hits,
         target,
         PanelRow::lines,
+        PanelRow::is_open_header,
         |buffer, rect, row, hits| match row {
             PanelRow::Agent(row) => {
                 if let Some(meta) = snapshot_agent_meta(snapshot, &row.pane_id) {

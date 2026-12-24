@@ -108,6 +108,17 @@ impl PanelRow {
             PanelRow::HelperSummary { .. } => false,
         }
     }
+
+    pub(super) fn is_open_header(&self) -> bool {
+        matches!(
+            self,
+            PanelRow::Space {
+                collapsed: false,
+                ..
+            } | PanelRow::PinnedHeader { expanded: true, .. }
+                | PanelRow::IdleHeader { expanded: true, .. }
+        )
+    }
 }
 
 /// The panel's entries. With `agent_panel_space_headers` on, sorted by

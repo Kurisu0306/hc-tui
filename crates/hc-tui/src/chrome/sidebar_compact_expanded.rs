@@ -233,6 +233,7 @@ pub(super) fn render_compact_expanded_sidebar(
         state.agent_folds,
         state.agent_scroll,
         state.reveal_focused_agent,
+        state.active_worker_popup,
         Some(state.compact),
         hits,
     );

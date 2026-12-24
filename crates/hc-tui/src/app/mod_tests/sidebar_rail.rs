@@ -369,6 +369,7 @@ pub(super) fn draw_rail_dragged(
         reveal_focused_workspace: &mut app.shell_state.reveal_focused_workspace,
         reveal_focused_tab: &mut app.shell_state.reveal_focused_tab,
         reveal_focused_agent: &mut app.shell_state.reveal_focused_agent,
+        active_worker_popup: None,
         sidebar_collapsed: true,
         sidebar_section_split: 0.5,
         tab_drag_insert_index: None,

@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Navigating down past the bottom of the sidebar `agents` (and single-machine `spaces`) list with keyboard shortcuts now scrolls smoothly row by row instead of jumping a full page to the top of the viewport, matching upward scrolling across standard, compact, folded rail, multi-machine, and worker-popup views.
+
 ## 0.1.55 — 2026-12-23
 
 ### Fixed

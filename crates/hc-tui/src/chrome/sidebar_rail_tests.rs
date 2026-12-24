@@ -184,6 +184,7 @@ pub(super) fn with_render_state<R>(
         reveal_focused_workspace: &mut rw,
         reveal_focused_tab: &mut rt,
         reveal_focused_agent: &mut ra,
+        active_worker_popup: None,
         sidebar_collapsed: true,
         sidebar_section_split: 0.5,
         tab_drag_insert_index: None,

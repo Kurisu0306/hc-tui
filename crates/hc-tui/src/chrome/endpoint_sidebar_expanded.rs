@@ -353,6 +353,7 @@ pub(crate) fn render_expanded(
         state.agent_folds,
         state.agent_scroll,
         state.reveal_focused_agent,
+        state.active_worker_popup,
         hits,
     );
     hits.sidebar_toggle = Rect::new(

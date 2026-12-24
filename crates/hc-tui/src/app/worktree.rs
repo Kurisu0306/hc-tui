@@ -526,6 +526,7 @@ impl App {
             self.focused = Some(terminal);
             self.sizing.authorize_local_focus();
             self.reveal_workspace(&target);
+            self.shell_state.reveal_focused_workspace = true;
             self.refresh_projection();
             self.mark_active_seen();
         }

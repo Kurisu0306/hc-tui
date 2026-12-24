@@ -159,11 +159,11 @@ async fn overflow_drop_arrows_mean_the_entire_tab_list_and_old_core_drag_is_canc
 
 #[tokio::test]
 async fn relative_agent_focus_preserves_scroll_for_visible_endpoint_rows() {
-    let terms = ["t1", "t2"]
-        .into_iter()
-        .map(|id| {
-            let mut t = crate::sidebar::fixture::term(id);
+    let terms = (1..=12)
+        .map(|n| {
+            let mut t = crate::sidebar::fixture::term(&format!("t{n}"));
             t.pid = Some(1);
+            t.created_ms = n as u64;
             t.status = Some(hc_proto::terminal::Status {
                 state: "working".into(),
                 app: "fixture".into(),
@@ -174,21 +174,23 @@ async fn relative_agent_focus_preserves_scroll_for_visible_endpoint_rows() {
         .collect();
     let mut app = app_with_terms(terms);
     pending(&mut app);
-    app.hit_map.agent_max_scroll = 50;
-    app.shell_state.agent_scroll = 7;
-    app.hit_map.agents.clear();
-    app.hit_map.endpoint_agents.push((
-        ratatui::layout::Rect::default(),
-        ClientEndpointId::Local,
-        "t2".into(),
-    ));
-    app.on_action(A::NextAgent, 120);
-    assert_eq!(app.focused.as_deref(), Some("t2"));
-    assert_eq!(app.shell_state.agent_scroll, 7);
-    app.hit_map.endpoint_agents.clear();
     app.focused = Some("t1".into());
     app.refresh_projection();
+    let _ = draw_to(&mut app, 120, 24);
+    let visible = app.hit_map.agents.len();
+    assert!((2..12).contains(&visible), "list must overflow: {visible}");
+
+    // Moving to an already-visible agent keeps `agent_scroll` untouched.
     app.on_action(A::NextAgent, 120);
+    let _ = draw_to(&mut app, 120, 24);
+    assert_eq!(app.focused.as_deref(), Some("t2"));
+    assert_eq!(app.shell_state.agent_scroll, 0);
+
+    // Crossing the bottom edge advances `agent_scroll` by one row, not a page.
+    for _ in 0..(visible - 1) {
+        app.on_action(A::NextAgent, 120);
+        let _ = draw_to(&mut app, 120, 24);
+    }
     assert_eq!(app.shell_state.agent_scroll, 1);
 }
 

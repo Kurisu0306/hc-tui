@@ -300,3 +300,140 @@ async fn a_tab_switch_reveals_the_right_machines_row() {
         agent_body_text(&app, &backend)
     );
 }
+
+#[tokio::test]
+async fn next_and_previous_agent_scroll_smoothly_one_row_at_a_time() {
+    let mut app = one_workspace_app(20);
+    pending(&mut app);
+    let _ = draw_to(&mut app, 80, 24);
+    let visible = app.hit_map.agents.len();
+    assert!(
+        (2..20).contains(&visible),
+        "need a scrollable viewport: {visible}"
+    );
+    assert_eq!(app.shell_state.agent_scroll, 0);
+
+    // Stepping down inside the initial viewport keeps `agent_scroll` at 0.
+    for step in 1..visible {
+        app.on_action(A::NextAgent, 80);
+        let backend = draw_to(&mut app, 80, 24);
+        assert_eq!(
+            app.shell_state.agent_scroll, 0,
+            "step {step} is still inside the initial viewport"
+        );
+        let needle = format!("agent-{:02}", step + 1);
+        assert!(highlighted_row(&app, &backend, &needle).is_some());
+    }
+
+    // Crossing the bottom edge advances `agent_scroll` by exactly +1 per step
+    // (never jumping a full page to put the target at row 0).
+    for expected_scroll in 1..=4 {
+        app.on_action(A::NextAgent, 80);
+        let backend = draw_to(&mut app, 80, 24);
+        assert_eq!(
+            app.shell_state.agent_scroll, expected_scroll,
+            "downward step should scroll by 1, not a full page"
+        );
+        let needle = format!("agent-{:02}", visible + expected_scroll);
+        assert!(
+            highlighted_row(&app, &backend, &needle).is_some(),
+            "{needle} not visible:\n{}",
+            agent_body_text(&app, &backend)
+        );
+    }
+
+    // Stepping back up stays inside the viewport until the top edge, then
+    // decrements `agent_scroll` by exactly -1 per step.
+    for _ in 1..visible {
+        app.on_action(A::PreviousAgent, 80);
+        let _ = draw_to(&mut app, 80, 24);
+        assert_eq!(app.shell_state.agent_scroll, 4);
+    }
+    for expected_scroll in (0..4).rev() {
+        app.on_action(A::PreviousAgent, 80);
+        let _ = draw_to(&mut app, 80, 24);
+        assert_eq!(app.shell_state.agent_scroll, expected_scroll);
+    }
+}
+
+#[tokio::test]
+async fn next_and_previous_agent_across_machines_scroll_smoothly() {
+    let local = (1..=6)
+        .map(|n| {
+            let mut term = agent(&format!("t{n}"), "working");
+            term.created_ms = n as u64;
+            term.name = Some(format!("agent-local-{n}"));
+            term.labels
+                .insert("herdr.space".into(), format!("local-{n}"));
+            term.labels.insert("herdr.tab".into(), format!("lt-{n}"));
+            term
+        })
+        .collect::<Vec<_>>();
+    let remote = (1..=9)
+        .map(|n| {
+            let mut term = agent(&format!("host-a/t{n}"), "working");
+            term.created_ms = 10 + n as u64;
+            term.name = Some(format!("agent-ha-{n}"));
+            term.labels.insert("herdr.space".into(), "ha".into());
+            term.labels.insert("herdr.tab".into(), format!("ht-{n}"));
+            term
+        })
+        .collect::<Vec<_>>();
+    let all = local.into_iter().chain(remote).collect();
+    let mut app = super::endpoint_nav::app_multi(all, vec![machine("host-a", "connected")]);
+    pending(&mut app);
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+
+    let _ = draw_to(&mut app, 80, 24);
+    let visible = app.hit_map.endpoint_agents.len();
+    assert!((2..15).contains(&visible), "visible={visible}");
+    assert_eq!(app.shell_state.agent_scroll, 0);
+
+    for _ in 1..visible {
+        app.on_action(A::NextAgent, 80);
+        let _ = draw_to(&mut app, 80, 24);
+        assert_eq!(app.shell_state.agent_scroll, 0);
+    }
+    for expected_scroll in 1..=3 {
+        app.on_action(A::NextAgent, 80);
+        let _ = draw_to(&mut app, 80, 24);
+        assert_eq!(
+            app.shell_state.agent_scroll, expected_scroll,
+            "multi-machine NextAgent should advance by 1, not jump a full page"
+        );
+    }
+}
+
+#[tokio::test]
+async fn single_machine_workspace_navigation_scrolls_smoothly_down_and_up() {
+    let addresses: Vec<String> = (1..=20).map(|n| format!("t{n}")).collect();
+    let spaced: Vec<(&str, String)> = addresses
+        .iter()
+        .map(|a| (a.as_str(), format!("space-{a}")))
+        .collect();
+    let pairs: Vec<(&str, &str)> = spaced.iter().map(|(a, s)| (*a, s.as_str())).collect();
+    let mut app = app_with_spaces(&pairs);
+    pending(&mut app);
+    app.focused = Some("t1".into());
+    app.refresh_projection();
+
+    let _ = draw_to(&mut app, 80, 24);
+    let visible = app.hit_map.workspaces.len();
+    assert!((2..20).contains(&visible), "visible={visible}");
+    assert_eq!(app.shell_state.workspace_scroll, 0);
+
+    for _ in 1..visible {
+        app.on_action(A::NextWorkspace, 80);
+        let _ = draw_to(&mut app, 80, 24);
+        assert_eq!(app.shell_state.workspace_scroll, 0);
+    }
+    for expected_scroll in 1..=3 {
+        app.on_action(A::NextWorkspace, 80);
+        let _ = draw_to(&mut app, 80, 24);
+        assert_eq!(
+            app.shell_state.workspace_scroll, expected_scroll,
+            "single-machine NextWorkspace should advance by 1, not jump a full page"
+        );
+    }
+}
