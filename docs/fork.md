@@ -1,32 +1,20 @@
-# The terminal UI in this tree
+# What this fork changes
 
-This fork of herdr-core carries a terminal UI, `hc-tui`, next to the core. The core is unchanged:
-`hc` still draws nothing and still owns every terminal. `hc-tui` is one more client of it, like the
-desktop app, and the two share spaces, tabs and seen state through the core.
+[Kurisu0306/hc-tui](https://github.com/Kurisu0306/hc-tui) is a fork of
+[followcat/hc-tui](https://github.com/followcat/hc-tui). It takes each upstream release and keeps
+a set of changes on top. `hc-tui --version` prints both: the upstream version this build is based
+on, then the fork release, as in `hc-tui 0.1.55 (fork-0.1.55-1)`. The fork release is the
+`crates/hc-tui/FORK_VERSION` file.
 
-## Where the code comes from
+The core is not part of this. `hc-tui` runs on the official
+[herdr-core](https://github.com/herdrdev/herdr-core) (`hc`).
 
-| Part | Source |
-|---|---|
-| `crates/herdr-core`, `crates/ghostty-vt` | [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core), unchanged |
-| `crates/hc-proto`, `crates/hc-vt`, `crates/hc-tui`, `docs/tui` | [followcat/hc-tui](https://github.com/followcat/hc-tui) at `9aa5920` (v0.1.27), itself a port of the Herdr v1 terminal UI |
-| The changes below | the [Kurisu0306/herdr](https://github.com/Kurisu0306/herdr) fork of Herdr v1 (`fork-0.9.5-3`) |
+Many of the changes come from the [Kurisu0306/herdr](https://github.com/Kurisu0306/herdr) fork of
+the Herdr v1 terminal UI. All of these projects are Apache-2.0, and files with derived code name
+their source in a header comment.
 
-All four projects are Apache-2.0. `crates/hc-tui/NOTICE.hc-tui` is hc-tui's own notice. Files
-with derived code name their source in a header comment.
+## What it adds
 
-Two things changed when hc-tui moved in:
-
-- `hc-vt` links the libghostty-vt that `crates/ghostty-vt` already builds, so the tree compiles
-  Ghostty once. hc-tui's own build script is gone.
-- The three crates keep hc-tui's formatting (`rustfmt.toml` in each crate).
-
-`hc-tui --version` prints the hc-tui version this tree is based on and the fork release, as in
-`hc-tui 0.1.27 (fork-0.1.27-7)`. The fork release is the `crates/hc-tui/FORK_VERSION` file.
-
-## What this fork adds to hc-tui
-
-These are the sidebar changes of the Herdr v1 fork, carried over to the new core.
 [Sidebar](sidebar.md) has the exact rules.
 
 - **Grouped agents by default.** The agents list is sorted by space and grouped by space name.
@@ -40,34 +28,22 @@ These are the sidebar changes of the Herdr v1 fork, carried over to the new core
 - **State age.** Each agent row ends with how long ago its status changed (`now`, `5m`, `3h`,
   `2d`), from the core's `status_ms`.
 - **Tree sidebar.** `[ui.sidebar] layout = "tree"` shows one list: each space once, its agents
-  beneath it.
+  beneath it. It gives way to `compact_sidebar` and to a sidebar with several machines.
 - **`agent_icon` token.** A one-cell mark for the agent (`✳` Claude, `❂` Codex, `✦` Gemini,
   `π` Pi, `◆` otherwise) in the status colour, for use in `[ui.sidebar.agents] rows`.
 - **Title-first agent rows.** The default rows lead with the session title and spell out the
   status only when it is done, blocked or in error.
-- **Failed agents.** An agent that reports `error` shows a red `!` and the word, and its space,
-  tab and chip show it too. Upstream draws it as a quiet, unknown one.
 - **Why an agent stopped.** A blocked or failed agent gets a line with its message or what it
   waits for. In your own `rows`, the `state_reason` token places it.
 - **Out of view.** A list too long for its panel ends with how many entries are above and below,
   and marks a side that hides an agent waiting on you.
 - **Go to.** `e` lists the failed agents, a search marks what it matched and also looks in the
   reasons, and the footer has the selected agent's whole reason.
-- **Hibernated agents**, **Git details on the official core**, **an output queue** and
-  **`import-herdr`**: see the sections below.
+- **Spaces named for their repository.** A space no one named takes the name of the repository it
+  works in, not of the folder, on the official core too.
+- **Hibernated agents**, **an output queue** and **`import-herdr`**: see the sections below.
 - **Mobile switcher.** It names the chosen space (`agents · name`), leaves folded agents out and
   offers `× show all spaces`.
-
-### Git details on any core
-
-Upstream hc-tui shows a space's branch, its commits ahead and behind, and its repository's name
-only on a core that supplies repository facts, which the official core does not. Here, for any
-terminal whose record carries none, hc-tui asks the terminal's own machine: one short read-only
-`git` script per directory, run through the core's `machine.exec` about every ten seconds. The
-answer fills the same model a core's facts would, so the rows, labels and menus read it the same
-way. Nothing runs on the machine you are viewing from, nothing is fetched, and a partial clone's
-divergence is left unknown. A core that does supply facts is never asked twice.
-`HC_TUI_NO_GIT_PROBE=1` turns the probe off.
 
 ### Hibernate and wake
 
@@ -105,9 +81,9 @@ because a terminal in hc is one program: ending it would remove the pane.
 
 ### A host that stops reading
 
-hc-tui wrote each frame to the terminal from the same loop that handles keys and clicks. When
-the host stops reading — code-server pauses a terminal once its browser falls 100000 characters
-behind — that write blocked, and input piled up until the host resumed. Writes now go through an
+Upstream writes each frame to the terminal from the same loop that handles keys and clicks. When
+the host stops reading (code-server pauses a terminal once its browser falls 100000 characters
+behind), that write blocks, and input piles up until the host resumes. Here writes go through an
 ordered queue that a second thread drains. While earlier output is pending the loop skips
 frames and draws the latest state once the queue drains; a failed write forces a full repaint;
 and on exit a host that is still not reading is given two seconds before raw mode is left
@@ -115,9 +91,9 @@ without the restore sequences.
 
 ### A host that forgets its input modes
 
-hc-tui asked the host for bracketed paste, focus reports, the keyboard protocol and mouse
-reports once, at startup. A host that rebuilds its terminal can come back without them. hc-tui
-now asks again whenever the host reports a resize or that it gained focus, as Herdr v1 did.
+A host that rebuilds its terminal can come back without bracketed paste, focus reports, the
+keyboard protocol and mouse reports. hc-tui asks for them again whenever the host reports a
+resize or that it gained focus, as Herdr v1 did.
 
 ### A paste typed as keys
 
@@ -159,41 +135,55 @@ core already shows under the same name, the remaining tabs join that space, and 
 only shells is left out, since its shells came over before. A space the core does not show comes
 over whole. `--dry-run` prints exactly what a run would add.
 
-Defaults that differ from upstream hc-tui:
+## Defaults that differ
 
-| Key | hc-tui | This fork |
+| Key | Upstream | This fork |
 |---|---|---|
 | `ui.agent_panel_sort` | `priority` | `spaces` |
-| `ui.agent_panel_space_headers` | `false` | `true` |
 | `ui.status_indicators` | `dots` | `symbols` |
+| `ui.pinned_agents` | `true` | `false` |
+| `ui.fold_worker_helpers` | `true` | `false` |
+| `ui.agent_row_status_message` | `true` | `false` |
 | `ui.sidebar.agents.rows` | state icon, machine, space, tab / agent | state icon, title / agent, status when done, blocked or in error / reason |
 
 The default theme's current-row background and separator lines are one step lighter than
 upstream's, which are exactly the background of a terminal that uses Catppuccin Mocha itself.
 
-Behaviour that differs from upstream hc-tui:
+Every upstream option still works. The configuration is Herdr's `~/.config/herdr/config.toml`. To
+turn on the ones this fork leaves off:
 
-- A header's fold control is at its right edge, and the rest of the header does nothing. Upstream
-  folds on a click anywhere on the header line and draws the chevron on the left.
-- Folds are keyed by space name, not workspace id, so same-named spaces fold together.
-- Moving to an agent never unfolds a space. Upstream unfolds the target's space; here a folded
-  agent is not a target.
-- With several machines a header reads `machine · space`.
-- The update check and `--upgrade` are off. They point at upstream's releases, which would
-  replace this build with one that has none of the changes above. `prefix+u` says the build is
-  up to date, and `hc-tui --upgrade` refuses and says why.
+```toml
+[ui]
+pinned_agents = true              # a `pinned` section on top; pin from an agent row's menu
+fold_worker_helpers = true        # the agents an agent started fold into one `+N helpers` line
+agent_row_status_message = true   # what a running agent says it is doing
+```
 
-The configuration is still Herdr's `~/.config/herdr/config.toml`. To get upstream's look back:
+To get upstream's look back:
 
 ```toml
 [ui]
 agent_panel_sort = "priority"
-agent_panel_space_headers = false
 status_indicators = "dots"
+pinned_agents = true
+fold_worker_helpers = true
+agent_row_status_message = true
 
 [ui.sidebar.agents]
-rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
+rows = [["state_icon", "machine", "workspace", "tab"], ["agent", "status_message"]]
 ```
+
+## Behaviour that differs
+
+- A header's fold control is at its right edge, and the rest of the header does nothing. Upstream
+  folds on a click anywhere on the header line and draws the chevron on the left.
+- Folds are keyed by space name, not workspace id, so same-named spaces fold together.
+- Previous and next agent, and the agent numbers, step over a folded space. Upstream unfolds the
+  target's space.
+- With several machines a header reads `machine · space`.
+- The update check and `--upgrade` are off. They point at upstream's releases, which would
+  replace this build with one that has none of the changes above. `prefix+u` says the build is
+  up to date, and `hc-tui --upgrade` refuses and says why.
 
 ## What a Herdr v1 user should know
 
@@ -207,49 +197,53 @@ rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
 
 ## Install a release
 
-Each `fork-*` release on [the fork's Releases page](https://github.com/Kurisu0306/herdr-core/releases)
-has three archives: `hc-tui-macos-aarch64.tar.gz`, `hc-tui-linux-x86_64.tar.gz` and
+Each `fork-*` release on [the Releases page](https://github.com/Kurisu0306/hc-tui/releases) has
+three archives: `hc-tui-macos-aarch64.tar.gz`, `hc-tui-linux-x86_64.tar.gz` and
 `hc-tui-linux-aarch64.tar.gz` (the Linux builds are static), with `sha256sums.txt`.
 
 ```sh
-curl -fsSL https://github.com/Kurisu0306/herdr-core/releases/latest/download/hc-tui-macos-aarch64.tar.gz \
+curl -fsSL https://github.com/Kurisu0306/hc-tui/releases/latest/download/hc-tui-macos-aarch64.tar.gz \
     | tar -xz -C ~/.local/bin hc-tui
 ```
 
-`hc-tui` needs `hc` on `PATH`. The core is unchanged here, so the official one works. To update,
-run the same command again.
+`hc-tui` needs `hc` on `PATH`; the official one works. To update, run the same command again.
 
-To publish a release, raise `crates/hc-tui/FORK_VERSION` and push a tag of the same name.
-`.github/workflows/tui-release.yml` builds the archives and creates the release.
-
-## Build and run
-
-You need Rust, Zig 0.16 and the Ghostty submodule, as for the core.
+To build it yourself you need Rust and Zig 0.16:
 
 ```sh
-git submodule update --init --depth 1
-cargo build --release -p herdr-core -p hc-tui
+git clone --recursive https://github.com/Kurisu0306/hc-tui
+cd hc-tui
+cargo build --release -p hc-tui
 target/release/hc-tui
 ```
 
-`hc-tui` starts a local core when none is running; it looks for `hc` on `PATH`. Install the core
-this tree builds as `hc`, or the official one.
+## Keeping up with upstream
 
-## Checking a change
+`main` is the only long-lived branch. An upstream release comes in as an ordinary merge of its
+tag, on a branch that is merged once the checks pass:
 
 ```sh
-cargo test -p hc-proto -p hc-vt -p hc-tui
-HC_TUI_TEST_CORE=$PWD/target/debug/herdr-core \
-    cargo test -p hc-tui --test real_core_smoke -- --ignored --test-threads=1
+git remote add upstream https://github.com/followcat/hc-tui   # once
+git fetch upstream --tags
+git switch -c sync-0.1.56 main
+git merge v0.1.56
 ```
 
-The tests run stub programs from the temporary directory, so `TMPDIR` must not be mounted
-`noexec`.
+Where both sides made the same thing, upstream's version stays and this page loses the entry.
+
+To publish, raise `crates/hc-tui/FORK_VERSION` and push a tag of the same name.
+`.github/workflows/fork-release.yml` builds the archives and creates the release. Upstream's
+`release.yml` runs only on `v*` tags, so do not push those here.
+
+## Looking at the real program
 
 `scripts/tui-smoke.py` starts a scratch core with four stand-in agents in two spaces, runs the
 real `hc-tui` in a PTY and prints the screen as text. It can click and type:
 
 ```sh
-cargo build -p herdr-core -p hc-tui --example parity_cells
+tools/build-test-core.sh        # once: the core the tests use
+cargo build -p hc-tui --bins --example parity_cells
 scripts/tui-smoke.py wait:2 snap click:24,29 wait:0.4 snap
 ```
+
+`HC_TUI_TEST_CORE` names another core binary.

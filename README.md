@@ -37,6 +37,11 @@
 
 ---
 
+> **This is a fork** of [followcat/hc-tui](https://github.com/followcat/hc-tui), merged with its releases. It groups and
+> folds agents by space, hibernates and wakes them, and imports a Herdr v1 session.
+> [What this fork changes](docs/fork.md) lists the differences and
+> [how to install it](docs/fork.md#install-a-release); the rest of this page is upstream's.
+
 ## In action
 
 <table>

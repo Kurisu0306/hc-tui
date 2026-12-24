@@ -1,0 +1,103 @@
+# A release of this fork: push a tag `fork-<hc-tui version>-<n>` equal to
+# crates/hc-tui/FORK_VERSION. Upstream's release.yml answers only to `v*`
+# tags; this one builds the same way for three platforms.
+name: fork-release
+
+on:
+  push:
+    tags: ["fork-*"]
+
+permissions:
+  contents: read
+
+# Never cancel: a cancelled tag run is a half release.
+concurrency:
+  group: fork-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        # ztarget as in release.yml: the Zig target of a static build.
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, ztarget: x86_64-linux-musl }
+          - { name: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, ztarget: aarch64-linux-musl }
+          - { name: macos-aarch64, os: macos-latest, target: aarch64-apple-darwin, ztarget: "" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: The tag is the release this tree names
+        run: |
+          want="$(tr -d '[:space:]' < crates/hc-tui/FORK_VERSION)"
+          [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but FORK_VERSION says $want"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Zig 0.16.0
+        run: |
+          tools/install-zig.sh "${{ runner.temp }}/hc-tui-zig-0.16.0"
+          echo "${{ runner.temp }}/hc-tui-zig-0.16.0" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/zig-deps
+        with:
+          zig-target: ${{ matrix.ztarget }}
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p hc-tui
+      - name: Pack
+        env:
+          TARGET: ${{ matrix.target }}
+          NAME: hc-tui-${{ matrix.name }}
+        run: |
+          set -eu
+          bin=target/$TARGET/release/hc-tui
+          # Every build runs on its own platform here, and must name this release.
+          "$bin" --version | grep -F "($GITHUB_REF_NAME)"
+          case "$TARGET" in *-musl) file "$bin" | grep -q static ;; esac
+          export COPYFILE_DISABLE=1
+          mkdir -p stage out
+          cp "$bin" LICENSE NOTICE stage/
+          cp docs/fork.md stage/FORK.md
+          tar -czf "out/$NAME.tar.gz" -C stage hc-tui LICENSE NOTICE FORK.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fork-${{ matrix.name }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fork-*
+          path: out
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          (cd out && sha256sum hc-tui-*.tar.gz | tee sha256sums.txt)
+          base="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME"
+          {
+            echo "[What this fork changes](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/docs/fork.md). It needs \`hc\` on PATH; the [official one](https://github.com/herdrdev/herdr-core#install) works."
+            echo
+            echo '```sh'
+            echo "# macOS (Apple Silicon); for Linux use hc-tui-linux-x86_64 or hc-tui-linux-aarch64"
+            echo "curl -fsSL $base/hc-tui-macos-aarch64.tar.gz | tar -xz -C ~/.local/bin hc-tui"
+            echo "hc-tui --version"
+            echo '```'
+            echo
+            echo "Check a download against \`sha256sums.txt\`. The Linux builds are static."
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "hc-tui $GITHUB_REF_NAME" --notes-file notes.md \
+            out/hc-tui-*.tar.gz out/sha256sums.txt

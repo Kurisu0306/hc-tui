@@ -5,7 +5,8 @@ Everything lives under one root in $TMPDIR (default /tmp) with its own HOME,
 XDG folders and HC_SESSION, so the machine's real core and terminals are never
 touched.
 
-    cargo build -p herdr-core -p hc-tui --example parity_cells
+    tools/build-test-core.sh
+    cargo build -p hc-tui --bins --example parity_cells
     scripts/tui-smoke.py wait:1 snap 'keys:\\x02w' wait:0.3 snap
 
 Steps, in order:
@@ -36,7 +37,8 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BIN = REPO / "target" / "debug"
+BIN = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "target").resolve() / "debug"
+CORE = Path(os.environ.get("HC_TUI_TEST_CORE") or REPO / "target/test-core/herdr-core").resolve()
 
 REPLIES = {
     b"\x1b[?996n": b"\x1b[?997;1n",
@@ -162,7 +164,7 @@ def main():
     for sub in ("bin", "home", "state", "config/herdr", "run", "work/alpha", "work/beta"):
         (root / sub).mkdir(parents=True)
     os.chmod(root / "run", 0o700)
-    os.symlink(BIN / "herdr-core", root / "bin" / "hc")
+    os.symlink(CORE, root / "bin" / "hc")
     os.symlink(BIN / "hc-tui", root / "bin" / "hc-tui")
     if config:
         shutil.copy(config, root / "config/herdr/config.toml")
