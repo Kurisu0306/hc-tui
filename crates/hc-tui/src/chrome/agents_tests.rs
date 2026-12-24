@@ -124,6 +124,7 @@ fn drawn(
         &folds,
         &mut scroll,
         &mut reveal,
+        None,
         &mut hits,
     );
     let lines = (0..height)

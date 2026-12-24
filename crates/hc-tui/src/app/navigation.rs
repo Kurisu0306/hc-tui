@@ -148,9 +148,10 @@ impl App {
         snap.panes.iter().find(in_tab).map(|p| p.pane_id.clone())
     }
 
-    /// `state.rs::reveal_workspace` — expand the highlighted
-    /// workspace's collapsed group and position its sidebar entry
-    /// on-screen (the reference's `workspace_scroll = pos.min(max)`).
+    /// `state.rs::reveal_workspace` — expand the target's collapsed endpoint
+    /// and worktree group; callers arm `reveal_focused_workspace` or
+    /// `reveal_navigation_workspace` so the renderer scrolls smoothly by the
+    /// minimum step in either direction.
     pub(super) fn reveal_workspace(&mut self, target: &WorkspaceNavigationTarget) {
         if self
             .shell_state
@@ -169,45 +170,6 @@ impl App {
             .get_mut(&target.endpoint_id)
         {
             groups.remove(&target.workspace_id);
-        }
-        // The reference scrolls directly only on the single-endpoint
-        // desktop path; multi-endpoint/mobile reveal through the flag.
-        let mobile = self.area.0 <= self.shell.mobile_width_threshold;
-        if self.projection.endpoints.len() != 1 || mobile {
-            return;
-        }
-        // Already on-screen: the hit map covers it, no scroll change.
-        if self
-            .hit_map
-            .workspaces
-            .iter()
-            .any(|hit| hit.workspace_id == target.workspace_id)
-        {
-            return;
-        }
-        let position = self
-            .projection
-            .endpoints
-            .iter()
-            .find(|e| e.endpoint_id == target.endpoint_id)
-            .and_then(|e| e.snapshot.as_deref())
-            .and_then(|snapshot| {
-                let groups = if target.endpoint_id.is_local() {
-                    &self.shell_state.collapsed_groups
-                } else {
-                    self.shell_state
-                        .remote_collapsed_groups
-                        .get(&target.endpoint_id)
-                        .unwrap_or(&self.shell_state.collapsed_groups)
-                };
-                crate::chrome::sidebar_render::workspace_entries(snapshot, groups)
-                    .iter()
-                    .position(|entry| {
-                        snapshot.workspaces[entry.index].workspace_id == target.workspace_id
-                    })
-            });
-        if let Some(position) = position {
-            self.shell_state.workspace_scroll = position.min(self.hit_map.workspace_max_scroll);
         }
     }
 

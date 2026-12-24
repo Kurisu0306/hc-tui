@@ -180,6 +180,7 @@ fn render_with_drag(
         reveal_focused_workspace: &mut app.shell_state.reveal_focused_workspace,
         reveal_focused_tab: &mut app.shell_state.reveal_focused_tab,
         reveal_focused_agent: &mut app.shell_state.reveal_focused_agent,
+        active_worker_popup: None,
         sidebar_collapsed: false,
         sidebar_section_split: app.shell_state.sidebar_section_split,
         tab_drag_insert_index: None,

@@ -3,7 +3,7 @@
 [Kurisu0306/hc-tui](https://github.com/Kurisu0306/hc-tui) is a fork of
 [followcat/hc-tui](https://github.com/followcat/hc-tui). It takes each upstream release and keeps
 a set of changes on top. `hc-tui --version` prints both: the upstream version this build is based
-on, then the fork release, as in `hc-tui 0.1.55 (fork-0.1.55-1)`. The fork release is the
+on, then the fork release, as in `hc-tui 0.1.56 (fork-0.1.56-1)`. The fork release is the
 `crates/hc-tui/FORK_VERSION` file.
 
 The core is not part of this. `hc-tui` runs on the official
@@ -225,8 +225,8 @@ tag, on a branch that is merged once the checks pass:
 ```sh
 git remote add upstream https://github.com/followcat/hc-tui   # once
 git fetch upstream --tags
-git switch -c sync-0.1.56 main
-git merge v0.1.56
+git switch -c sync-0.1.57 main
+git merge v0.1.57
 ```
 
 Where both sides made the same thing, upstream's version stays and this page loses the entry.

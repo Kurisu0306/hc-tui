@@ -223,15 +223,12 @@ pub(crate) fn listed_agent_rows<'a>(
 }
 
 /// One row of `aggregate_agent_rows` usable as a navigation target:
-/// its endpoint, its pane, and its position in the rendered
-/// (unfiltered) list so reveal can scroll to the row the sidebar drew.
+/// An agent navigation target across all online endpoints: its endpoint
+/// and its pane.
 #[derive(Clone)]
 pub(crate) struct AggregateAgentTarget {
     pub endpoint_id: ClientEndpointId,
     pub pane_id: String,
-    /// Index in `listed_agent_rows`, stale endpoints' rows included: where
-    /// the sidebar scrolls to when the panel does not render the row.
-    pub row_index: usize,
 }
 
 /// The agent rows previous/next/focus agent navigation may land on:
@@ -254,12 +251,10 @@ pub(crate) fn online_agent_targets(
         folds,
     )
     .into_iter()
-    .enumerate()
-    .filter(|(_, row)| row.endpoint.status == ClientEndpointStatus::Online)
-    .map(|(row_index, row)| AggregateAgentTarget {
+    .filter(|row| row.endpoint.status == ClientEndpointStatus::Online)
+    .map(|row| AggregateAgentTarget {
         endpoint_id: row.endpoint.endpoint_id.clone(),
         pane_id: row.agent.pane_id.clone(),
-        row_index,
     })
     .collect()
 }

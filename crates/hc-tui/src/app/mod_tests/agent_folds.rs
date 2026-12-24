@@ -147,7 +147,7 @@ async fn agent_indexes_count_the_listed_agents() {
 }
 
 #[tokio::test]
-async fn the_scroll_counts_the_entries_as_rendered_with_folds() {
+async fn agent_navigation_reveals_its_target_among_folded_spaces() {
     let mut app = grouped_app(
         vec![
             spaced("t3", "S", 0),
@@ -159,23 +159,27 @@ async fn the_scroll_counts_the_entries_as_rendered_with_folds() {
     );
     app.focused = Some("t9".into());
     app.refresh_projection();
-    draw_to(&mut app, 120, 40);
     for label in ["S", "U"] {
         app.toggle_collapsed_agent_space(&ClientEndpointId::Local, label.into());
     }
-    app.hit_map.agents.clear();
-    app.hit_map.agent_max_scroll = 50;
-    app.on_action(A::NextAgent, 120);
+    let _ = draw_to(&mut app, 80, 18);
+    app.on_action(A::NextAgent, 80);
+    let _ = draw_to(&mut app, 80, 18);
     assert_eq!(app.focused.as_deref(), Some("t11"));
-    // Headers S and U (both folded), header V, then t11: the folded t3, t5
-    // and t9 take no entries.
-    assert_eq!(app.shell_state.agent_scroll, 3);
+    assert!(
+        app.hit_map.agents.iter().any(|(_, id)| id == "t11"),
+        "t11 must be revealed in the short viewport"
+    );
+
+    // S stays folded, and its agents take no step.
     app.toggle_collapsed_agent_space(&ClientEndpointId::Local, "U".into());
-    app.hit_map.agents.clear();
-    app.on_action(A::PreviousAgent, 120);
+    app.on_action(A::PreviousAgent, 80);
+    let _ = draw_to(&mut app, 80, 18);
     assert_eq!(app.focused.as_deref(), Some("t9"));
-    // S stays folded: headers S, U, then t9.
-    assert_eq!(app.shell_state.agent_scroll, 2);
+    assert!(
+        app.hit_map.agents.iter().any(|(_, id)| id == "t9"),
+        "t9 must be revealed in the short viewport"
+    );
     assert_eq!(local_folds(&app), ["S"]);
 }
 

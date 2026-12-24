@@ -146,6 +146,17 @@ impl PanelRow {
             PanelRow::HelperSummary { .. } => false,
         }
     }
+
+    pub(super) fn is_open_header(&self) -> bool {
+        matches!(
+            self,
+            PanelRow::Space(SpaceHeader {
+                collapsed: false,
+                ..
+            }) | PanelRow::PinnedHeader { expanded: true, .. }
+                | PanelRow::IdleHeader { expanded: true, .. }
+        )
+    }
 }
 
 #[cfg(test)]

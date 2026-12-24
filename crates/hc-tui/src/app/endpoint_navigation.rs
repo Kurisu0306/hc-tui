@@ -124,12 +124,9 @@ impl App {
     }
 
     /// `reveal_endpoint_agent`: expand the target's endpoint and the
-    /// focused workspace's collapsed group, flag the workspace reveal,
-    /// and scroll the agent list — unless the row was already visible
-    /// on the last frame (`agent_scroll` stays untouched then).
-    /// The scroll is the row's index among the panel's rendered entries,
-    /// space headers included; `row_index`, its position in the full
-    /// aggregate list, stands in when the panel does not render it.
+    /// focused workspace's collapsed group, and arm the workspace and agent
+    /// list reveals so the renderer scrolls by the minimum step in either
+    /// direction.
     fn reveal_endpoint_agent(&mut self, target: &AggregateAgentTarget) {
         if let Some(workspace_id) = self.projection.snapshot.focused_workspace_id.clone() {
             self.reveal_workspace(&WorkspaceNavigationTarget {
@@ -140,28 +137,6 @@ impl App {
             });
         }
         self.shell_state.reveal_focused_workspace = true;
-        let visible = self
-            .hit_map
-            .agents
-            .iter()
-            .any(|(_, pane_id)| pane_id == &target.pane_id)
-            || self
-                .hit_map
-                .endpoint_agents
-                .iter()
-                .any(|(_, _, pane_id)| pane_id == &target.pane_id);
-        if !visible {
-            let row = crate::chrome::endpoint_agents::agent_entry_index(
-                &self.projection.endpoints,
-                &self.projection.active_endpoint_id,
-                self.projection.snapshot.agent_view_label.as_deref(),
-                &self.shell,
-                self.agent_folds(),
-                &target.endpoint_id,
-                &target.pane_id,
-            )
-            .unwrap_or(target.row_index);
-            self.shell_state.agent_scroll = row.min(self.hit_map.agent_max_scroll);
-        }
+        self.shell_state.reveal_focused_agent = true;
     }
 }

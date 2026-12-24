@@ -175,6 +175,7 @@ impl App {
                 held_prefix: None,
             }),
         });
+        self.shell_state.reveal_focused_agent = true;
         self.sched.mark_dirty(Instant::now());
     }
 

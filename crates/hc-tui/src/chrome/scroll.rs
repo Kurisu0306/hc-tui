@@ -278,7 +278,7 @@ pub(crate) fn list_scroll_start_to_reveal_in_section(
     target: usize,
     is_header: impl Fn(usize) -> bool,
 ) -> usize {
-    let header = (target > 0 && is_header(target - 1)).then_some(target - 1);
+    let header = (target > 0 && is_header(target - 1)).then(|| target - 1);
     let low = header.unwrap_or(target);
     let mut start =
         list_scroll_start_to_reveal(row_heights, gaps_after, body_height, requested_start, low);

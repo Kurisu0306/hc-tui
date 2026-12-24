@@ -68,7 +68,8 @@ async fn switch_workspace_stays_on_the_active_endpoint() {
 #[tokio::test]
 async fn agent_row_reveal_counts_space_headers_across_machines() {
     // Headers open each machine's space: [one] t1, [two] host-a/t2,
-    // [three] host-b/t3 — host-b/t3 is the sixth rendered entry.
+    // [three] host-b/t3 — stepping onto host-b/t3 scrolls it (and its
+    // space header) smoothly into a short viewport.
     let mut app = app_multi(
         vec![
             spaced_agent("t1", "one"),
@@ -85,11 +86,25 @@ async fn agent_row_reveal_counts_space_headers_across_machines() {
     pending_attach(&mut app);
     app.focused = Some("t1".into());
     app.refresh_projection();
-    app.hit_map.agent_max_scroll = 50;
-    app.hit_map.agents.clear();
-    app.hit_map.endpoint_agents.clear();
+    let _ = draw_to(&mut app, 80, 18);
+    assert_eq!(app.shell_state.agent_scroll, 0);
+    assert!(
+        !app.hit_map
+            .endpoint_agents
+            .iter()
+            .any(|(_, _, id)| id == "host-b/t3"),
+        "host-b/t3 must start off-screen below the viewport"
+    );
 
     app.on_action(A::NextAgent, 80);
+    let _ = draw_to(&mut app, 80, 18);
     assert_eq!(app.focused.as_deref(), Some("host-b/t3"));
-    assert_eq!(app.shell_state.agent_scroll, 5);
+    assert!(app.shell_state.agent_scroll > 0);
+    assert!(
+        app.hit_map
+            .endpoint_agents
+            .iter()
+            .any(|(_, _, id)| id == "host-b/t3"),
+        "host-b/t3 must be visible after scrolling down"
+    );
 }

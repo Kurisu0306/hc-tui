@@ -300,13 +300,15 @@ async fn focus_agent_out_of_range_is_a_no_op() {
 
 #[tokio::test]
 async fn agent_row_reveal_uses_the_rendered_index_and_keeps_visible_rows() {
-    // A stale machine's rows still render above the target: the scroll
-    // lands on the row's position in the full aggregate list.
+    // A stale machine's rows still render above the target: scrolling past
+    // the viewport reveals the target smoothly without skipping to its index.
     let mut app = app_multi(
         vec![
             spaced_agent("t1", "one"),
             spaced_agent("host-a/t2", "two"),
-            spaced_agent("host-b/t3", "three"),
+            spaced_agent("host-a/t3", "two-b"),
+            spaced_agent("host-a/t4", "two-c"),
+            spaced_agent("host-b/t5", "three"),
         ],
         vec![
             machine("host-a", "unreachable"),
@@ -314,32 +316,42 @@ async fn agent_row_reveal_uses_the_rendered_index_and_keeps_visible_rows() {
         ],
     );
     // The spaces order fixes the rendered arrangement this scenario
-    // asserts (priority would tie the three "working" rows).
+    // asserts (priority would tie the "working" rows).
     app.shell.agent_panel_sort = crate::config::AgentPanelSortConfig::Spaces;
     pending_attach(&mut app);
     app.focused = Some("t1".into());
     app.refresh_projection();
-    app.hit_map.agent_max_scroll = 50;
-    app.hit_map.agents.clear();
-    app.hit_map.endpoint_agents.clear();
-
-    app.on_action(A::NextAgent, 80);
-    assert_eq!(app.focused.as_deref(), Some("host-b/t3"));
-    assert_eq!(
-        app.shell_state.agent_scroll, 5,
-        "host-b/t3 is the sixth rendered entry (host-a's stale row and a header per space above)"
+    let _ = draw_to(&mut app, 80, 14);
+    assert_eq!(app.shell_state.agent_scroll, 0);
+    assert!(
+        !app.hit_map
+            .endpoint_agents
+            .iter()
+            .any(|(_, _, id)| id == "host-b/t5"),
+        "host-b/t5 must start off-screen below the short viewport"
     );
 
+    app.on_action(A::NextAgent, 80);
+    let _ = draw_to(&mut app, 80, 14);
+    assert_eq!(app.focused.as_deref(), Some("host-b/t5"));
+    assert!(
+        app.hit_map
+            .endpoint_agents
+            .iter()
+            .any(|(_, _, id)| id == "host-b/t5"),
+        "host-b/t5 must be revealed on screen"
+    );
+    let revealed = app.shell_state.agent_scroll;
+    assert!(revealed > 0);
+
     // A row already on-screen keeps the scroll offset untouched.
+    let _ = draw_to(&mut app, 80, 40);
+    assert_eq!(app.shell_state.agent_scroll, 0);
     app.focused = Some("t1".into());
     app.refresh_projection();
-    app.shell_state.agent_scroll = 7;
-    app.hit_map.endpoint_agents.push((
-        ratatui::layout::Rect::default(),
-        remote("host-b"),
-        "host-b/t3".into(),
-    ));
+    let _ = draw_to(&mut app, 80, 40);
     app.on_action(A::NextAgent, 80);
-    assert_eq!(app.focused.as_deref(), Some("host-b/t3"));
-    assert_eq!(app.shell_state.agent_scroll, 7);
+    let _ = draw_to(&mut app, 80, 40);
+    assert_eq!(app.focused.as_deref(), Some("host-b/t5"));
+    assert_eq!(app.shell_state.agent_scroll, 0);
 }

@@ -150,6 +150,7 @@ pub(crate) struct ShellRenderState<'a> {
     pub reveal_focused_workspace: &'a mut bool,
     pub reveal_focused_tab: &'a mut bool,
     pub reveal_focused_agent: &'a mut bool,
+    pub active_worker_popup: Option<&'a str>,
     pub sidebar_collapsed: bool,
     pub sidebar_section_split: f32,
     pub tab_drag_insert_index: Option<usize>,

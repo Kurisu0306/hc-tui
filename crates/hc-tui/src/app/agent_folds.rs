@@ -225,28 +225,6 @@ impl App {
         }
     }
 
-    /// Scroll the single-machine agents list to `pane_id`'s row, counted in
-    /// the entries as rendered now (space headers included, folded agents
-    /// not); `fallback` stands in when the panel does not render it.
-    pub(super) fn scroll_to_agent_row(&mut self, pane_id: &str, fallback: usize) {
-        if self.shell.sidebar_tree {
-            // The tree's entries are its own: its list finds the focused
-            // agent's on its next frame.
-            self.shell_state.reveal_focused_agent = true;
-            return;
-        }
-        let folds = self.agent_folds();
-        let row = crate::chrome::agent_rows::panel_rows_with_folds(
-            &self.projection.snapshot,
-            &self.shell,
-            &folds,
-        )
-        .iter()
-        .position(|row| matches!(row, crate::chrome::agents::PanelRow::Agent(agent) if agent.pane_id == pane_id))
-        .unwrap_or(fallback);
-        self.shell_state.agent_scroll = row.min(self.hit_map.agent_max_scroll);
-    }
-
     /// The single machine's agents in the order agent navigation steps
     /// through: what its list shows, without folded or filtered-out agents.
     pub(super) fn local_agent_targets(&self) -> Vec<String> {

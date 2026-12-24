@@ -133,21 +133,6 @@ impl App {
                         &crate::chrome::snapshot::ClientEndpointId::Local,
                         &id,
                     );
-                    if matches!(action, A::PreviousAgent | A::NextAgent)
-                        && !self
-                            .hit_map
-                            .agents
-                            .iter()
-                            .any(|(_, visible)| *visible == id)
-                        && !self
-                            .hit_map
-                            .endpoint_agents
-                            .iter()
-                            .any(|(_, _, visible)| *visible == id)
-                    {
-                        // The scroll counts rendered entries, space headers included.
-                        self.scroll_to_agent_row(&id, index);
-                    }
                     if self.worker_popup_agent(&id) {
                         self.open_worker(id);
                     } else {
@@ -155,6 +140,7 @@ impl App {
                         self.focused = Some(id);
                         self.sizing.authorize_local_focus();
                     }
+                    self.shell_state.reveal_focused_agent = true;
                 }
             }
             A::CyclePaneNext | A::CyclePanePrevious => {

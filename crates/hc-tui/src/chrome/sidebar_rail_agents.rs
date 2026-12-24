@@ -5,7 +5,7 @@ use ratatui::style::{Color, Modifier, Style};
 use crate::config::SpaceIdentityMarkStyle;
 
 use super::render::{ShellHitMap, ShellRenderState, put_segment, put_text};
-use super::scroll::{list_scroll_metrics, list_scroll_start_to_reveal};
+use super::scroll::{list_scroll_metrics, list_scroll_start_to_reveal_in_section};
 use super::sidebar_rail::render_rail_mark_row;
 use super::sidebar_rail_entries::{
     RailAgentItem, collect_rail_agent_items, format_rail_blocked_badge, format_rail_helper_summary,
@@ -62,17 +62,23 @@ pub(super) fn render_rail_agents(
     let row_heights = vec![1u16; items.len()];
     let gaps = vec![0u16; items.len()];
     if std::mem::take(state.reveal_focused_agent)
-        && let Some(target) = items
-            .iter()
-            .position(RailAgentItem::is_focused_agent)
-            .or_else(|| items.iter().position(RailAgentItem::encloses_focused))
+        && let Some(target) = state
+            .active_worker_popup
+            .and_then(|worker| items.iter().position(|item| item.is_pane(worker)))
+            .or_else(|| {
+                items
+                    .iter()
+                    .position(RailAgentItem::is_focused_agent)
+                    .or_else(|| items.iter().position(RailAgentItem::encloses_focused))
+            })
     {
-        *state.agent_scroll = list_scroll_start_to_reveal(
+        *state.agent_scroll = list_scroll_start_to_reveal_in_section(
             &row_heights,
             &gaps,
             body.height,
             *state.agent_scroll,
             target,
+            |index| items[index].is_open_header(),
         );
     }
 

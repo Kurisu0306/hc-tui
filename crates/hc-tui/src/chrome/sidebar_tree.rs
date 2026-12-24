@@ -251,9 +251,15 @@ pub(crate) fn render(
             .any(|entry| matches!(entry, TreeEntry::Space(group, _) if group.selected));
         let target = reveal_agent
             .then(|| {
-                entries
-                    .iter()
-                    .position(|entry| matches!(entry, TreeEntry::Agent(row) if row.focused))
+                let agent = |wanted: &dyn Fn(&AgentRow) -> bool| {
+                    entries
+                        .iter()
+                        .position(|entry| matches!(entry, TreeEntry::Agent(row) if wanted(row)))
+                };
+                state
+                    .active_worker_popup
+                    .and_then(|worker| agent(&|row| row.pane_id == worker))
+                    .or_else(|| agent(&|row| row.focused))
             })
             .flatten()
             .or_else(|| {
@@ -267,12 +273,13 @@ pub(crate) fn render(
                     .flatten()
             });
         if let Some(target) = target {
-            *state.agent_scroll = super::scroll::list_scroll_start_to_reveal(
+            *state.agent_scroll = super::scroll::list_scroll_start_to_reveal_in_section(
                 &heights,
                 &gaps,
                 body.height,
                 *state.agent_scroll,
                 target,
+                |index| matches!(&entries[index], TreeEntry::Space(group, _) if !group.collapsed),
             );
         }
     }
