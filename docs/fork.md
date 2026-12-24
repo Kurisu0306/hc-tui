@@ -231,8 +231,9 @@ git merge v0.1.57
 
 Where both sides made the same thing, upstream's version stays and this page loses the entry.
 
-To publish, raise `crates/hc-tui/FORK_VERSION` and push a tag of the same name.
-`.github/workflows/fork-release.yml` builds the archives and creates the release. Upstream's
+To publish, raise `crates/hc-tui/FORK_VERSION`, then push a tag of the same name or publish a
+release with that tag on the web. `.github/workflows/fork-release.yml` builds the archives and
+adds them to the release; a platform that fails does not hold up the others. Upstream's
 `release.yml` runs only on `v*` tags, so do not push those here.
 
 ## Looking at the real program

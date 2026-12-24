@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   build:
+    # The site is upstream's; a release of a fork has none to deploy.
+    if: github.repository == 'followcat/hc-tui'
     runs-on: ubuntu-latest
     steps:
       # On a release, check out that tag so both the site and install.sh

@@ -1,6 +1,7 @@
 # A release of this fork: push a tag `fork-<hc-tui version>-<n>` equal to
-# crates/hc-tui/FORK_VERSION. Upstream's release.yml answers only to `v*`
-# tags; this one builds the same way for three platforms.
+# crates/hc-tui/FORK_VERSION, or publish a release with that tag on the web.
+# Upstream's release.yml answers only to `v*` tags; this one builds the same
+# way for three platforms.
 name: fork-release
 
 on:
@@ -18,7 +19,9 @@ concurrency:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      # A platform whose build fails, or gets no runner, holds up no other.
+      # Re-running the failed job adds its archive.
+      fail-fast: false
       matrix:
         # ztarget as in release.yml: the Zig target of a static build.
         include:
@@ -70,6 +73,7 @@ jobs:
 
   publish:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -99,5 +103,8 @@ jobs:
             echo
             echo "Check a download against \`sha256sums.txt\`. The Linux builds are static."
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "hc-tui $GITHUB_REF_NAME" --notes-file notes.md \
-            out/hc-tui-*.tar.gz out/sha256sums.txt
+          # A release published on the web is there already.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "hc-tui $GITHUB_REF_NAME" --notes ""
+          gh release edit "$GITHUB_REF_NAME" --title "hc-tui $GITHUB_REF_NAME" --notes-file notes.md
+          gh release upload "$GITHUB_REF_NAME" --clobber out/hc-tui-*.tar.gz out/sha256sums.txt
