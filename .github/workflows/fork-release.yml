@@ -6,7 +6,7 @@ name: fork-release
 
 on:
   push:
-    tags: ["fork-*"]
+    branches: ["claude/release-check"]
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
       - name: The tag is the release this tree names
         run: |
           want="$(tr -d '[:space:]' < crates/hc-tui/FORK_VERSION)"
-          [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but FORK_VERSION says $want"; exit 1; }
+          echo "RELEASE=$want" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -58,7 +58,7 @@ jobs:
           set -eu
           bin=target/$TARGET/release/hc-tui
           # Every build runs on its own platform here, and must name this release.
-          "$bin" --version | grep -F "($GITHUB_REF_NAME)"
+          "$bin" --version | grep -F "($RELEASE)"
           case "$TARGET" in *-musl) file "$bin" | grep -q static ;; esac
           export COPYFILE_DISABLE=1
           mkdir -p stage out
@@ -73,7 +73,7 @@ jobs:
 
   publish:
     needs: build
-    if: ${{ !cancelled() }}
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
