@@ -26,6 +26,10 @@ impl App {
         if crate::host_out::take_write_failed() {
             term.clear()?;
         }
+        let before = self
+            .probe
+            .terminal_bytes
+            .load(std::sync::atomic::Ordering::Relaxed);
         let size = term.size()?;
         self.sync_tiled_geometry(size.width, size.height);
         // The same lifecycle ratatui's `try_draw` runs, except the
@@ -63,6 +67,13 @@ impl App {
         self.emitted_hyperlinks = frame_links;
         if term.backend().emitted() {
             self.sched.drew(now);
+            if self.pace_vscode {
+                let after = self
+                    .probe
+                    .terminal_bytes
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                self.sched.pace_vscode(now, after.saturating_sub(before));
+            }
             self.probe
                 .draws
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -217,7 +228,7 @@ impl App {
             let mut serviced_pane = false;
             let mut yield_after = false;
             let mut kind = WakeKind::None;
-            // Input outranks every other arm, but after an input turn it
+            // Input outranks pane events, but after an input turn it
             // yields once to queued attach reports. Under a key flood (a
             // paste the host sent unbracketed, one key per char) `biased`
             // would otherwise never poll `pane_rx`: the writer parks on
@@ -227,6 +238,12 @@ impl App {
             let yield_input = pane_owed && pane_open && !self.pane_rx.is_empty();
             tokio::select! {
                 biased;
+                // A continuous pane stream must not starve the one repaint
+                // owed to a host that has resumed reading.
+                _ = crate::host_out::drained() => {
+                    dirty = self.sched.unpark(Instant::now());
+                    kind = WakeKind::Deadline;
+                },
                 ev = wake::recv_event(&mut pending_event, events), if !yield_input => match ev {
                     Some(ev) => {
                         let batch = self.drain_input_batch(
@@ -344,10 +361,6 @@ impl App {
                         kind = WakeKind::Input;
                     }
                     None => image_read_done_open = false,
-                },
-                _ = crate::host_out::drained() => {
-                    dirty = self.sched.unpark(Instant::now());
-                    kind = WakeKind::Deadline;
                 },
                 _ = async {
                     match wake {

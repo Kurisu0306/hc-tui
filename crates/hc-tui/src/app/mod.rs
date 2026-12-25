@@ -313,6 +313,7 @@ pub struct App {
     /// The worker-peek overlay — herdr-app's `terminal-peek`.
     peek: Option<popup::PeekState>,
     sched: sched::Scheduler,
+    pub(crate) pace_vscode: bool,
     /// What the host terminal holds of pane images (`terminal.kitty_graphics`).
     graphics: crate::kitty_graphics::HostGraphics,
     /// Placements the last composed frame wants shown.

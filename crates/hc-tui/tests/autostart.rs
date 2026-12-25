@@ -397,3 +397,42 @@ fn scratch_state_dir_is_private() {
         .mode();
     assert_eq!(mode & 0o077, 0, "state dir mode was {:#o}", mode & 0o777);
 }
+
+/// A paused host must not hold detach hostage, even while a frame is in flight.
+#[test]
+#[cfg(target_os = "linux")]
+fn detach_is_bounded_when_host_output_stops() {
+    use std::os::fd::AsRawFd;
+    let scratch = ScratchEnv::new();
+    let mut pty = spawn_tui(&scratch, &[], "pause", &[]);
+    let mut vt = Vt::new(COLS, ROWS, 4096);
+    until_screen(
+        &pty,
+        &mut vt,
+        |text| text.contains("releases.herdr.dev"),
+        "the missing-hc notice",
+    );
+    let fd = pty.slave_fd().as_raw_fd();
+    // TCOOFF stops writes from the client without stopping keystrokes.
+    assert_eq!(unsafe { libc::tcflow(fd, libc::TCOOFF) }, 0);
+    pty.type_keys(b"\x02b");
+    std::thread::sleep(Duration::from_millis(250));
+    let start = Instant::now();
+    pty.type_keys(b"\x02q");
+    let status = loop {
+        if let Some(status) = pty.child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if start.elapsed() > Duration::from_secs(5) {
+            let _ = unsafe { libc::tcflow(fd, libc::TCOON) };
+            let _ = pty.child.kill();
+            let _ = pty.child.wait();
+            break None;
+        }
+        std::thread::sleep(POLL);
+    };
+    assert!(status.expect("detach blocked on stdout").success());
+    let mut flags = std::mem::MaybeUninit::uninit();
+    assert_eq!(unsafe { libc::tcgetattr(fd, flags.as_mut_ptr()) }, 0);
+    assert_ne!(unsafe { flags.assume_init() }.c_lflag & libc::ICANON, 0);
+}

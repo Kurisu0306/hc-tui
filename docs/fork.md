@@ -81,13 +81,23 @@ because a terminal in hc is one program: ending it would remove the pane.
 
 ### A host that stops reading
 
-Upstream writes each frame to the terminal from the same loop that handles keys and clicks. When
-the host stops reading (code-server pauses a terminal once its browser falls 100000 characters
-behind), that write blocks, and input piles up until the host resumes. Here writes go through an
-ordered queue that a second thread drains. While earlier output is pending the loop skips
-frames and draws the latest state once the queue drains; a failed write forces a full repaint;
-and on exit a host that is still not reading is given two seconds before raw mode is left
-without the restore sequences.
+When the browser falls 100000 characters behind, code-server can stop reading the terminal.
+The input loop keeps working while a separate thread writes to the host. More changes merge
+into one pending repaint. When the host resumes, the loop draws the latest state even if a
+pane is still producing output. A failed write forces a full repaint. Once 32 MiB is queued,
+additional control writes return `WouldBlock` so they cannot freeze input.
+
+With `TERM_PROGRAM=vscode`, consecutive large frames (at least 2 KiB, less than 150 ms apart)
+space out the next redraw by up to 80 ms, depending on frame size. Small edits and isolated
+repaints use the usual frame rate. The host must resume reading before it can show new output.
+Keystrokes can still reach the pane while the display is frozen.
+
+On detach the final frame and terminal restore sequences share a two-second drain budget.
+Raw mode is disabled even if the host never takes the restore sequences.
+
+The optional `HC_TUI_DIAG` snapshot includes `loop.output`. It records the current and longest
+time with pending output (`pending_ms` and `longest_ms`), the number of completed waits lasting
+at least 250 ms (`stalls`), and bytes waiting behind the active write (`queued_bytes`).
 
 ### A host that forgets its input modes
 

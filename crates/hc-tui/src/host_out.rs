@@ -14,13 +14,12 @@
 //! straight to `std::io::stdout()`.
 
 use std::io::{self, Write};
+use std::os::fd::AsFd;
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Writers wait once this much output is queued, so a terminal that stays
-/// paused cannot grow the queue without bound. Frames are skipped rather
-/// than queued, so only host-control writes (clipboard, notifications,
-/// bells) can reach this.
+/// Frames are coalesced while a write is pending. Refuse excess control
+/// messages (bells, clipboard, etc.) instead of parking the input loop.
 const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
 
 /// Handle that writes through the queue while it runs and to stdout otherwise.
@@ -33,7 +32,7 @@ pub fn stdout() -> Stdout {
 
 impl Write for Stdout {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if global().push(buf) {
+        if global().push(buf)? {
             Ok(buf.len())
         } else {
             io::stdout().write(buf)
@@ -41,7 +40,7 @@ impl Write for Stdout {
     }
 
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
-        if global().push(buf) {
+        if global().push(buf)? {
             Ok(())
         } else {
             io::stdout().write_all(buf)
@@ -60,7 +59,28 @@ impl Write for Stdout {
 /// Moves stdout writes onto a writer thread. When the thread cannot start,
 /// writes keep going straight to stdout and the error is returned.
 pub fn start() -> io::Result<()> {
-    global().start(io::stdout())
+    // A blocked Stdout writer holds Rust's global stdout lock, which
+    // shutdown can try to acquire even after our drain timeout.
+    let fd = io::stdout().as_fd().try_clone_to_owned()?;
+    global().start(std::fs::File::from(fd))
+}
+
+/// Reserve room for one final restore even if control traffic hit its cap.
+pub(crate) fn restore(bytes: &[u8], timeout: Duration) {
+    let queue = global();
+    let mut state = queue.lock();
+    if state.running {
+        state.bytes.extend_from_slice(bytes);
+        queue.changed.notify_all();
+        drop(state);
+        queue.finish(timeout);
+    } else {
+        // Setup failed before the worker started.
+        drop(state);
+        let mut out = io::stdout();
+        let _ = out.write_all(bytes);
+        let _ = out.flush();
+    }
 }
 
 /// Waits up to `timeout` for queued output to reach the terminal, then stops
@@ -89,6 +109,18 @@ pub(crate) fn take_write_failed() -> bool {
     std::mem::take(&mut global().lock().write_failed)
 }
 
+/// Output timings only. This never inspects queued text or locks stdout.
+pub(crate) fn snapshot() -> serde_json::Value {
+    let state = global().lock();
+    let elapsed = state.pending_since.map(|t| t.elapsed()).unwrap_or_default();
+    serde_json::json!({
+        "pending_ms": elapsed.as_millis(),
+        "longest_ms": state.longest.max(elapsed).as_millis(),
+        "stalls": state.stalls,
+        "queued_bytes": state.bytes.len(),
+    })
+}
+
 fn global() -> &'static Queue {
     static QUEUE: OnceLock<Queue> = OnceLock::new();
     QUEUE.get_or_init(Queue::default)
@@ -97,7 +129,7 @@ fn global() -> &'static Queue {
 #[derive(Default)]
 struct Queue {
     state: Mutex<QueueState>,
-    /// Signalled whenever bytes, room or the running state change.
+    /// Signalled when bytes arrive, output drains or the running state changes.
     changed: Condvar,
     drained: tokio::sync::Notify,
 }
@@ -108,6 +140,9 @@ struct QueueState {
     closing: bool,
     bytes: Vec<u8>,
     writing: bool,
+    pending_since: Option<Instant>,
+    longest: Duration,
+    stalls: u64,
     notify_when_drained: bool,
     write_failed: bool,
 }
@@ -146,17 +181,21 @@ impl Queue {
         Ok(())
     }
 
-    fn push(&self, buf: &[u8]) -> bool {
+    fn push(&self, buf: &[u8]) -> io::Result<bool> {
         let mut state = self.lock();
-        while state.running && !state.closing && state.bytes.len() >= MAX_QUEUED_BYTES {
-            state = self.wait(state);
-        }
         if !state.running {
-            return false;
+            return Ok(false);
         }
+        if buf.is_empty() {
+            return Ok(true);
+        }
+        if state.bytes.len() >= MAX_QUEUED_BYTES {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        state.pending_since.get_or_insert_with(Instant::now);
         state.bytes.extend_from_slice(buf);
         self.changed.notify_all();
-        true
+        Ok(true)
     }
 
     fn defer_until_drained(&self) -> bool {
@@ -206,10 +245,7 @@ impl Queue {
                     return;
                 }
                 state.writing = true;
-                let chunk = std::mem::take(&mut state.bytes);
-                // Writers waiting for room can go on.
-                self.changed.notify_all();
-                chunk
+                std::mem::take(&mut state.bytes)
             };
             let result = terminal.write_all(&chunk).and_then(|()| terminal.flush());
             let mut state = self.lock();
@@ -218,6 +254,13 @@ impl Queue {
                 state.write_failed = true;
             }
             if !state.pending() {
+                if let Some(start) = state.pending_since.take() {
+                    let elapsed = start.elapsed();
+                    state.longest = state.longest.max(elapsed);
+                    if elapsed >= Duration::from_millis(250) {
+                        state.stalls += 1;
+                    }
+                }
                 if std::mem::take(&mut state.notify_when_drained) {
                     self.drained.notify_one();
                 }
@@ -255,12 +298,15 @@ mod tests {
         queue.start(writer).expect("writer thread starts");
 
         for part in [&b"first "[..], b"second ", b"third"] {
-            assert!(queue.push(part));
+            assert!(queue.push(part).unwrap());
         }
         assert!(queue.finish(Duration::from_secs(5)));
 
         assert!(!queue.running());
-        assert!(!queue.push(b"direct"), "a finished queue hands writes back");
+        assert!(
+            !queue.push(b"direct").unwrap(),
+            "a finished queue hands writes back"
+        );
         let mut written = String::new();
         reader.read_to_string(&mut written).unwrap();
         assert_eq!(written, "first second third");
@@ -275,14 +321,15 @@ mod tests {
         // Far more than a pipe holds, so the writer thread blocks.
         let payload = vec![b'x'; 4 * 1024 * 1024];
         let started = Instant::now();
-        assert!(queue.push(&payload));
-        assert!(queue.push(b"tail"));
+        assert!(queue.push(&payload).unwrap());
+        assert!(queue.push(b"tail").unwrap());
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "pushing must not wait for the terminal"
         );
         std::thread::sleep(Duration::from_millis(50));
         assert!(queue.defer_until_drained(), "output is still pending");
+        queue.lock().pending_since = Some(Instant::now() - Duration::from_secs(1));
         assert!(
             !queue.finish(Duration::from_millis(50)),
             "finish gives up while the terminal is not reading"
@@ -313,43 +360,25 @@ mod tests {
 
         assert!(queue.finish(Duration::from_secs(5)));
         assert_eq!(drain.join().unwrap(), payload.len() + 4);
+        let state = queue.lock();
+        assert_eq!(state.stalls, 1);
+        assert!(state.longest >= Duration::from_secs(1));
+        assert!(state.pending_since.is_none());
     }
 
     #[test]
-    fn a_full_queue_makes_writers_wait_for_room() {
-        let queue = leaked_queue();
-        let (mut reader, writer) = pipe();
-        queue.start(writer).expect("writer thread starts");
-
-        let chunk = vec![b'y'; MAX_QUEUED_BYTES];
-        // The writer thread takes the first chunk and blocks on the pipe; the
-        // second fills the queue; the third must wait.
-        assert!(queue.push(&chunk));
-        while !queue.lock().writing {
-            std::thread::sleep(Duration::from_millis(5));
+    fn a_full_queue_never_parks_the_input_loop_or_falls_back_to_stdout() {
+        let queue = Queue::default();
+        {
+            let mut state = queue.lock();
+            state.running = true;
+            state.bytes.resize(MAX_QUEUED_BYTES, 0);
         }
-        assert!(queue.push(&chunk));
-        let (done_tx, done_rx) = std::sync::mpsc::channel();
-        let third = std::thread::spawn(move || {
-            assert!(queue.push(b"z"));
-            done_tx.send(()).unwrap();
-        });
-        assert!(
-            done_rx.recv_timeout(Duration::from_millis(200)).is_err(),
-            "a writer waits while the queue is full"
+        assert_eq!(
+            queue.push(b"x").unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
         );
-
-        let drain = std::thread::spawn(move || {
-            let mut sink = Vec::new();
-            reader.read_to_end(&mut sink).unwrap();
-            sink.len()
-        });
-        done_rx
-            .recv_timeout(Duration::from_secs(20))
-            .expect("the writer goes on once the queue has room");
-        third.join().unwrap();
-        assert!(queue.finish(Duration::from_secs(20)));
-        assert_eq!(drain.join().unwrap(), 2 * MAX_QUEUED_BYTES + 1);
+        assert_eq!(queue.lock().bytes.len(), MAX_QUEUED_BYTES);
     }
 
     #[test]
@@ -360,7 +389,7 @@ mod tests {
         // fails with EPIPE.
         drop(reader);
         queue.start(writer).expect("writer thread starts");
-        assert!(queue.push(b"lost"));
+        assert!(queue.push(b"lost").unwrap());
         assert!(queue.finish(Duration::from_secs(5)));
 
         assert!(std::mem::take(&mut queue.lock().write_failed));

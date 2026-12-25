@@ -3,7 +3,6 @@
 //! endpoint. Help and version answer before anything connects.
 
 use std::ffi::OsString;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -206,7 +205,7 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
     // Guard declared before the app and the terminal: they drop first (the
     // app frees its host images then), the guard restores raw mode/modes/
     // cursor last — on success, error and panic paths alike.
-    let mut guard =
+    let guard =
         crate::term::TermGuard::enter(mouse_capture).map_err(|e| format!("terminal setup: {e}"))?;
     let probe = Arc::new(Probe {
         publish_panes: crate::diag::requested(env),
@@ -214,13 +213,16 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
     });
     let mut app = App::new(watcher, open, live, shell, Arc::clone(&probe));
 
+    app.pace_vscode = env
+        .get(std::ffi::OsStr::new("TERM_PROGRAM"))
+        .is_some_and(|v| v == "vscode");
     app.set_operations(rpc);
     apply_endpoint_app(&mut app, endpoint, env);
 
     // From here on every host write rides the ordered output queue, so a
     // host that stops reading its pty (code-server does) never blocks the
-    // loop. A failed start leaves writes going straight to stdout.
-    let _ = crate::host_out::start();
+    // loop. Fail setup if there is no writer.
+    crate::host_out::start().map_err(|e| format!("terminal output: {e}"))?;
     let backend = crate::ansi::AnsiBackend::new(HostOutput::new(
         crate::host_out::stdout(),
         Arc::clone(&probe),
@@ -282,7 +284,6 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
         diag.finish();
     }
     reader.stop();
-    let _ = guard.writer().flush();
     result.map_err(|e| e.to_string())?;
     if let Some(error) = app.failure() {
         return Err(error.to_string());

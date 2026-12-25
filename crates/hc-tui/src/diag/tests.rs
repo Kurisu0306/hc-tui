@@ -83,6 +83,8 @@ fn snapshot_has_the_documented_shape_and_counts() {
     assert_eq!(snap["loop"]["draws"], 2, "{snap}");
     assert_eq!(snap["loop"]["elided_draws"], 1, "{snap}");
     assert_eq!(snap["loop"]["terminal_writes"], 5, "{snap}");
+    assert!(snap["loop"]["output"]["pending_ms"].is_u64());
+    assert!(snap["loop"]["output"]["stalls"].is_u64());
     assert_eq!(snap["loop"]["terminal_bytes"], 900, "{snap}");
     assert_eq!(snap["loop"]["stdin_reads"], 6, "{snap}");
     assert_eq!(snap["loop"]["stdin_empty_reads"], 1, "{snap}");

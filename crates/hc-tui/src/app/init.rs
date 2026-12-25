@@ -204,6 +204,7 @@ impl App {
             command_overlay: None,
             peek: None,
             sched: sched::Scheduler::default(),
+            pace_vscode: false,
             graphics: crate::kitty_graphics::HostGraphics::default(),
             graphics_frame: Vec::new(),
             graphics_occlusion: crate::kitty_graphics::Occlusion::default(),

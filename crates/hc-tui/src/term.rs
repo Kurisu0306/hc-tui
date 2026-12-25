@@ -37,7 +37,6 @@ const MODIFY_OTHER_KEYS_OFF: &str = "\x1b[>4;0m";
 /// An owning terminal setup: every mode flipped here is undone in
 /// `Drop`, in reverse order, regardless of how the app ended.
 pub struct TermGuard {
-    out: io::Stdout,
     /// Whether `PushKeyboardEnhancementFlags` succeeded — `Pop` is
     /// sent whenever the push did (including a failed enter that got
     /// that far).
@@ -84,7 +83,6 @@ impl TermGuard {
         })();
         match result {
             Ok(mok) => Ok(TermGuard {
-                out,
                 keyboard,
                 erase,
                 scheme_reports: true,
@@ -112,11 +110,6 @@ impl TermGuard {
                 Err(e)
             }
         }
-    }
-
-    /// Underlying writer for the ratatui backend.
-    pub fn writer(&mut self) -> &mut io::Stdout {
-        &mut self.out
     }
 
     /// The host's cooked-mode erase byte (`None` off-Unix).
@@ -166,35 +159,31 @@ const RESTORE_OUTPUT_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 
 impl Drop for TermGuard {
     fn drop(&mut self) {
-        // Queued output goes first so the restore sequences land after
-        // the last frame. A host that is not reading would block every
-        // write below: leave raw mode and skip them instead of hanging.
-        if !crate::host_out::finish(RESTORE_OUTPUT_TIMEOUT) {
-            let _ = disable_raw_mode();
-            return;
-        }
+        // Queue the entire restore behind the final frame. Even an empty
+        // queue cannot guarantee a synchronous write to the PTY will fit.
+        let mut out = Vec::new();
         // Restore the outer cursor first: visibility and the user's
         // own shape, whatever the inner program asked for.
-        let _ = execute!(self.out, Show, SetCursorStyle::DefaultUserShape);
+        let _ = execute!(out, Show, SetCursorStyle::DefaultUserShape);
         if self.modify_other_keys.is_some() {
-            let _ = self.out.write_all(MODIFY_OTHER_KEYS_OFF.as_bytes());
+            let _ = out.write_all(MODIFY_OTHER_KEYS_OFF.as_bytes());
         }
         if self.keyboard {
-            let _ = execute!(self.out, PopKeyboardEnhancementFlags);
+            let _ = execute!(out, PopKeyboardEnhancementFlags);
         }
         let _ = execute!(
-            self.out,
+            out,
             EnableLineWrap,
             DisableBracketedPaste,
             DisableFocusChange
         );
-        let _ = execute!(self.out, DisableMouseCapture);
-        let _ = crate::terminal_modes::clear_host_mouse_reporting(&mut self.out);
+        let _ = execute!(out, DisableMouseCapture);
+        let _ = crate::terminal_modes::clear_host_mouse_reporting(&mut out);
         if self.scheme_reports {
-            let _ = self.out.write_all(SCHEME_REPORT_OFF.as_bytes());
+            let _ = out.write_all(SCHEME_REPORT_OFF.as_bytes());
         }
-        let _ = execute!(self.out, LeaveAlternateScreen);
+        let _ = execute!(out, LeaveAlternateScreen);
+        crate::host_out::restore(&out, RESTORE_OUTPUT_TIMEOUT);
         let _ = disable_raw_mode();
-        let _ = self.out.flush();
     }
 }

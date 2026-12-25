@@ -57,6 +57,7 @@ impl Sources {
                 "elided_draws": probe.elided_draws.load(Relaxed),
                 "projections": probe.projections.load(Relaxed),
                 "cells_painted": probe.cells_painted.load(Relaxed),
+                "output": crate::host_out::snapshot(),
                 "terminal_writes": probe.terminal_writes.load(Relaxed),
                 "terminal_bytes": probe.terminal_bytes.load(Relaxed),
                 "stdin_reads": probe.stdin_reads.load(Relaxed),

@@ -26,6 +26,9 @@ pub struct Scheduler {
     marks: u64,
     /// A due draw is waiting for the host terminal to take earlier output.
     parked: bool,
+    /// Last substantial frame and earliest next draw on a flow-controlled host.
+    large_frame: Option<Instant>,
+    paced_until: Option<Instant>,
 }
 
 impl Scheduler {
@@ -38,11 +41,11 @@ impl Scheduler {
     /// "immediately allowed" — still a scheduled draw, not a sleep.
     pub fn mark_dirty(&mut self, now: Instant) {
         self.marks += 1;
-        if self.due.is_some() {
+        if self.parked || self.due.is_some() {
             return; // coalesced: an armed deadline covers new dirt
         }
         let earliest = self.last_draw.map(|last| last + FRAME).unwrap_or(now);
-        self.due = Some(earliest.max(now));
+        self.due = Some(earliest.max(now).max(self.paced_until.unwrap_or(now)));
     }
 
     /// The armed deadline, when dirty work is waiting.
@@ -62,6 +65,22 @@ impl Scheduler {
         self.draws += 1;
     }
 
+    /// VS Code pauses PTY reads when the browser falls 100k characters
+    /// behind. Smooth bursts of large diffs toward 100 kB/s, capped at
+    /// 80 ms between frames. Isolated repaints and typing keep the usual cap.
+    pub fn pace_vscode(&mut self, now: Instant, bytes: u64) {
+        self.paced_until = None;
+        if bytes < 2048 {
+            self.large_frame = None;
+            return;
+        }
+        if let Some(last) = self.large_frame.replace(now)
+            && now.duration_since(last) < Duration::from_millis(150)
+        {
+            self.paced_until = Some(now + Duration::from_micros(bytes.min(8000) * 10));
+        }
+    }
+
     /// A scheduled draw produced no output (identical frame): the dirt
     /// is consumed without stamping `last_draw`, so the next real
     /// change is not pushed a whole frame slot out.
@@ -72,7 +91,7 @@ impl Scheduler {
     /// The loop is ending while dirt still waits on the frame cap:
     /// allow the closing draw now — the cap only bounds the live loop.
     pub fn force_due(&mut self, now: Instant) {
-        if self.due.is_some() {
+        if self.parked || self.due.is_some() {
             self.due = Some(now);
         }
     }
@@ -146,7 +165,7 @@ mod tests {
     }
 
     /// A host that stopped reading parks the due draw: no deadline stays
-    /// armed (no spinning), new dirt re-arms a check, and the drain makes
+    /// armed (no spinning), new dirt is coalesced, and the drain makes
     /// the owed draw due at once.
     #[test]
     fn a_parked_draw_arms_nothing_until_the_host_drains() {
@@ -155,6 +174,7 @@ mod tests {
         sched.mark_dirty(t0);
         assert!(sched.due_now(t0));
         sched.park();
+        sched.mark_dirty(t0 + FRAME);
         assert_eq!(sched.deadline(), None);
         assert!(!sched.due_now(t0 + Duration::from_secs(5)));
         let later = t0 + Duration::from_secs(6);
@@ -163,6 +183,26 @@ mod tests {
         sched.drew(later);
         assert!(!sched.unpark(later), "nothing is owed after the draw");
         assert_eq!(sched.deadline(), None);
+    }
+
+    #[test]
+    fn vscode_coalesces_repeated_large_frames_but_not_small_edits() {
+        let mut sched = Scheduler::default();
+        let t0 = t(0);
+        sched.drew(t0);
+        sched.pace_vscode(t0, 10_000);
+        sched.mark_dirty(t0);
+        assert_eq!(sched.deadline(), Some(t0 + FRAME));
+        let next = t0 + FRAME;
+        sched.drew(next);
+        sched.pace_vscode(next, 10_000);
+        sched.mark_dirty(next);
+        assert_eq!(sched.deadline(), Some(next + Duration::from_millis(80)));
+        let later = next + Duration::from_millis(80);
+        sched.drew(later);
+        sched.pace_vscode(later, 30);
+        sched.mark_dirty(later);
+        assert_eq!(sched.deadline(), Some(later + FRAME));
     }
 
     /// Idle: no dirt means no armed deadline — the loop parks on events.
